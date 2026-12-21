@@ -4,8 +4,12 @@
 /// Returns `None` if the input is empty or ends with a separator.
 ///
 /// Costs one allocation. It runs once per foreground change, never on the mouse hook path.
-pub fn app_key(_image_path: &str) -> Option<String> {
-    None
+pub fn app_key(image_path: &str) -> Option<String> {
+    let name = image_path.rsplit(['\\', '/']).next()?;
+    if name.is_empty() {
+        return None;
+    }
+    Some(name.to_lowercase())
 }
 
 #[cfg(test)]
