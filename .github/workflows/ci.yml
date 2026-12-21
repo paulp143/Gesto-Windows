@@ -68,7 +68,8 @@ jobs:
 
       # An emulated x64 toolchain on the Arm runner would silently build the wrong binary.
       - name: Check that the toolchain is native
-        run: rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+        run: |
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -84,4 +85,5 @@ jobs:
         run: cargo build --workspace --release --locked
 
       - name: Report release binary size
-        run: echo "gesto.exe (${{ matrix.target }}): $(wc -c < target/release/gesto.exe) bytes" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "gesto.exe (${{ matrix.target }}): $(wc -c < target/release/gesto.exe) bytes" >> "$GITHUB_STEP_SUMMARY"
