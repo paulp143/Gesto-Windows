@@ -1,0 +1,97 @@
+# CLAUDE.md – Gesto für Windows
+
+Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
+
+**Status:** Phase 0, nicht veröffentlicht. Der Umfang steht im Issue #1 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+
+## Priorität
+
+1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook schreibt nur in einen Ringpuffer, die Erkennung läuft in einem eigenen Thread.
+2. Bei jeder Entscheidung zuerst prüfen, ob sie Performance kostet. Keine unnötigen Timer, keine Polling-Schleifen, wenn Events reichen.
+3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben.
+
+## Repo-Struktur
+
+```
+crates/gesto-core/  Bibliothek: Gestenerkennung, Profile, Aktionsmodell (plattformunabhängig)
+crates/gesto/       Binary, ergibt gesto.exe (Hintergrundprozess)
+rust-toolchain.toml Fest gepinnte Toolchain
+.github/workflows/  CI
+docs/               Interne und Einrichtungsdoku (deutsch)
+```
+
+## Architekturregeln
+
+- **`gesto-core` darf nicht von Win32 abhängen** (kein `windows`-Crate), führt keine I/O aus und hat keinen Netzwerkzugriff. Der Kern läuft mit `cargo test` auf jeder Plattform, auch unter Linux in der CI.
+- **Plattformschnittstellen hinter Traits**, aber erst, wenn ein zweiter Adapter (etwa ein Fake für Tests) existiert. Ein Trait ohne zweite Implementierung ist ein hypothetischer Seam.
+- **Profile sind reine Daten** im Gesto-Format. Im Feld `bundleIdentifier` steht der kleingeschriebene EXE-Name, zum Beispiel `chrome.exe`.
+- **Fixtures** aus Gesto werden bei einem festen Tag eingelesen, nie kopiert.
+- **Kernänderungen** an GestoCore laufen im Gesto-Repo über Pull Requests, das neue Repo folgt ihnen nach.
+- **Netzwerkcode nur im Update-Helfer.** Der Daemon bleibt ohne Netzwerkzugriff.
+- **`unsafe` nur in der Win32-Schicht**, jeder Block mit einem `// SAFETY:`-Kommentar. `gesto-core` hat `#![forbid(unsafe_code)]`.
+
+## Rust und Code-Stil
+
+- Toolchain fest auf 1.100.1 (`rust-toolchain.toml`). Ein Update ist ein eigener PR, dabei wird `rust-version` angehoben.
+- Edition 2024, Formatierung mit `rustfmt` (Standardeinstellungen).
+- **Keine Abkürzungen durch Unterdrücken:** kein `#[allow]`, kein `#[expect]`, kein `#![allow]`, kein `#[ignore]` bei Tests. Warnungen sind Fehler (`-D warnings`). Ursachen beheben.
+- Keine `dbg!`, `todo!`, `unimplemented!` und keine `print!`-Makros im Code. Der Hintergrundprozess hat keine Konsole, und Eingaben dürfen nie ausgegeben werden.
+- **Sprache:** Quellcode, Tests, Kommentare, Bezeichner, Workflows und Konfigurationsdateien sind englisch. Diese `CLAUDE.md` und die interne Doku sind deutsch. `README.md` und öffentliche Doku sind englisch.
+- Bestehende Kommentare, Docstrings und Tests nicht ohne Grund löschen oder kürzen.
+
+## Befehle
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked
+cargo build --workspace --release --locked
+```
+
+Auf dem Mac ist kein Rust installiert. Geprüft wird über die CI oder in der Windows-ARM-VM (siehe Issue #2).
+
+## Verifikation
+
+- Ergebnisse erst melden, wenn die CI für den betroffenen Stand grün ist. Fehlschläge mit Ausgabe nennen.
+- Wenn etwas nicht gebaut oder ausgeführt werden kann, das klar sagen und nur die Teile als geprüft melden, die gelesen oder getestet wurden.
+- Win32-Änderungen (Hook, Overlay, SendInput, Tray) werden in der VM und auf dem x64-PC manuell geprüft, weil sie keine automatische Naht haben.
+
+## Datenschutz
+
+- Gesto erhebt und überträgt **keine Daten**. Keine Telemetrie, keine Analytics-Bibliotheken.
+- Tastencodes, Texte und Eingaben werden **nie gespeichert, protokolliert oder übertragen**.
+- Der Hintergrunddienst hat keinen Netzwerkzugriff. Die Update-Prüfung ist eine optionale Benachrichtigung, standardmäßig aus, und liegt nur im Helfer.
+- Einstellungen liegen unter `%APPDATA%\Gesto`, nur für den Nutzer lesbar, atomar geschrieben.
+- Dritt-Abhängigkeiten und fremde GitHub-Actions nur mit Nutzen, Performance-Kosten und Freigabe. Actions werden per SHA gepinnt.
+- macOS-spezifische Funktionen (Wrapped, Such-Menü, Accessibility-Lesen) gehören nicht zum Umfang.
+
+## Workflow
+
+Entwicklungsaufgaben laufen über die Skills `/plan` → `/build auto` → `/review` → `/ship`.
+
+- **Plan:** Vor dem ersten Codezeichen einen Plan mit Dateipfaden, Signaturen, Tests und Verifikationsbefehlen erstellen. Auf Freigabe warten.
+- **Build:** Im Red-Green-Refactor-Takt. Nach jedem Schritt die CI prüfen. Saubere, atomare Commits.
+- **Review:** Vor jedem Merge.
+- **Ship:** GO/NO-GO mit Rollback-Plan. Bei Änderungen an UI, UX, Styling oder Abläufen zuerst eine Zusammenfassung vorlegen und auf Freigabe warten.
+- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor.
+
+## Git
+
+- Hauptbranch: `main`. Arbeit in Branches `feat/…`, `fix/…` oder `chore/…`, nicht direkt auf `main`.
+- Commit-Nachrichten kurz und im Imperativ, englisch: `Add app key derivation`.
+- Nur committen oder pushen, wenn darum gebeten wird.
+- Commit-Autor ist immer die GitHub-noreply-Adresse (`<ID>+<Login>@users.noreply.github.com`), nie eine private Adresse.
+
+## Repo-Sichtbarkeit
+
+Das Repo ist **öffentlich**. Alles im Repo, in Issues, PRs, Kommentaren und Commit-Nachrichten ist öffentlich: keine Geheimnisse, keine persönlichen Daten, keine absoluten Pfade wie `/Users/…`, keine Hostnamen oder Geräte-IDs. Persönliche Notizen stehen in `CLAUDE.local.md`, das per `.gitignore` ausgeschlossen ist.
+
+## Offene Entscheidungen
+
+Diese Punkte sind noch nicht entschieden. Vor der Umsetzung nachfragen, nicht selbst festlegen:
+
+- **Oberfläche:** egui oder Win32 über `windows-rs`, entschieden nach Messung (Issue #27).
+- **Slint:** nur, falls die Lizenzfrage für ein Apache-Projekt geklärt ist.
+- **Signierung:** unsigniert bis 1.0, die SmartScreen-Warnung wird in der Anleitung erklärt.
+- **Statische CRT** (`+crt-static`, damit kein VC++-Redistributable nötig ist), frühestens mit Issue #31 entscheiden.

@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  core-linux:
+    # Proves gesto-core builds and tests without Windows (seam 1 runs on any platform).
+    # Formatting is platform-independent, so it is checked only here.
+    name: Core and format (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy -p gesto-core --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test -p gesto-core --locked
+
+  windows:
+    # Native builds on both supported architectures. windows-2025 is pinned instead of
+    # windows-latest so a label move cannot change the SDK under the platform layer.
+    name: Windows (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+
+      # An emulated x64 toolchain on the Arm runner would silently build the wrong binary.
+      - name: Check that the toolchain is native
+        run: |
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # The shipped profile (LTO, panic=abort) must link on both architectures (issue #31 builds on this).
+      - name: Build release
+        run: cargo build --workspace --release --locked
+
+      - name: Report release binary size
+        run: |
+          echo "gesto.exe (${{ matrix.target }}): $(wc -c < target/release/gesto.exe) bytes" >> "$GITHUB_STEP_SUMMARY"

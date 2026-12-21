@@ -1,0 +1,33 @@
+# Gesto for Windows
+
+System-wide mouse gestures for Windows 11. Draw a gesture with the mouse and trigger an action in any app, without the keyboard.
+
+This is a Rust port of [Gesto](https://github.com/paulp143/Gesto), which runs on macOS and Linux (X11).
+
+> **Status:** Early development. The app is not usable yet.
+
+## Platforms
+
+- Windows 11 x86_64
+- Windows 11 aarch64 (ARM64)
+
+Windows 10 is not a supported target.
+
+## Privacy
+
+Gesto collects no data. Gestures, keystrokes and text are never stored, logged or transmitted. The background process has no network access. Settings are kept locally in `%APPDATA%\Gesto`.
+
+## Building
+
+You need [rustup](https://rustup.rs). The toolchain is pinned in `rust-toolchain.toml` and installed automatically on the first build.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
