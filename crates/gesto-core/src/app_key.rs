@@ -5,7 +5,7 @@
 ///
 /// Costs one allocation. It runs once per foreground change, never on the mouse hook path.
 pub fn app_key(image_path: &str) -> Option<String> {
-    let name = image_path.rsplit(['\\', '/']).next()?;
+    let name = image_path.rsplit(['\\', '/']).next().unwrap_or(image_path);
     if name.is_empty() {
         return None;
     }

@@ -49,7 +49,7 @@ cargo test --workspace --locked
 cargo build --workspace --release --locked
 ```
 
-Auf dem Mac ist kein Rust installiert. Geprüft wird über die CI oder in der Windows-ARM-VM (siehe `docs/vm-windows-arm.md`).
+Auf dem Mac ist kein Rust installiert. Geprüft wird über die CI oder in der Windows-ARM-VM (siehe Issue #2).
 
 ## Verifikation
 
