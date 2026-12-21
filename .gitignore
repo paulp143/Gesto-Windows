@@ -6,3 +6,6 @@ target/
 
 # Personal agent notes (not part of the public repository)
 CLAUDE.local.md
+
+# Local agent configuration (not part of the public repository)
+docs/agents/
