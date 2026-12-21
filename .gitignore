@@ -1,0 +1,5 @@
+# Local planning and specs (not part of the public repository)
+tasks/
+
+# Rust build output
+target/
