@@ -3,3 +3,6 @@ tasks/
 
 # Rust build output
 target/
+
+# Personal agent notes (not part of the public repository)
+CLAUDE.local.md

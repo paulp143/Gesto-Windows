@@ -1,0 +1,5 @@
+//! Platform-independent core of Gesto for Windows: gesture recognition, profiles and the action model.
+//!
+//! This crate must not depend on Win32, perform I/O or access the network, so that it runs on every platform.
+
+#![forbid(unsafe_code)]
