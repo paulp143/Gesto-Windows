@@ -14,6 +14,7 @@ mod global_defaults;
 mod profile;
 mod recognizer;
 mod shortcut;
+mod start_set;
 mod stroke_tracker;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
@@ -28,4 +29,5 @@ pub use profile::{
 };
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
+pub use start_set::{start_set, windows_shortcut};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
