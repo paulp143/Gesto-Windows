@@ -2,11 +2,11 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 2 (Hook und Aktionen), nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 3 (Overlay), nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
-1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: rechte Taste runter und hoch verschlucken, das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread.
+1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: rechte Taste runter und hoch verschlucken, das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread. Die Spur zeichnet ein eigener Overlay-Thread, auf den der Hook nie wartet.
 2. Bei jeder Entscheidung zuerst prüfen, ob sie Performance kostet. Keine unnötigen Timer, keine Polling-Schleifen, wenn Events reichen.
 3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben.
 
@@ -75,6 +75,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nicht, weil jeder Strich als Geste gilt.
 - **Gehaltene Modifier:** Ist ein Modifier gedrückt, der nicht zum Kürzel gehört, wird nichts gesendet.
 - **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
+- **Spur auf einem Monitor:** Die Spur erscheint nur auf dem Monitor, auf dem der Strich beginnt, und endet an dessen Rand. Die Erkennung läuft weiter. Gemischte Skalierung ist auf echter Hardware ungeprüft (Issue #17).
 - **Visual-C++-Laufzeit:** `gesto.exe` startet ohne `VCRUNTIME140.dll` nicht.
 
 ## Datenschutz
