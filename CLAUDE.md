@@ -76,6 +76,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Gehaltene Modifier:** Ist ein Modifier gedrückt, der nicht zum Kürzel gehört, wird nichts gesendet.
 - **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
 - **Spur auf einem Monitor:** Die Spur erscheint nur auf dem Monitor, auf dem der Strich beginnt, und endet an dessen Rand. Die Erkennung läuft weiter. Gemischte Skalierung ist auf echter Hardware ungeprüft (Issue #17).
+- **Sperren mitten im Strich:** Geht das Loslassen der rechten Taste verloren (etwa bei Win+L), bleibt der Strich offen. Die Spur kann dann stehen bleiben und dem Zeiger folgen, bis der nächste Rechtsklick sie entfernt. Das ist aus dem Code abgeleitet und in der VM noch ungeprüft.
 - **Visual-C++-Laufzeit:** `gesto.exe` startet ohne `VCRUNTIME140.dll` nicht.
 
 ## Datenschutz
