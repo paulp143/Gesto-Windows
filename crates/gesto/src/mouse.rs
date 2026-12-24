@@ -1,7 +1,9 @@
-//! Replays right clicks and reads the display scale.
+//! Replays right clicks and reads where the screens are and how they are scaled.
 
-use windows::Win32::Foundation::POINT;
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
@@ -31,6 +33,32 @@ pub fn normalize(value: i32, origin: i32, extent: i32) -> i32 {
     // `div_euclid` rounds down, so the addition makes it round up.
     let normalized = (steps + extent - 1).div_euclid(extent);
     normalized.clamp(0, 65535) as i32
+}
+
+/// The pixel of `area` that is closest to a point. `right` and `bottom` are not part of the area.
+pub fn clamp_into(x: i32, y: i32, area: RECT) -> (i32, i32) {
+    (
+        x.min(area.right.saturating_sub(1)).max(area.left),
+        y.min(area.bottom.saturating_sub(1)).max(area.top),
+    )
+}
+
+/// Where the pointer is for a position reported by the mouse hook. The hook also reports points
+/// beyond the edge the pointer stops at, and a stroke must not contain that overshoot. Returns the
+/// position unchanged if the screen cannot be determined.
+pub fn on_screen(x: i32, y: i32) -> (i32, i32) {
+    // SAFETY: Takes plain values and always returns a display with this flag.
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: The pointer refers to a live local variable that states its own size.
+    if unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        clamp_into(x, y, info.rcMonitor)
+    } else {
+        (x, y)
+    }
 }
 
 /// Clicks the right button at a pixel of the virtual desktop.
@@ -122,6 +150,28 @@ mod tests {
         assert_eq!(normalize(i32::MIN, i32::MAX, 1920), 0);
         assert_eq!(normalize(1920, 0, 1920), 65535);
         assert_eq!(normalize(i32::MAX, i32::MIN, 1), 65535);
+    }
+
+    #[test]
+    fn points_beyond_an_edge_are_moved_to_the_last_pixel_of_the_screen() {
+        // A screen left of the primary one, so the origin is negative.
+        let screen = RECT {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1080,
+        };
+
+        assert_eq!(clamp_into(-100, 500, screen), (-100, 500));
+        assert_eq!(clamp_into(-1920, 0, screen), (-1920, 0));
+        assert_eq!(clamp_into(-1, 1079, screen), (-1, 1079));
+        assert_eq!(clamp_into(-1955, -3, screen), (-1920, 0));
+        assert_eq!(clamp_into(0, 1080, screen), (-1, 1079));
+    }
+
+    #[test]
+    fn screen_without_extent_yields_its_origin() {
+        assert_eq!(clamp_into(7, -7, RECT::default()), (0, 0));
     }
 
     #[test]

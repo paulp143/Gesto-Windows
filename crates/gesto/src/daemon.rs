@@ -71,14 +71,15 @@ impl Platform for Win32Platform {
 }
 
 fn pointer_event(event: RawEvent) -> PointerEvent {
+    let (x, y) = mouse::on_screen(event.x, event.y);
     let at = GesturePoint {
-        x: f64::from(event.x),
-        y: f64::from(event.y),
+        x: f64::from(x),
+        y: f64::from(y),
     };
     match event.phase {
         Phase::Down => PointerEvent::Down {
             at,
-            scale: mouse::scale_at(event.x, event.y),
+            scale: mouse::scale_at(x, y),
         },
         Phase::Move => PointerEvent::Move { at },
         Phase::Up => PointerEvent::Up { at },
