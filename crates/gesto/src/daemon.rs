@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{Error, HSTRING, Result, w};
 
 use crate::input_queue::{InputQueue, Phase, RawEvent};
-use crate::{foreground, hook, keyboard, mouse};
+use crate::{display, foreground, hook, keyboard, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -71,7 +71,7 @@ impl Platform for Win32Platform {
 }
 
 fn pointer_event(event: RawEvent) -> PointerEvent {
-    let (x, y) = mouse::on_screen(event.x, event.y);
+    let (x, y) = display::on_screen(event.x, event.y);
     let at = GesturePoint {
         x: f64::from(x),
         y: f64::from(y),
@@ -79,7 +79,7 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
     match event.phase {
         Phase::Down => PointerEvent::Down {
             at,
-            scale: mouse::scale_at(x, y),
+            scale: display::scale_at(x, y),
         },
         Phase::Move => PointerEvent::Move { at },
         Phase::Up => PointerEvent::Up { at },

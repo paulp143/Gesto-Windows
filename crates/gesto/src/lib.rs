@@ -3,6 +3,8 @@
 #[cfg(windows)]
 pub mod daemon;
 #[cfg(windows)]
+pub mod display;
+#[cfg(windows)]
 pub mod foreground;
 #[cfg(windows)]
 pub mod hook;
