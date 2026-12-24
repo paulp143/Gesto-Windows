@@ -4,6 +4,9 @@ tasks/
 # Rust build output
 target/
 
+# Checkout of the Gesto reference repository, as created by CI
+/gesto-reference/
+
 # Personal agent notes (not part of the public repository)
 CLAUDE.local.md
 

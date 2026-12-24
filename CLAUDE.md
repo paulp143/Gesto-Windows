@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 0, nicht veröffentlicht. Der Umfang steht im Issue #1 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 1, nicht veröffentlicht. Der Umfang steht im Issue #5 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -14,6 +14,7 @@ Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der 
 
 ```
 crates/gesto-core/  Bibliothek: Gestenerkennung, Profile, Aktionsmodell (plattformunabhängig)
+crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Originaldateien aus Gesto prüft
 crates/gesto/       Binary, ergibt gesto.exe (Hintergrundprozess)
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
@@ -49,7 +50,17 @@ cargo test --workspace --locked
 cargo build --workspace --release --locked
 ```
 
-Auf dem Mac ist kein Rust installiert. Geprüft wird über die CI oder in der Windows-ARM-VM (siehe Issue #2).
+Die Integrationstests von `gesto-core` vergleichen den Kern mit den Originaldateien aus Gesto v1.6.0. Sie lesen sie aus `GESTO_REFERENCE_DIR` (absoluter Pfad zur Wurzel des Gesto-Repos). Fehlt die Variable, schlagen die Tests fehl, sie werden nicht übersprungen. Lokal genügt ein Export des Tags nach `target/`, das Gesto-Repo bleibt dabei unverändert:
+
+```bash
+mkdir -p target/gesto-reference
+git -C <Pfad-zum-Gesto-Repo> archive v1.6.0 | tar -x -C target/gesto-reference
+export GESTO_REFERENCE_DIR="$PWD/target/gesto-reference"
+```
+
+In der CI checkt `ci.yml` Gesto zusätzlich aus. Der gepinnte Commit steht dort einmal als `GESTO_REFERENCE_SHA`.
+
+Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für den plattformunabhängigen Code. Windows-Code wird über die CI oder in der Windows-ARM-VM geprüft (siehe Issue #2).
 
 ## Verifikation
 
