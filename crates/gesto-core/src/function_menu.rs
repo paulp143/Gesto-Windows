@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::profile::{decode_shortcut, wrong_type};
+use crate::profile::{decode_shortcut, trim, wrong_type};
 use crate::{KeyCombination, ProfileError, ProfileErrorReason, ProfileSection};
 
 /// More entries of one menu are ignored.
@@ -104,7 +104,7 @@ fn decode_entry(item: &Value) -> Result<FunctionMenuEntry, ProfileErrorReason> {
 
     let icon = match fields.get("icon") {
         None | Some(Value::Null) => None,
-        Some(Value::String(icon)) => Some(icon.trim())
+        Some(Value::String(icon)) => Some(trim(icon))
             .filter(|icon| is_symbol_name(icon))
             .map(str::to_owned),
         Some(_) => return Err(wrong_type("icon", "a string")),
@@ -131,7 +131,7 @@ fn sanitized_title(raw: &str) -> String {
         })
         .take(MAXIMUM_TITLE_SCALARS)
         .collect();
-    kept.trim().chars().take(MAXIMUM_TITLE_LENGTH).collect()
+    trim(&kept).chars().take(MAXIMUM_TITLE_LENGTH).collect()
 }
 
 fn is_format(character: char) -> bool {

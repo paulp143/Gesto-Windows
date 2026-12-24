@@ -29,7 +29,7 @@ pub struct ActionProfile {
 pub struct DecodedProfile {
     /// `None` if and only if the whole file was rejected.
     pub profile: Option<ActionProfile>,
-    /// In the order of the file: binding errors before menu errors.
+    /// Binding errors in entry order, then menu errors.
     pub errors: Vec<ProfileError>,
 }
 
@@ -121,6 +121,13 @@ pub enum ProfileErrorReason {
 
 /// Decodes a profile file of format version 1. Invalid entries are skipped and reported; only a
 /// problem with the file as a whole rejects it.
+///
+/// Accepted deviations from Gesto:
+///
+/// - A trailing comma rejects the file as invalid JSON; Gesto accepts it.
+/// - Of duplicate keys in an object the last one counts; in Gesto the first one does.
+/// - JSON nested more than 128 levels deep rejects the file.
+/// - A menu title is cut after 100 Unicode scalars; Gesto counts grapheme clusters.
 pub fn decode_profile(json: &str) -> DecodedProfile {
     decode_file(json).unwrap_or_else(|reason| DecodedProfile {
         profile: None,
@@ -147,7 +154,7 @@ fn decode_file(json: &str) -> Result<DecodedProfile, ProfileErrorReason> {
     let bundle_identifier = top
         .get("bundleIdentifier")
         .and_then(Value::as_str)
-        .map(str::trim)
+        .map(trim)
         .filter(|identifier| !identifier.is_empty())
         .ok_or(Reason::MissingBundleIdentifier)?;
     let entries = top
@@ -276,10 +283,11 @@ fn decode_action(fields: &Map<String, Value>) -> Result<BoundAction, ProfileErro
             let keys = decode_shortcut(shortcut)?;
             let title = match fields.get("title") {
                 None => "",
-                Some(title) => title
-                    .as_str()
-                    .ok_or_else(|| wrong_type("title", "a string"))?
-                    .trim(),
+                Some(title) => trim(
+                    title
+                        .as_str()
+                        .ok_or_else(|| wrong_type("title", "a string"))?,
+                ),
             };
             if title.is_empty() {
                 return Err(Reason::MissingTitle);
@@ -325,6 +333,11 @@ pub(crate) fn decode_shortcut(value: Option<&Value>) -> Result<KeyCombination, P
         modifiers.control |= named.control;
     }
     KeyCombination::new(key, modifiers).ok_or(Reason::MissingCommandModifier)
+}
+
+/// Trims what Gesto trims: white space and the zero width space, which `str::trim` keeps.
+pub(crate) fn trim(text: &str) -> &str {
+    text.trim_matches(|character: char| character.is_whitespace() || character == '\u{200B}')
 }
 
 pub(crate) fn wrong_type(field: &'static str, expected: &'static str) -> ProfileErrorReason {

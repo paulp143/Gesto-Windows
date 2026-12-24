@@ -641,3 +641,51 @@ fn zero_width_joiners_are_kept() {
 fn title_of_removed_characters_only_is_missing() {
     assert_menu_entry_rejected(&menu_item("\u{202E}\u{2028}"), Reason::MissingTitle);
 }
+
+#[test]
+fn zero_width_space_is_trimmed_from_the_bundle_identifier() {
+    let json = r#"{"formatVersion": 1, "bundleIdentifier": "chrome.exe\u200B", "bindings": []}"#;
+    let decoded = decode_profile(json);
+
+    assert_eq!(profile(&decoded).bundle_identifier, "chrome.exe");
+}
+
+#[test]
+fn bundle_identifier_of_only_a_zero_width_space_is_missing() {
+    let json = r#"{"formatVersion": 1, "bundleIdentifier": "\u200B", "bindings": []}"#;
+
+    assert_rejected(json, Reason::MissingBundleIdentifier);
+}
+
+#[test]
+fn title_of_only_a_zero_width_space_is_missing() {
+    assert_entry_rejected(
+        r#"{"gesture": ["down"], "title": "\u200B", "shortcut": {"key": "r", "modifiers": ["command"]}}"#,
+        Reason::MissingTitle,
+    );
+}
+
+#[test]
+fn zero_width_space_is_trimmed_from_the_icon() {
+    let decoded = decode_menu(
+        r#"[{"title": "A", "icon": "star\u200B", "shortcut": {"key": "a", "modifiers": ["command"]}}]"#,
+    );
+
+    assert_eq!(menu(&decoded).unwrap()[0].icon.as_deref(), Some("star"));
+}
+
+// The next two tests pin accepted deviations from Gesto, see `decode_profile`.
+
+#[test]
+fn trailing_comma_rejects_the_file() {
+    let json = r#"{"formatVersion": 1, "bundleIdentifier": "x", "bindings": [],}"#;
+
+    assert_rejected(json, Reason::InvalidJson);
+}
+
+#[test]
+fn last_of_duplicate_keys_wins() {
+    let json = r#"{"formatVersion": 1, "bundleIdentifier": "first", "bundleIdentifier": "last", "bindings": []}"#;
+
+    assert_eq!(profile(&decode_profile(json)).bundle_identifier, "last");
+}

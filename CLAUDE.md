@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 0, nicht veröffentlicht. Der Umfang steht im Issue #1 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 1, nicht veröffentlicht. Der Umfang steht im Issue #5 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -14,6 +14,7 @@ Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der 
 
 ```
 crates/gesto-core/  Bibliothek: Gestenerkennung, Profile, Aktionsmodell (plattformunabhängig)
+crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Originaldateien aus Gesto prüft
 crates/gesto/       Binary, ergibt gesto.exe (Hintergrundprozess)
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
