@@ -23,7 +23,8 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Prüfung 2: Aktionen
 
-- [ ] Die sechs globalen Gesten passen in Editor und Edge.
+- [ ] Die sechs globalen Gesten passen im Editor.
+- [ ] In Edge passen ←, →, ←→ und →←; ↑← und ↑→ wechseln den Tab (Profil).
 - [ ] Strg+Z und Strg+Y mit deutschem Layout.
 - [ ] Alt+← und Alt+→, ohne dass das Menü den Fokus bekommt.
 - [ ] Jedes in der VM installierbare Profil.
