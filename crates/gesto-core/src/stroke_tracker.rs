@@ -93,6 +93,12 @@ impl StrokeTracker {
         }
     }
 
+    /// Where the button was pressed, once the pointer has left the click radius.
+    pub fn trail_start(&self) -> Option<GesturePoint> {
+        let stroke = self.stroke.as_ref()?;
+        stroke.left_click_radius.then_some(stroke.start)
+    }
+
     /// Drops an unfinished stroke and starts a new one at `at`.
     fn begin(&mut self, at: GesturePoint, scale: f64) {
         self.stroke = None;
@@ -371,6 +377,34 @@ mod tests {
             run(&mut tracker, [down(0.0, 0.0), up(0.0, 0.0)]),
             click(0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn the_trail_starts_once_the_pointer_has_left_the_click_radius() {
+        let mut tracker = tracker();
+        assert_eq!(tracker.trail_start(), None);
+
+        tracker.handle(down(100.0, 50.0));
+        tracker.handle(moved(119.9, 50.0));
+        assert_eq!(tracker.trail_start(), None);
+
+        tracker.handle(moved(120.0, 50.0));
+        assert_eq!(tracker.trail_start(), Some(point(100.0, 50.0)));
+        tracker.handle(moved(100.0, 50.0));
+        assert_eq!(tracker.trail_start(), Some(point(100.0, 50.0)));
+    }
+
+    #[test]
+    fn the_trail_ends_with_the_stroke() {
+        for ending in [up(130.0, 0.0), PointerEvent::Cancel, down(0.0, 0.0)] {
+            let mut tracker = tracker();
+            tracker.handle(down(0.0, 0.0));
+            tracker.handle(moved(30.0, 0.0));
+
+            tracker.handle(ending);
+
+            assert_eq!(tracker.trail_start(), None, "{ending:?}");
+        }
     }
 
     #[test]

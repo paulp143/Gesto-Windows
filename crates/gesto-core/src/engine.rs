@@ -18,6 +18,12 @@ pub trait Platform {
 
     /// Repeats the click that was held back until the stroke was over.
     fn replay_click(&mut self, at: GesturePoint) -> Result<(), PlatformError>;
+
+    /// Extends the trail to `to`, or begins it at `start`. Must not block.
+    fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint);
+
+    /// Removes the visible trail, before any action of the same event.
+    fn hide_trail(&mut self);
 }
 
 /// What an event led to.
@@ -57,7 +63,21 @@ impl<P: Platform> Engine<P> {
 
     /// Feeds the next event and carries out what it completes.
     pub fn handle(&mut self, event: PointerEvent) -> Outcome {
-        match self.tracker.handle(event) {
+        let moved_to = match event {
+            PointerEvent::Move { at } => Some(at),
+            _ => None,
+        };
+        // Every other event ends a visible trail, which must be gone before anything else happens.
+        if moved_to.is_none() && self.tracker.trail_start().is_some() {
+            self.platform.hide_trail();
+        }
+        let stroke = self.tracker.handle(event);
+        if let Some(to) = moved_to
+            && let Some(start) = self.tracker.trail_start()
+        {
+            self.platform.draw_trail(start, to);
+        }
+        match stroke {
             StrokeOutcome::Pending => Outcome::Pending,
             StrokeOutcome::Discarded => Outcome::Discarded,
             StrokeOutcome::Click { at } => {
@@ -113,10 +133,14 @@ mod tests {
         app: Option<&'static str>,
         fails: bool,
         calls: Vec<Call>,
+        /// The points of the visible trail, kept apart from `calls`.
+        trail: Vec<GesturePoint>,
+        hidden: usize,
     }
 
     impl FakePlatform {
         fn record(&mut self, call: Call) -> Result<(), PlatformError> {
+            assert_eq!(self.trail, [], "an action runs while the trail is visible");
             self.calls.push(call);
             if self.fails {
                 Err(PlatformError)
@@ -128,6 +152,7 @@ mod tests {
 
     impl Platform for &mut FakePlatform {
         fn foreground_app(&mut self) -> Option<String> {
+            assert_eq!(self.trail, [], "the app is read while the trail is visible");
             self.calls.push(Call::ForegroundApp);
             self.app.map(str::to_owned)
         }
@@ -138,6 +163,18 @@ mod tests {
 
         fn replay_click(&mut self, at: GesturePoint) -> Result<(), PlatformError> {
             self.record(Call::Click(at))
+        }
+
+        fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint) {
+            if self.trail.is_empty() {
+                self.trail.push(start);
+            }
+            self.trail.push(to);
+        }
+
+        fn hide_trail(&mut self) {
+            self.hidden += 1;
+            self.trail.clear();
         }
     }
 
@@ -175,6 +212,105 @@ mod tests {
             ..ShortcutModifiers::default()
         };
         Call::Send(KeyCombination::new(key, modifiers).expect("the shortcut is valid"))
+    }
+
+    fn moved(x: f64, y: f64) -> PointerEvent {
+        PointerEvent::Move {
+            at: GesturePoint { x, y },
+        }
+    }
+
+    const DOWN: PointerEvent = PointerEvent::Down {
+        at: START,
+        scale: 1.0,
+    };
+
+    #[test]
+    fn the_trail_starts_where_the_button_was_pressed() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+
+        engine.handle(DOWN);
+        engine.handle(moved(510.0, 500.0));
+        assert_eq!(engine.platform.trail, []);
+        engine.handle(moved(530.0, 500.0));
+        engine.handle(moved(560.0, 500.0));
+
+        let at = |x| GesturePoint { x, y: 500.0 };
+        assert_eq!(engine.platform.trail, [START, at(530.0), at(560.0)]);
+    }
+
+    #[test]
+    fn a_click_shows_and_hides_no_trail() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+
+        engine.handle(DOWN);
+        engine.handle(moved(505.0, 500.0));
+        assert_eq!(engine.platform.trail, []);
+        engine.handle(PointerEvent::Up { at: START });
+
+        assert_eq!(platform.hidden, 0);
+    }
+
+    #[test]
+    fn a_stroke_hides_its_trail_once_before_the_action() {
+        let mut platform = in_app("chrome.exe");
+
+        let outcome = draw(
+            &mut Engine::new(bundled_catalog(), &mut platform),
+            &[Up, Left],
+        );
+
+        assert_eq!(outcome, Outcome::Performed);
+        assert_eq!(platform.hidden, 1);
+    }
+
+    #[test]
+    fn a_release_outside_the_radius_without_movement_needs_no_trail() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+
+        engine.handle(DOWN);
+        engine.handle(PointerEvent::Up {
+            at: GesturePoint { x: 600.0, y: 500.0 },
+        });
+
+        assert_eq!(platform.hidden, 0);
+    }
+
+    #[test]
+    fn cancelling_and_pressing_again_hide_the_trail_once() {
+        for event in [PointerEvent::Cancel, DOWN] {
+            let mut platform = in_app("notepad.exe");
+            let mut engine = Engine::new(bundled_catalog(), &mut platform);
+            engine.handle(DOWN);
+            engine.handle(moved(600.0, 500.0));
+
+            engine.handle(event);
+            engine.handle(PointerEvent::Cancel);
+
+            assert_eq!(platform.hidden, 1, "{event:?}");
+            assert_eq!(platform.trail, [], "{event:?}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_with_too_many_directions_keeps_its_trail_until_the_end() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        engine.handle(DOWN);
+        for step in 0..10 {
+            let x = if step % 2 == 0 { 540.0 } else { 500.0 };
+            engine.handle(moved(x, 500.0));
+        }
+        assert_eq!(engine.platform.hidden, 0);
+        assert_eq!(engine.platform.trail.len(), 11);
+
+        let outcome = engine.handle(PointerEvent::Up { at: START });
+
+        assert_eq!(outcome, Outcome::Discarded);
+        assert_eq!(platform.hidden, 1);
     }
 
     #[test]
