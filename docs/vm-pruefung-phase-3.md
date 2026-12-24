@@ -2,7 +2,7 @@
 
 Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm-windows-arm.md) beschrieben. Striche und Klicks macht ein Mensch mit der Maus, weil Gesto injizierte Ereignisse ignoriert. Geprüft wird immer der Release-Build (Artefakt `gesto-aarch64-pc-windows-msvc` der CI).
 
-Geprüft am 24.12.2026 mit dem Build von Commit `515dff4`, ohne Administratorrechte. Offene Kästchen sind noch nicht geprüft.
+Geprüft am 24.12.2026 mit dem Build von Commit `515dff4`, ohne Administratorrechte.
 
 ## Voraussetzungen
 
@@ -22,7 +22,7 @@ Geprüft am 24.12.2026 mit dem Build von Commit `515dff4`, ohne Administratorrec
 - [x] Die Farbe entspricht der Akzentfarbe, auch nach einer Änderung in den Windows-Einstellungen.
 - [x] 100 % und 150 % Skalierung.
 - [x] Die Spur reicht bis an den Rand und liegt über der Taskleiste.
-- [ ] Verhalten über dem Startmenü und dem Info-Center notiert.
+- [x] Verhalten über dem Startmenü und dem Info-Center notiert. Ergebnis: Die Spur liegt über beiden.
 - [x] Vollbildvideo.
 - [x] Ein Strich über den ganzen Bildschirm löst keine Reaktion der Taskleiste oder der Benachrichtigungen aus.
 - [x] Strich beginnen, mit Win+L sperren, Taste loslassen, entsperren: Bleibt die Spur stehen oder folgt sie dem Zeiger? Der nächste Rechtsklick muss sie entfernen. Ergebnis: Die Spur ist nach dem Entsperren sofort weg, auch beim Bewegen der Maus. Festgehalten unter „Bekannte Grenzen“ in `CLAUDE.md`.
