@@ -12,6 +12,7 @@ mod function_menu;
 mod gesture;
 mod global_defaults;
 mod profile;
+mod profile_catalog;
 mod recognizer;
 mod shortcut;
 mod start_set;
@@ -27,6 +28,7 @@ pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirm
 pub use profile::{
     ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,
 };
+pub use profile_catalog::ProfileCatalog;
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
 pub use start_set::{start_set, windows_shortcut};
