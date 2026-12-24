@@ -9,3 +9,4 @@ mod profile_snapshot;
 mod recognizer_fixtures;
 mod reference;
 mod support;
+mod trail_fixtures;
