@@ -13,7 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{Error, HSTRING, Result, w};
 
 use crate::input_queue::{InputQueue, Phase, RawEvent};
-use crate::{foreground, hook, keyboard, mouse};
+use crate::trail_overlay::TrailOverlay;
+use crate::{display, foreground, hook, keyboard, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -36,15 +37,19 @@ fn start() -> Result<()> {
     // SAFETY: Takes a constant, and no window exists yet.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }?;
 
+    // Before the hook is told about recognition: from then on it swallows every right click, so a
+    // slow start of the overlay would hold the button up. Without an overlay gestures still work.
+    let trail = TrailOverlay::start();
+
     let recognition = thread::Builder::new()
         .name("recognition".to_owned())
-        .spawn(recognize)?;
+        .spawn(move || recognize(trail))?;
     INPUT.attach(recognition.thread().clone());
     hook::run_message_loop()
 }
 
-fn recognize() {
-    let mut engine = Engine::new(bundled_catalog(), Win32Platform);
+fn recognize(trail: Option<TrailOverlay>) {
+    let mut engine = Engine::new(bundled_catalog(), Win32Platform { trail });
     loop {
         // The outcome is dropped: there is no one to tell, and input is never logged.
         INPUT.drain(|event| {
@@ -54,7 +59,9 @@ fn recognize() {
     }
 }
 
-struct Win32Platform;
+struct Win32Platform {
+    trail: Option<TrailOverlay>,
+}
 
 impl Platform for Win32Platform {
     fn foreground_app(&mut self) -> Option<String> {
@@ -68,10 +75,22 @@ impl Platform for Win32Platform {
     fn replay_click(&mut self, at: GesturePoint) -> std::result::Result<(), PlatformError> {
         mouse::replay_right_click(at.x as i32, at.y as i32).map_err(|_| PlatformError)
     }
+
+    fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint) {
+        if let Some(trail) = &self.trail {
+            trail.draw(start, to);
+        }
+    }
+
+    fn hide_trail(&mut self) {
+        if let Some(trail) = &self.trail {
+            trail.hide();
+        }
+    }
 }
 
 fn pointer_event(event: RawEvent) -> PointerEvent {
-    let (x, y) = mouse::on_screen(event.x, event.y);
+    let (x, y) = display::on_screen(event.x, event.y);
     let at = GesturePoint {
         x: f64::from(x),
         y: f64::from(y),
@@ -79,7 +98,7 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
     match event.phase {
         Phase::Down => PointerEvent::Down {
             at,
-            scale: mouse::scale_at(x, y),
+            scale: display::scale_at(x, y),
         },
         Phase::Move => PointerEvent::Move { at },
         Phase::Up => PointerEvent::Up { at },

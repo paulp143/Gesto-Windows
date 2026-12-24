@@ -13,12 +13,16 @@ mod engine;
 mod function_menu;
 mod gesture;
 mod global_defaults;
+mod pixel_rect;
 mod profile;
 mod profile_catalog;
 mod recognizer;
 mod shortcut;
 mod start_set;
 mod stroke_tracker;
+mod stroke_trail;
+mod trail_arrow;
+mod trail_planner;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
@@ -29,6 +33,7 @@ pub use engine::{Engine, Outcome, Platform, PlatformError};
 pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
 pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirmation};
+pub use pixel_rect::PixelRect;
 pub use profile::{
     ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,
 };
@@ -37,3 +42,6 @@ pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
 pub use start_set::{start_set, windows_shortcut};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
+pub use stroke_trail::StrokeTrail;
+pub use trail_arrow::{Heading, TrailArrow};
+pub use trail_planner::{TrailFrame, TrailPlanner};

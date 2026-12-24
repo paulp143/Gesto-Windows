@@ -99,6 +99,12 @@ jobs:
       - name: Build
         run: cargo build --workspace --locked
 
+      # The Arm runner image leaves a full-screen sign-in window open. It covers the desktop, so the
+      # test that clicks through the trail window would hit it instead of its own window.
+      - name: Close the sign-in window of the Arm runner
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        run: taskkill //F //IM WWAHost.exe || echo "WWAHost.exe is not running"
+
       - name: Test
         run: cargo test --workspace --locked
 
