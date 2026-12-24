@@ -179,8 +179,8 @@ mod tests {
         DeleteDC, DeleteObject, HBITMAP, SelectObject,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, IsWindowVisible,
-        SetWindowLongPtrW, WS_VISIBLE, WindowFromPoint,
+        GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+        IsWindow, IsWindowVisible, SetWindowLongPtrW, WS_VISIBLE, WindowFromPoint,
     };
 
     use super::*;
@@ -254,6 +254,21 @@ mod tests {
     fn extended_style(window: HWND) -> u32 {
         // SAFETY: The window is alive.
         unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 }
+    }
+
+    /// Class, extended style and position of a window, for failure messages.
+    fn describe(window: HWND) -> String {
+        let mut name = [0; 256];
+        // SAFETY: The buffer is passed with its length.
+        let length = unsafe { GetClassNameW(window, &mut name) };
+        let mut area = RECT::default();
+        // SAFETY: The pointer refers to a live local variable.
+        let found = unsafe { GetWindowRect(window, &mut area) };
+        format!(
+            "class {}, style {:#x}, at {area:?} ({found:?})",
+            String::from_utf16_lossy(&name[..length.max(0) as usize]),
+            extended_style(window)
+        )
     }
 
     fn is_visible(window: HWND) -> bool {
@@ -334,7 +349,8 @@ mod tests {
         };
 
         // SAFETY: Takes a plain value.
-        assert_eq!(unsafe { WindowFromPoint(centre) }, below);
+        let hit = unsafe { WindowFromPoint(centre) };
+        assert_eq!(hit, below, "{}", describe(hit));
 
         // Without the style the same point belongs to the overlay, so it really lies on top.
         let without = extended_style(window.window) & !WS_EX_TRANSPARENT.0;
