@@ -1,0 +1,83 @@
+//! Starts the background process: the hook on the main thread, recognition on a second one.
+
+use std::process::ExitCode;
+use std::thread;
+
+use gesto_core::{
+    GesturePoint, PointerEvent, RecognizerConfiguration, StrokeOutcome, StrokeTracker,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use windows::core::{Error, HSTRING, Result, w};
+
+use crate::hook;
+use crate::input_queue::{InputQueue, Phase, RawEvent};
+use crate::mouse;
+
+/// Events on their way from the hook to recognition. Static, because Windows passes no user data
+/// to a low-level hook.
+pub static INPUT: InputQueue = InputQueue::new();
+
+/// Runs until the process is asked to quit. A failure is shown in a message box, because the
+/// process has no console.
+pub fn run() -> ExitCode {
+    match start() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            report(&error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn start() -> Result<()> {
+    // First, so that every position is in physical pixels.
+    // SAFETY: Takes a constant, and no window exists yet.
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }?;
+
+    let recognition = thread::Builder::new()
+        .name("recognition".to_owned())
+        .spawn(recognize)?;
+    INPUT.attach(recognition.thread().clone());
+    hook::run_message_loop()
+}
+
+fn recognize() {
+    let mut tracker = StrokeTracker::new(RecognizerConfiguration::default());
+    loop {
+        INPUT.drain(|event| {
+            if let StrokeOutcome::Click { at } = tracker.handle(pointer_event(event)) {
+                // Nothing sensible can be done about a failure, and input is never logged.
+                let _ = mouse::replay_right_click(at.x as i32, at.y as i32);
+            }
+        });
+        thread::park();
+    }
+}
+
+fn pointer_event(event: RawEvent) -> PointerEvent {
+    let at = GesturePoint {
+        x: f64::from(event.x),
+        y: f64::from(event.y),
+    };
+    match event.phase {
+        Phase::Down => PointerEvent::Down {
+            at,
+            scale: mouse::scale_at(event.x, event.y),
+        },
+        Phase::Move => PointerEvent::Move { at },
+        Phase::Up => PointerEvent::Up { at },
+        Phase::Cancel => PointerEvent::Cancel,
+    }
+}
+
+fn report(error: &Error) {
+    let text = HSTRING::from(format!(
+        "Gesto could not start (error 0x{:08X}).",
+        error.code().0
+    ));
+    // SAFETY: Both texts are zero-terminated and outlive the call.
+    unsafe { MessageBoxW(None, &text, w!("Gesto"), MB_OK | MB_ICONERROR) };
+}
