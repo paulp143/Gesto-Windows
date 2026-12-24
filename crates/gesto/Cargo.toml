@@ -10,10 +10,8 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
-gesto-core = { path = "../gesto-core" }
-
 [target.'cfg(windows)'.dependencies]
+gesto-core = { path = "../gesto-core" }
 windows = { version = "0.101.0", default-features = false, features = [
     "std",
     "Win32_Foundation",
