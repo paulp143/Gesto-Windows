@@ -143,6 +143,10 @@ pub struct KeyCombination {
 impl KeyCombination {
     /// `None` for an unsupported printable key, and for a printable key, space, tab or backspace
     /// without command or control, so that a profile can never type plain text into an app.
+    ///
+    /// Option together with command or control is accepted, although Windows treats Control and
+    /// Alt as AltGr, which can type text on some layouts. The Windows layer refuses to send such a
+    /// shortcut with a printable key.
     pub fn new(key: ShortcutKey, modifiers: ShortcutModifiers) -> Option<Self> {
         let needs_command_or_control = match key {
             ShortcutKey::Character(character) => {
