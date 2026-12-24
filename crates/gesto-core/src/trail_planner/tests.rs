@@ -359,3 +359,18 @@ fn thinning_out_a_very_long_stroke_repaints_it() {
 
     check_bundles(&path);
 }
+
+/// Here no point is flat at first, so the thinning visibly moves the line far from the pointer.
+#[test]
+fn thinning_that_moves_the_line_repaints_what_is_already_drawn() {
+    let path: Vec<_> = (0..2248)
+        .map(|step| {
+            point(
+                f64::from(step % 100 * 4 + 20),
+                f64::from(step / 100 * 16 + step % 2 * 5 + 20),
+            )
+        })
+        .collect();
+
+    check_bundles(&path);
+}
