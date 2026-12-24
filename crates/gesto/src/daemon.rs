@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::thread;
 
 use gesto_core::{
-    GesturePoint, PointerEvent, RecognizerConfiguration, StrokeOutcome, StrokeTracker,
+    Engine, GesturePoint, KeyCombination, Platform, PlatformError, PointerEvent, bundled_catalog,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -12,9 +12,8 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{Error, HSTRING, Result, w};
 
-use crate::hook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
-use crate::mouse;
+use crate::{foreground, hook, keyboard, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -45,15 +44,29 @@ fn start() -> Result<()> {
 }
 
 fn recognize() {
-    let mut tracker = StrokeTracker::new(RecognizerConfiguration::default());
+    let mut engine = Engine::new(bundled_catalog(), Win32Platform);
     loop {
+        // The outcome is dropped: there is no one to tell, and input is never logged.
         INPUT.drain(|event| {
-            if let StrokeOutcome::Click { at } = tracker.handle(pointer_event(event)) {
-                // Nothing sensible can be done about a failure, and input is never logged.
-                let _ = mouse::replay_right_click(at.x as i32, at.y as i32);
-            }
+            engine.handle(pointer_event(event));
         });
         thread::park();
+    }
+}
+
+struct Win32Platform;
+
+impl Platform for Win32Platform {
+    fn foreground_app(&mut self) -> Option<String> {
+        foreground::foreground_app()
+    }
+
+    fn send_shortcut(&mut self, keys: &KeyCombination) -> std::result::Result<(), PlatformError> {
+        keyboard::send(keys).map_err(|_| PlatformError)
+    }
+
+    fn replay_click(&mut self, at: GesturePoint) -> std::result::Result<(), PlatformError> {
+        mouse::replay_right_click(at.x as i32, at.y as i32).map_err(|_| PlatformError)
     }
 }
 
