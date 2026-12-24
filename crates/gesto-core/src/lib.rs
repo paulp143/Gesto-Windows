@@ -8,8 +8,10 @@ mod action;
 mod app_key;
 mod bindings;
 mod direction;
+mod function_menu;
 mod gesture;
 mod global_defaults;
+mod profile;
 mod recognizer;
 mod shortcut;
 
@@ -17,7 +19,11 @@ pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFu
 pub use app_key::app_key;
 pub use bindings::ActionBindings;
 pub use direction::Direction;
+pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
 pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirmation};
+pub use profile::{
+    ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,
+};
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};

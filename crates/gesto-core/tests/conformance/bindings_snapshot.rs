@@ -19,40 +19,28 @@ fn snapshot_section(name: &str) -> Vec<String> {
         .lines
 }
 
-#[track_caller]
-fn assert_section(name: &str, actual: &[String]) {
-    let expected = snapshot_section(name);
-    let first_difference =
-        (0..expected.len().max(actual.len())).find(|&line| expected.get(line) != actual.get(line));
-    if let Some(line) = first_difference {
-        panic!(
-            "[{name}] differs from line {}\n--- expected\n{}\n--- actual\n{}",
-            line + 1,
-            expected.join("\n"),
-            actual.join("\n")
-        );
-    }
-}
-
 #[test]
 fn global_bindings_match_the_snapshot() {
     let actual = snapshot_text::binding_lines(&gesto_reference_bindings());
 
-    assert_section("global", &actual);
+    support::assert_lines("global", &snapshot_section("global"), &actual);
 }
 
 #[test]
 fn quit_confirmation_matches_the_snapshot() {
     let actual = snapshot_text::gesture_text(&gesto_reference_quit_confirmation());
 
-    assert_section("quitConfirmation", &[actual]);
+    let expected = snapshot_section("quitConfirmation");
+    support::assert_lines("quitConfirmation", &expected, &[actual]);
 }
 
 /// Pins Gesto's default trigger, a drag with the secondary mouse button. The core has no trigger
 /// model yet (issue #25), so this only notices when the reference changes its default.
 #[test]
 fn default_trigger_is_still_the_secondary_button_drag() {
-    assert_section("trigger", &["secondaryButtonDrag".to_owned()]);
+    let actual = ["secondaryButtonDrag".to_owned()];
+
+    support::assert_lines("trigger", &snapshot_section("trigger"), &actual);
 }
 
 /// Gesto compares built-in actions only: a gesture bound to anything else has no expected action.

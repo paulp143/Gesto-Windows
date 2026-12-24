@@ -1,7 +1,7 @@
 //! Gesto's canonical text of bindings (`BindingsSnapshot.swift`): one line per gesture, fields
 //! separated by tabs, lines in the order of Gesto's hint lists.
 
-use gesto_core::{ActionBindings, BoundAction, Direction, Gesture};
+use gesto_core::{ActionBindings, ActionProfile, BoundAction, Direction, Gesture, KeyCombination};
 
 /// Direction names separated by spaces.
 pub fn gesture_text(gesture: &Gesture) -> String {
@@ -19,6 +19,43 @@ pub fn binding_lines(bindings: &ActionBindings) -> Vec<String> {
         .collect()
 }
 
+/// Active bindings, then templates, then the function menu. A profile without a menu adds no
+/// menu line, an empty menu adds `menu\tempty`.
+pub fn profile_lines(profile: &ActionProfile) -> Vec<String> {
+    let mut lines = binding_lines(&profile.bindings);
+    lines.extend(
+        binding_lines(&profile.templates)
+            .into_iter()
+            .map(|line| line.replacen('\t', "\ttemplate\t", 1)),
+    );
+    match &profile.menu {
+        None => {}
+        Some(entries) if entries.is_empty() => lines.push("menu\tempty".to_owned()),
+        Some(entries) => lines.extend(entries.iter().map(|entry| {
+            let icon = entry.icon.as_deref().unwrap_or("-");
+            format!("menu\t{}\t{icon}\t{}", entry.title, keys_text(&entry.keys))
+        })),
+    }
+    lines
+}
+
+/// Modifier names in the order command, shift, option, control, then the key, joined by `+`.
+fn keys_text(keys: &KeyCombination) -> String {
+    let modifiers = keys.modifiers();
+    let mut parts: Vec<_> = [
+        (modifiers.command, "command"),
+        (modifiers.shift, "shift"),
+        (modifiers.option, "option"),
+        (modifiers.control, "control"),
+    ]
+    .into_iter()
+    .filter(|&(held, _)| held)
+    .map(|(_, name)| name.to_owned())
+    .collect();
+    parts.push(keys.key().name());
+    parts.join("+")
+}
+
 fn action_text(action: &BoundAction) -> String {
     match action {
         BoundAction::BuiltIn(action) => format!("action\t{}", action.name()),
@@ -27,7 +64,7 @@ fn action_text(action: &BoundAction) -> String {
             format!("app\t{}\t{}", app.bundle_identifier, app.name)
         }
         BoundAction::Custom(custom) => {
-            panic!("shortcuts have no snapshot text yet: {}", custom.title)
+            format!("shortcut\t{}\t{}", custom.title, keys_text(&custom.keys))
         }
     }
 }

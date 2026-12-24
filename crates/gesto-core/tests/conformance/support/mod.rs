@@ -37,6 +37,33 @@ pub fn json_files(relative: &str) -> Vec<PathBuf> {
     files
 }
 
+/// The path of a file below a folder of the reference repository, with `/` on every platform.
+pub fn relative_name(file: &Path, folder: &str) -> String {
+    let below = file
+        .strip_prefix(reference_root().join(folder))
+        .unwrap_or_else(|error| panic!("{} is not below {folder}: {error}", file.display()));
+    let parts: Vec<_> = below
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    parts.join("/")
+}
+
+/// Compares snapshot lines in order and shows both texts if they differ.
+#[track_caller]
+pub fn assert_lines(section: &str, expected: &[String], actual: &[String]) {
+    let first_difference =
+        (0..expected.len().max(actual.len())).find(|&line| expected.get(line) != actual.get(line));
+    if let Some(line) = first_difference {
+        panic!(
+            "[{section}] differs from line {}\n--- expected\n{}\n--- actual\n{}",
+            line + 1,
+            expected.join("\n"),
+            actual.join("\n")
+        );
+    }
+}
+
 /// Splits snapshot text into its sections. Blank lines and `#` comments carry no meaning.
 ///
 /// Uses `str::lines`, so a checkout with CRLF line endings reads the same.
