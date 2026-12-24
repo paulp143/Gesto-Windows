@@ -1,6 +1,8 @@
 //! Building blocks of the Gesto background process.
 
 #[cfg(windows)]
+pub mod accent_color;
+#[cfg(windows)]
 pub mod daemon;
 #[cfg(windows)]
 pub mod display;
@@ -17,3 +19,5 @@ pub mod layered_window;
 pub mod mouse;
 #[cfg(windows)]
 mod send_input;
+#[cfg(windows)]
+pub mod trail_canvas;
