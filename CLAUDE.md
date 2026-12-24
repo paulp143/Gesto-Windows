@@ -49,7 +49,17 @@ cargo test --workspace --locked
 cargo build --workspace --release --locked
 ```
 
-Auf dem Mac ist kein Rust installiert. Geprüft wird über die CI oder in der Windows-ARM-VM (siehe Issue #2).
+Die Integrationstests von `gesto-core` vergleichen den Kern mit den Originaldateien aus Gesto v1.6.0. Sie lesen sie aus `GESTO_REFERENCE_DIR` (absoluter Pfad zur Wurzel des Gesto-Repos). Fehlt die Variable, schlagen die Tests fehl, sie werden nicht übersprungen. Lokal genügt ein Export des Tags nach `target/`, das Gesto-Repo bleibt dabei unverändert:
+
+```bash
+mkdir -p target/gesto-reference
+git -C <Pfad-zum-Gesto-Repo> archive v1.6.0 | tar -x -C target/gesto-reference
+export GESTO_REFERENCE_DIR="$PWD/target/gesto-reference"
+```
+
+In der CI checkt `ci.yml` Gesto zusätzlich aus. Der gepinnte Commit steht dort einmal als `GESTO_REFERENCE_SHA`.
+
+Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für den plattformunabhängigen Code. Windows-Code wird über die CI oder in der Windows-ARM-VM geprüft (siehe Issue #2).
 
 ## Verifikation
 

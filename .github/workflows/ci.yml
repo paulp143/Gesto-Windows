@@ -16,6 +16,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # The Gesto release that gesto-core must agree with; its test data is read from this checkout.
+  GESTO_REFERENCE_SHA: 5e6462b14c0115ced6cade13ad422f78d1951824 # v1.6.0
 
 jobs:
   core-linux:
@@ -24,9 +26,19 @@ jobs:
     name: Core and format (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GESTO_REFERENCE_DIR: ${{ github.workspace }}/gesto-reference
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - name: Check out the Gesto reference
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: paulp143/Gesto
+          ref: ${{ env.GESTO_REFERENCE_SHA }}
+          path: gesto-reference
           persist-credentials: false
 
       - name: Install pinned toolchain
@@ -47,6 +59,8 @@ jobs:
     name: Windows (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    env:
+      GESTO_REFERENCE_DIR: ${{ github.workspace }}/gesto-reference
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +75,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - name: Check out the Gesto reference
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: paulp143/Gesto
+          ref: ${{ env.GESTO_REFERENCE_SHA }}
+          path: gesto-reference
           persist-credentials: false
 
       - name: Install pinned toolchain
