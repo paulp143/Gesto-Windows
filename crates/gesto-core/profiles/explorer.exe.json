@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "bundleIdentifier": "explorer.exe",
+  "comment": "Back and Forward stay global.",
+  "bindings": [
+    { "gesture": ["left", "down"], "title": "Copy", "shortcut": { "key": "c", "modifiers": ["control"] } },
+    { "gesture": ["right", "down"], "title": "Paste", "shortcut": { "key": "v", "modifiers": ["control"] } }
+  ]
+}

@@ -7,6 +7,7 @@
 mod action;
 mod app_key;
 mod bindings;
+mod bundled;
 mod direction;
 mod function_menu;
 mod gesture;
@@ -21,6 +22,7 @@ mod stroke_tracker;
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
 pub use bindings::ActionBindings;
+pub use bundled::bundled_catalog;
 pub use direction::Direction;
 pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
