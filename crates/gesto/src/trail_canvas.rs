@@ -350,14 +350,9 @@ mod tests {
             let offset = (y - area.top) as usize * bitmap.bmWidthBytes as usize
                 + (x - area.left) as usize * 4;
             // SAFETY: The position lies within the bitmap, which is top-down with 4 bytes each.
-            unsafe {
-                bitmap
-                    .bmBits
-                    .cast::<u8>()
-                    .add(offset)
-                    .cast::<[u8; 4]>()
-                    .read()
-            }
+            let start = unsafe { bitmap.bmBits.cast::<u8>().add(offset) };
+            // SAFETY: Four bytes lie at this position, and any value of them is valid.
+            unsafe { start.cast::<[u8; 4]>().read() }
         }
 
         /// Rows of a column that are more than half covered.
