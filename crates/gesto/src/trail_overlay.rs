@@ -74,8 +74,9 @@ impl TrailOverlay {
     }
 
     fn wake(&self) {
-        // SAFETY: Takes plain values. The mailbox is closed before the thread ends, so the ID
-        // still belongs to it.
+        // SAFETY: Takes plain values and touches no memory. No wake-up is asked for once the
+        // mailbox is closed, which the thread does before it ends; only one that races with the
+        // end could still use the ID, and the message carries no data.
         let posted = unsafe { PostThreadMessageW(self.thread, WAKE, WPARAM(0), LPARAM(0)) };
         if posted.is_err() {
             self.mailbox.close();
