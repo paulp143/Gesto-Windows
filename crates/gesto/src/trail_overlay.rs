@@ -61,11 +61,16 @@ impl TrailOverlay {
 
     /// Removes the trail and waits at most 50 ms until it is gone.
     pub fn hide(&self) {
+        // Without a confirmation the action runs anyway.
+        self.hide_within(HIDE_TIMEOUT);
+    }
+
+    /// `true` once the overlay confirms that the trail is gone, `false` after `timeout`.
+    fn hide_within(&self, timeout: Duration) -> bool {
         if self.mailbox.request_hide() {
             self.wake();
         }
-        // Without a confirmation the action runs anyway.
-        self.mailbox.wait_hidden(HIDE_TIMEOUT);
+        self.mailbox.wait_hidden(timeout)
     }
 
     fn wake(&self) {
@@ -213,9 +218,12 @@ mod tests {
         }
     }
 
+    /// Long enough for any runner, unlike the 50 ms of `hide`.
+    const PATIENT: Duration = Duration::from_secs(2);
+
     /// Waits up to 2 s, because `draw` does not wait and `hide` gives up after 50 ms.
     fn becomes(overlay: &TrailOverlay, shown: bool) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + PATIENT;
         while shows_a_window(overlay) != shown {
             if Instant::now() > deadline {
                 return false;
@@ -252,16 +260,17 @@ mod tests {
         assert!(!shows_a_window(&overlay));
     }
 
+    /// An action follows the confirmation at once, so the window must be gone by then.
     #[test]
-    fn many_strokes_follow_each_other() {
+    fn many_strokes_follow_each_other_and_each_is_gone_when_confirmed() {
         let overlay = overlay();
 
         for stroke in 0..20 {
             let start = point(300.0 + f64::from(stroke) * 5.0, 300.0);
             overlay.draw(start, point(start.x + 80.0, 340.0));
             assert!(becomes(&overlay, true), "stroke {stroke}");
-            overlay.hide();
-            assert!(becomes(&overlay, false), "stroke {stroke}");
+            assert!(overlay.hide_within(PATIENT), "stroke {stroke}");
+            assert!(!shows_a_window(&overlay), "stroke {stroke}");
         }
     }
 
