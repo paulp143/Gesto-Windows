@@ -23,3 +23,5 @@ mod send_input;
 pub mod trail_canvas;
 #[cfg(windows)]
 pub mod trail_mailbox;
+#[cfg(windows)]
+pub mod trail_overlay;
