@@ -21,3 +21,5 @@ pub mod mouse;
 mod send_input;
 #[cfg(windows)]
 pub mod trail_canvas;
+#[cfg(windows)]
+pub mod trail_mailbox;
