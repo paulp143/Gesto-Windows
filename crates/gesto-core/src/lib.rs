@@ -20,6 +20,7 @@ mod shortcut;
 mod start_set;
 mod stroke_tracker;
 mod stroke_trail;
+mod trail_arrow;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
@@ -39,3 +40,4 @@ pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
 pub use start_set::{start_set, windows_shortcut};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
+pub use trail_arrow::{Heading, TrailArrow};
