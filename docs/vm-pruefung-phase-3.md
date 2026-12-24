@@ -25,7 +25,7 @@ Geprüft am 24.12.2026 mit dem Build von Commit `515dff4`, ohne Administratorrec
 - [ ] Verhalten über dem Startmenü und dem Info-Center notiert.
 - [x] Vollbildvideo.
 - [x] Ein Strich über den ganzen Bildschirm löst keine Reaktion der Taskleiste oder der Benachrichtigungen aus.
-- [ ] Strich beginnen, mit Win+L sperren, Taste loslassen, entsperren: Bleibt die Spur stehen oder folgt sie dem Zeiger? Der nächste Rechtsklick muss sie entfernen. Ergebnis unter „Bekannte Grenzen“ in `CLAUDE.md` festhalten.
+- [x] Strich beginnen, mit Win+L sperren, Taste loslassen, entsperren: Bleibt die Spur stehen oder folgt sie dem Zeiger? Der nächste Rechtsklick muss sie entfernen. Ergebnis: Die Spur ist nach dem Entsperren sofort weg, auch beim Bewegen der Maus. Festgehalten unter „Bekannte Grenzen“ in `CLAUDE.md`.
 - [x] Die sechs globalen Gesten lösen weiter ihre Aktion aus.
 - [x] Der Zeiger bewegt sich beim Zeichnen flüssig, auch beim ersten Strich nach dem Start.
 
