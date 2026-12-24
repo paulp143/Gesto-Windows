@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 const REFERENCE_VARIABLE: &str = "GESTO_REFERENCE_DIR";
 
+/// Recorded mouse paths with their expected recognition result.
+pub const MOUSE_PATHS: &str = "GestoCore/Tests/GestoCoreTests/Fixtures";
+
 /// One `[name]` block of a snapshot file.
 #[derive(Debug, PartialEq)]
 pub struct SnapshotSection {
@@ -16,9 +19,10 @@ pub struct SnapshotSection {
     pub lines: Vec<String>,
 }
 
-/// Reads a text file, given relative to the root of the reference repository.
-pub fn read(relative: &str) -> String {
-    let path = reference_root().join(relative);
+/// Reads a text file, given relative to the root of the reference repository or as a path
+/// returned by [`json_files`].
+pub fn read(file: impl AsRef<Path>) -> String {
+    let path = reference_root().join(file);
     fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
 }

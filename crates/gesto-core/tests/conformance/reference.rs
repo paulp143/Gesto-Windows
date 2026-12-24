@@ -2,8 +2,6 @@
 
 use crate::support;
 
-const MOUSE_PATHS: &str = "GestoCore/Tests/GestoCoreTests/Fixtures";
-
 const JSON_FOLDERS: [&str; 4] = [
     "GestoCore/Tests/GestoCoreTests/CompatibilityFixtures/profiles",
     "GestoCore/Tests/GestoCoreTests/ProfileFixtures",
@@ -18,7 +16,7 @@ const SNAPSHOTS: [&str; 2] = [
 
 #[test]
 fn reference_holds_twenty_mouse_paths() {
-    assert_eq!(support::json_files(MOUSE_PATHS).len(), 20);
+    assert_eq!(support::json_files(support::MOUSE_PATHS).len(), 20);
 }
 
 #[test]

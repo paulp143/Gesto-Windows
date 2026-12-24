@@ -5,5 +5,11 @@
 #![forbid(unsafe_code)]
 
 mod app_key;
+mod direction;
+mod gesture;
+mod recognizer;
 
 pub use app_key::app_key;
+pub use direction::Direction;
+pub use gesture::{Gesture, GesturePoint};
+pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
