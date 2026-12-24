@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "bundleIdentifier": "code.exe",
+  "comment": "Back and Forward stay global.",
+  "bindings": [
+    { "gesture": ["left", "down"], "title": "New File", "shortcut": { "key": "n", "modifiers": ["control"] } },
+    { "gesture": ["down", "up"], "title": "Command Palette", "shortcut": { "key": "p", "modifiers": ["control", "shift"] } }
+  ]
+}

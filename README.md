@@ -4,7 +4,7 @@ System-wide mouse gestures for Windows 11. Draw a gesture with the mouse and tri
 
 This is a Rust port of [Gesto](https://github.com/paulp143/Gesto), which runs on macOS and Linux (X11).
 
-> **Status:** Early development. The app is not usable yet.
+> **Status:** Early development, no release yet. Right-button gestures trigger shortcuts in the foreground app. There is no user interface, installer or settings yet.
 
 ## Platforms
 

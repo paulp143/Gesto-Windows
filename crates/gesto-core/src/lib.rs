@@ -7,23 +7,33 @@
 mod action;
 mod app_key;
 mod bindings;
+mod bundled;
 mod direction;
+mod engine;
 mod function_menu;
 mod gesture;
 mod global_defaults;
 mod profile;
+mod profile_catalog;
 mod recognizer;
 mod shortcut;
+mod start_set;
+mod stroke_tracker;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
 pub use bindings::ActionBindings;
+pub use bundled::bundled_catalog;
 pub use direction::Direction;
+pub use engine::{Engine, Outcome, Platform, PlatformError};
 pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
 pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirmation};
 pub use profile::{
     ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,
 };
+pub use profile_catalog::ProfileCatalog;
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
+pub use start_set::{start_set, windows_shortcut};
+pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
