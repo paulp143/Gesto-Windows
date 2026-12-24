@@ -2,11 +2,11 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 1, nicht veröffentlicht. Der Umfang steht im Issue #5 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 2 (Hook und Aktionen), nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
-1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook schreibt nur in einen Ringpuffer, die Erkennung läuft in einem eigenen Thread.
+1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: rechte Taste runter und hoch verschlucken, das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread.
 2. Bei jeder Entscheidung zuerst prüfen, ob sie Performance kostet. Keine unnötigen Timer, keine Polling-Schleifen, wenn Events reichen.
 3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben.
 
@@ -14,8 +14,9 @@ Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der 
 
 ```
 crates/gesto-core/  Bibliothek: Gestenerkennung, Profile, Aktionsmodell (plattformunabhängig)
+crates/gesto-core/profiles/  Mitgelieferte App-Profile, einkompiliert
 crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Originaldateien aus Gesto prüft
-crates/gesto/       Binary, ergibt gesto.exe (Hintergrundprozess)
+crates/gesto/       Win32-Adapter und Binary, ergibt gesto.exe (Hintergrundprozess)
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
 docs/               Interne und Einrichtungsdoku (deutsch)
@@ -67,6 +68,14 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - Ergebnisse erst melden, wenn die CI für den betroffenen Stand grün ist. Fehlschläge mit Ausgabe nennen.
 - Wenn etwas nicht gebaut oder ausgeführt werden kann, das klar sagen und nur die Teile als geprüft melden, die gelesen oder getestet wurden.
 - Win32-Änderungen (Hook, Overlay, SendInput, Tray) werden in der VM und auf dem x64-PC manuell geprüft, weil sie keine automatische Naht haben.
+
+## Bekannte Grenzen
+
+- **Administratorfenster:** Windows verwirft die Tastenkürzel eines nicht erhöht laufenden Gesto dort und meldet das nicht.
+- **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nicht, weil jeder Strich als Geste gilt.
+- **Gehaltene Modifier:** Ist ein Modifier gedrückt, der nicht zum Kürzel gehört, wird nichts gesendet.
+- **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
+- **Visual-C++-Laufzeit:** `gesto.exe` startet ohne `VCRUNTIME140.dll` nicht.
 
 ## Datenschutz
 
