@@ -14,6 +14,7 @@ mod global_defaults;
 mod profile;
 mod recognizer;
 mod shortcut;
+mod stroke_tracker;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
@@ -27,3 +28,4 @@ pub use profile::{
 };
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
+pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};

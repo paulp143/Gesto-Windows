@@ -1,0 +1,361 @@
+use crate::{Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration};
+
+/// One event of the stroke button or the pointer, in physical screen coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PointerEvent {
+    /// The button was pressed.
+    Down {
+        /// Pointer position.
+        at: GesturePoint,
+        /// Display scale at this position, 1.0 for 100 %. It applies to the whole stroke. A value
+        /// that is not finite or not positive counts as 1.0.
+        scale: f64,
+    },
+    /// The pointer moved.
+    Move {
+        /// Pointer position.
+        at: GesturePoint,
+    },
+    /// The button was released.
+    Up {
+        /// Pointer position.
+        at: GesturePoint,
+    },
+    /// The stroke must not trigger anything.
+    Cancel,
+}
+
+/// What an event means for the current stroke.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StrokeOutcome {
+    /// The stroke goes on, or there is none.
+    Pending,
+    /// The pointer never left the click radius.
+    Click {
+        /// Where the button was pressed.
+        at: GesturePoint,
+    },
+    /// The stroke is complete.
+    Recognized(Gesture),
+    /// The stroke was cancelled or had too many directions.
+    Discarded,
+}
+
+/// Tells clicks from strokes. The click radius is the minimum segment length of the recognizer,
+/// so every stroke that leaves it has at least one direction.
+#[derive(Debug)]
+pub struct StrokeTracker {
+    /// Lengths apply to a display scale of 1.0.
+    configuration: RecognizerConfiguration,
+    /// `configuration` at the scale of the current stroke, as used by `recognizer`.
+    scaled: RecognizerConfiguration,
+    recognizer: GestureRecognizer,
+    stroke: Option<Stroke>,
+}
+
+#[derive(Debug)]
+struct Stroke {
+    start: GesturePoint,
+    left_click_radius: bool,
+}
+
+impl StrokeTracker {
+    /// Creates a tracker without a stroke. The minimum segment length applies to a display scale
+    /// of 1.0.
+    pub fn new(configuration: RecognizerConfiguration) -> Self {
+        Self {
+            configuration,
+            scaled: configuration,
+            recognizer: GestureRecognizer::new(configuration),
+            stroke: None,
+        }
+    }
+
+    /// Feeds the next event. Points with non-finite coordinates are ignored.
+    pub fn handle(&mut self, event: PointerEvent) -> StrokeOutcome {
+        match event {
+            PointerEvent::Down { at, scale } => {
+                self.begin(at, scale);
+                StrokeOutcome::Pending
+            }
+            PointerEvent::Move { at } => {
+                self.track(at);
+                StrokeOutcome::Pending
+            }
+            PointerEvent::Up { at } => {
+                self.track(at);
+                self.finish()
+            }
+            PointerEvent::Cancel => match self.stroke.take() {
+                Some(_) => StrokeOutcome::Discarded,
+                None => StrokeOutcome::Pending,
+            },
+        }
+    }
+
+    /// Drops an unfinished stroke and starts a new one at `at`.
+    fn begin(&mut self, at: GesturePoint, scale: f64) {
+        self.stroke = None;
+        if !is_finite(at) {
+            return;
+        }
+        let scaled = scaled_configuration(self.configuration, scale);
+        if scaled == self.scaled {
+            self.recognizer.reset();
+        } else {
+            self.scaled = scaled;
+            self.recognizer = GestureRecognizer::new(scaled);
+        }
+        self.recognizer.append(at);
+        self.stroke = Some(Stroke {
+            start: at,
+            left_click_radius: false,
+        });
+    }
+
+    fn track(&mut self, at: GesturePoint) {
+        let Some(stroke) = &mut self.stroke else {
+            return;
+        };
+        if !is_finite(at) {
+            return;
+        }
+        let dx = at.x - stroke.start.x;
+        let dy = at.y - stroke.start.y;
+        let radius = self.scaled.minimum_segment_length();
+        stroke.left_click_radius |= dx * dx + dy * dy >= radius * radius;
+        self.recognizer.append(at);
+    }
+
+    fn finish(&mut self) -> StrokeOutcome {
+        let Some(stroke) = self.stroke.take() else {
+            return StrokeOutcome::Pending;
+        };
+        if !stroke.left_click_radius {
+            return StrokeOutcome::Click { at: stroke.start };
+        }
+        let gesture = self.recognizer.finish();
+        if gesture.is_empty() {
+            StrokeOutcome::Discarded
+        } else {
+            StrokeOutcome::Recognized(gesture)
+        }
+    }
+}
+
+fn is_finite(point: GesturePoint) -> bool {
+    point.x.is_finite() && point.y.is_finite()
+}
+
+fn scaled_configuration(
+    configuration: RecognizerConfiguration,
+    scale: f64,
+) -> RecognizerConfiguration {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    RecognizerConfiguration::new(
+        configuration.minimum_segment_length() * scale,
+        configuration.boundary_tolerance(),
+        configuration.maximum_directions(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Direction::{self, Down, Left, Right};
+
+    fn point(x: f64, y: f64) -> GesturePoint {
+        GesturePoint { x, y }
+    }
+
+    fn down(x: f64, y: f64) -> PointerEvent {
+        down_scaled(x, y, 1.0)
+    }
+
+    fn down_scaled(x: f64, y: f64, scale: f64) -> PointerEvent {
+        PointerEvent::Down {
+            at: point(x, y),
+            scale,
+        }
+    }
+
+    fn moved(x: f64, y: f64) -> PointerEvent {
+        PointerEvent::Move { at: point(x, y) }
+    }
+
+    fn up(x: f64, y: f64) -> PointerEvent {
+        PointerEvent::Up { at: point(x, y) }
+    }
+
+    fn tracker() -> StrokeTracker {
+        StrokeTracker::new(RecognizerConfiguration::default())
+    }
+
+    /// Feeds all events, expects every one but the last to be pending and returns the last outcome.
+    fn run<const N: usize>(
+        tracker: &mut StrokeTracker,
+        events: [PointerEvent; N],
+    ) -> StrokeOutcome {
+        let mut last = StrokeOutcome::Pending;
+        for event in events {
+            assert_eq!(last, StrokeOutcome::Pending);
+            last = tracker.handle(event);
+        }
+        last
+    }
+
+    fn recognized<const N: usize>(directions: [Direction; N]) -> StrokeOutcome {
+        StrokeOutcome::Recognized(Gesture::new(directions))
+    }
+
+    fn click(x: f64, y: f64) -> StrokeOutcome {
+        StrokeOutcome::Click { at: point(x, y) }
+    }
+
+    #[test]
+    fn movement_below_the_radius_is_a_click_where_the_button_was_pressed() {
+        let events = [down(100.0, 50.0), moved(119.9, 50.0), up(105.0, 52.0)];
+
+        assert_eq!(run(&mut tracker(), events), click(100.0, 50.0));
+    }
+
+    #[test]
+    fn movement_of_exactly_the_radius_is_a_stroke() {
+        let events = [down(100.0, 50.0), moved(120.0, 50.0), up(120.0, 50.0)];
+
+        assert_eq!(run(&mut tracker(), events), recognized([Right]));
+    }
+
+    #[test]
+    fn stroke_that_returns_into_the_radius_stays_a_stroke() {
+        let events = [down(0.0, 0.0), moved(25.0, 0.0), up(0.0, 0.0)];
+
+        assert_eq!(run(&mut tracker(), events), recognized([Right, Left]));
+    }
+
+    #[test]
+    fn release_outside_the_radius_without_movement_is_a_stroke() {
+        let events = [down(0.0, 0.0), up(0.0, 40.0)];
+
+        assert_eq!(run(&mut tracker(), events), recognized([Down]));
+    }
+
+    #[test]
+    fn display_scale_enlarges_the_radius() {
+        let mut tracker = tracker();
+
+        assert_eq!(
+            run(&mut tracker, [down_scaled(0.0, 0.0, 1.5), up(29.0, 0.0)]),
+            click(0.0, 0.0)
+        );
+        assert_eq!(
+            run(&mut tracker, [down_scaled(0.0, 0.0, 1.5), up(30.0, 0.0)]),
+            recognized([Right])
+        );
+    }
+
+    #[test]
+    fn display_scale_applies_to_every_segment_of_its_stroke_only() {
+        let mut tracker = tracker();
+        let hook = [moved(40.0, 0.0), up(40.0, 29.0)];
+
+        assert_eq!(
+            run(&mut tracker, [down_scaled(0.0, 0.0, 1.5), hook[0], hook[1]]),
+            recognized([Right])
+        );
+        assert_eq!(
+            run(&mut tracker, [down(0.0, 0.0), hook[0], hook[1]]),
+            recognized([Right, Down])
+        );
+    }
+
+    #[test]
+    fn invalid_display_scale_counts_as_one() {
+        for scale in [0.0, -1.5, f64::NAN, f64::INFINITY] {
+            let mut tracker = tracker();
+
+            assert_eq!(
+                run(&mut tracker, [down_scaled(0.0, 0.0, scale), up(19.0, 0.0)]),
+                click(0.0, 0.0),
+                "{scale}"
+            );
+            assert_eq!(
+                run(&mut tracker, [down_scaled(0.0, 0.0, scale), up(20.0, 0.0)]),
+                recognized([Right]),
+                "{scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn stroke_with_too_many_directions_is_discarded() {
+        let mut tracker = tracker();
+        run(&mut tracker, [down(0.0, 0.0)]);
+        for index in 0..9 {
+            let x = if index % 2 == 0 { 30.0 } else { 0.0 };
+            assert_eq!(tracker.handle(moved(x, 0.0)), StrokeOutcome::Pending);
+        }
+
+        assert_eq!(tracker.handle(up(30.0, 0.0)), StrokeOutcome::Discarded);
+        assert_eq!(
+            run(&mut tracker, [down(0.0, 0.0), up(-30.0, 0.0)]),
+            recognized([Left])
+        );
+    }
+
+    #[test]
+    fn cancel_discards_the_stroke() {
+        let mut tracker = tracker();
+        let events = [down(0.0, 0.0), moved(30.0, 0.0), PointerEvent::Cancel];
+
+        assert_eq!(run(&mut tracker, events), StrokeOutcome::Discarded);
+        assert_eq!(tracker.handle(up(60.0, 0.0)), StrokeOutcome::Pending);
+    }
+
+    #[test]
+    fn second_down_starts_over() {
+        let mut tracker = tracker();
+        let events = [
+            down(0.0, 0.0),
+            moved(30.0, 0.0),
+            down(200.0, 200.0),
+            up(201.0, 200.0),
+        ];
+
+        assert_eq!(run(&mut tracker, events), click(200.0, 200.0));
+    }
+
+    #[test]
+    fn events_without_a_stroke_are_pending() {
+        let mut tracker = tracker();
+
+        for event in [moved(30.0, 0.0), up(60.0, 0.0), PointerEvent::Cancel] {
+            assert_eq!(tracker.handle(event), StrokeOutcome::Pending);
+        }
+        assert_eq!(
+            run(&mut tracker, [down(0.0, 0.0), up(0.0, 0.0)]),
+            click(0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn non_finite_points_are_ignored() {
+        let mut tracker = tracker();
+
+        assert_eq!(
+            run(
+                &mut tracker,
+                [down(0.0, 0.0), moved(f64::NAN, 0.0), up(f64::INFINITY, 0.0)]
+            ),
+            click(0.0, 0.0)
+        );
+        assert_eq!(
+            run(&mut tracker, [down(f64::NAN, 0.0), up(60.0, 0.0)]),
+            StrokeOutcome::Pending
+        );
+    }
+}
