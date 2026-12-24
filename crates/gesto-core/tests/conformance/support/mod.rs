@@ -3,6 +3,8 @@
 //! The files are read from a checkout outside this repository, named by `GESTO_REFERENCE_DIR`,
 //! and are never copied here.
 
+pub mod snapshot_text;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
