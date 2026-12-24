@@ -24,7 +24,7 @@ pub fn foreground_app() -> Option<String> {
     gesto_core::app_key(&image_path(process_id)?)
 }
 
-fn image_path(process_id: u32) -> Option<String> {
+pub(crate) fn image_path(process_id: u32) -> Option<String> {
     let mut path = [0_u16; PATH_CAPACITY];
     let mut length = PATH_CAPACITY as u32;
 

@@ -180,7 +180,8 @@ mod tests {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-        IsWindow, IsWindowVisible, SetWindowLongPtrW, WS_VISIBLE, WindowFromPoint,
+        GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetWindowLongPtrW,
+        WS_VISIBLE, WindowFromPoint,
     };
 
     use super::*;
@@ -264,9 +265,17 @@ mod tests {
         let mut area = RECT::default();
         // SAFETY: The pointer refers to a live local variable.
         let found = unsafe { GetWindowRect(window, &mut area) };
+        let mut title = [0; 256];
+        // SAFETY: The buffer is passed with its length.
+        let title_length = unsafe { GetWindowTextW(window, &mut title) };
+        let mut process = 0;
+        // SAFETY: The pointer refers to a live local variable.
+        unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
         format!(
-            "class {}, style {:#x}, at {area:?} ({found:?})",
+            "class {}, title {}, process {:?}, style {:#x}, at {area:?} ({found:?})",
             String::from_utf16_lossy(&name[..length.max(0) as usize]),
+            String::from_utf16_lossy(&title[..title_length.max(0) as usize]),
+            crate::foreground::image_path(process),
             extended_style(window)
         )
     }
