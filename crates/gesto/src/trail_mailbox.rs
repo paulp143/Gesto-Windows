@@ -32,7 +32,7 @@ struct State {
     points: Vec<GesturePoint>,
     /// Whether the start of the current stroke has been queued.
     started: bool,
-    /// A wake-up is on its way and not yet answered by `take`.
+    /// A wake-up is on its way and not yet answered by `take`. It may also have got lost.
     woken: bool,
     hide_requested: bool,
     /// A hide was requested and not yet confirmed.
@@ -41,7 +41,7 @@ struct State {
 }
 
 impl State {
-    /// `true` if the overlay has to be woken for what was just queued.
+    /// `true` if the overlay has to be woken for the points that were just queued.
     fn wake(&mut self) -> bool {
         !std::mem::replace(&mut self.woken, true)
     }
@@ -66,7 +66,8 @@ impl TrailMailbox {
     }
 
     /// Ends the stroke: drops the waiting points and asks for the trail to be removed. Returns
-    /// `true` if the overlay has to be woken.
+    /// `true` if the overlay has to be woken, which is the case even while a wake-up is
+    /// outstanding: that one may have got lost, and the overlay would never be woken again.
     pub fn request_hide(&self) -> bool {
         let mut state = self.lock();
         if state.closed {
@@ -76,7 +77,8 @@ impl TrailMailbox {
         state.started = false;
         state.hide_requested = true;
         state.hiding = true;
-        state.wake()
+        state.woken = true;
+        true
     }
 
     /// Waits until the requested hide is confirmed. `false` if that takes longer than `timeout`.
@@ -167,7 +169,7 @@ mod tests {
         let mailbox = TrailMailbox::default();
         mailbox.push(point(0.0), point(30.0));
 
-        assert!(!mailbox.request_hide(), "a wake-up is already on its way");
+        assert!(mailbox.request_hide());
 
         assert_eq!(taken(&mailbox), (Request::Hide, vec![]));
         assert_eq!(taken(&mailbox), (Request::Nothing, vec![]));
@@ -188,6 +190,42 @@ mod tests {
             taken(&mailbox),
             (Request::Draw, vec![point(100.0), point(130.0)])
         );
+    }
+
+    /// A wake-up can get lost. Hiding sends another one, so the overlay recovers.
+    #[test]
+    fn hiding_wakes_even_if_an_earlier_wake_up_was_never_answered() {
+        let mailbox = TrailMailbox::default();
+        assert!(mailbox.push(point(0.0), point(30.0)));
+
+        assert!(mailbox.request_hide());
+
+        assert_eq!(taken(&mailbox), (Request::Hide, vec![]));
+        mailbox.confirm_hidden();
+        assert!(mailbox.wait_hidden(Duration::ZERO));
+        assert!(mailbox.push(point(100.0), point(130.0)));
+        assert_eq!(
+            taken(&mailbox),
+            (Request::Draw, vec![point(100.0), point(130.0)])
+        );
+    }
+
+    /// If the earlier wake-up does arrive, one of the two finds nothing to do.
+    #[test]
+    fn a_surplus_wake_up_takes_nothing_and_confirms_nothing() {
+        let mailbox = TrailMailbox::default();
+        mailbox.push(point(0.0), point(30.0));
+        mailbox.request_hide();
+        assert_eq!(taken(&mailbox).0, Request::Hide);
+
+        assert_eq!(taken(&mailbox), (Request::Nothing, vec![]));
+        assert!(!mailbox.wait_hidden(Duration::ZERO));
+        mailbox.confirm_hidden();
+
+        mailbox.request_hide();
+        assert_eq!(taken(&mailbox).0, Request::Hide);
+        assert_eq!(taken(&mailbox), (Request::Nothing, vec![]));
+        assert!(!mailbox.wait_hidden(Duration::ZERO));
     }
 
     #[test]
