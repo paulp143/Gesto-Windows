@@ -185,7 +185,7 @@ fn keyboard_input(stroke: KeyStroke, layout: HKL) -> INPUT {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gesto_core::ShortcutModifiers;
+    use gesto_core::{BoundAction, ShortcutModifiers, bundled_catalog, windows_shortcut};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_0, VK_7, VK_9, VK_A, VK_T, VK_Z};
 
     const NONE_HELD: HeldModifiers = HeldModifiers {
@@ -369,6 +369,44 @@ mod tests {
             None
         );
         assert_eq!(plan(&keys, control_held), Some(vec![down(VK_7), up(VK_7)]));
+    }
+
+    #[test]
+    fn every_bundled_shortcut_can_be_sent() {
+        let catalog = bundled_catalog();
+        for app in [
+            None,
+            Some("chrome.exe"),
+            Some("msedge.exe"),
+            Some("brave.exe"),
+            Some("firefox.exe"),
+            Some("code.exe"),
+            Some("explorer.exe"),
+        ] {
+            for (gesture, action) in catalog.bindings_for(app).iter() {
+                let keys = match action {
+                    BoundAction::Custom(action) => Some(action.keys.clone()),
+                    BoundAction::BuiltIn(action) => windows_shortcut(*action),
+                    BoundAction::System(_) | BoundAction::ActivateApp(_) => None,
+                };
+                let keys = keys.expect("every bundled action has a shortcut");
+
+                assert!(plan(&keys, NONE_HELD).is_some(), "{app:?} {gesture:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn held_alt_is_left_alone_for_the_back_shortcut() {
+        let alt_held = HeldModifiers {
+            alt: true,
+            ..NONE_HELD
+        };
+
+        assert_eq!(
+            plan(&special("option", SpecialKey::LeftArrow), alt_held),
+            Some(vec![extended(down(VK_LEFT)), extended(up(VK_LEFT))])
+        );
     }
 
     #[test]

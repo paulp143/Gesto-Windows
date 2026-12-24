@@ -86,7 +86,7 @@ unsafe extern "system" fn mouse_hook(code: i32, message: WPARAM, info: LPARAM) -
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -185,13 +185,16 @@ mod tests {
 
         let queue = Arc::new(InputQueue::new());
         let is_done = Arc::new(AtomicBool::new(false));
+        let received = Arc::new(AtomicUsize::new(0));
         let consumer = thread::spawn({
             let queue = Arc::clone(&queue);
             let is_done = Arc::clone(&is_done);
+            let received = Arc::clone(&received);
             move || {
                 while !is_done.load(Ordering::Acquire) {
                     queue.drain(|event| {
                         std::hint::black_box(event);
+                        received.fetch_add(1, Ordering::Release);
                     });
                     thread::park();
                 }
@@ -209,7 +212,19 @@ mod tests {
                 let info = at(index as i32, 0);
                 let start = Instant::now();
                 on_mouse(&queue, message, &info);
-                start.elapsed()
+                let duration = start.elapsed();
+                // Between strokes, so that the ring never fills and every event takes the whole path.
+                if message == WM_RBUTTONUP {
+                    let waiting = Instant::now();
+                    while received.load(Ordering::Acquire) <= index {
+                        assert!(
+                            waiting.elapsed() < Duration::from_secs(20),
+                            "consumer stalled"
+                        );
+                        thread::yield_now();
+                    }
+                }
+                duration
             })
             .collect();
         is_done.store(true, Ordering::Release);

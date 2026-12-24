@@ -502,4 +502,70 @@ mod tests {
             assert_eq!(received, event(phase, index as i32, -(index as i32)));
         }
     }
+
+    #[test]
+    fn full_ring_never_loses_the_end_of_a_stroke() {
+        const STROKES: i32 = 500;
+        /// More than the ring holds, so a consumer that falls behind loses movement.
+        const MOVES: i32 = 2_000;
+
+        let queue = Arc::new(InputQueue::new());
+        let is_done = Arc::new(AtomicBool::new(false));
+        let consumer = thread::spawn({
+            let queue = Arc::clone(&queue);
+            let is_done = Arc::clone(&is_done);
+            move || {
+                let mut events = Vec::new();
+                loop {
+                    let was_done = is_done.load(Ordering::Acquire);
+                    queue.drain(|event| events.push(event));
+                    if was_done {
+                        return events;
+                    }
+                    thread::park();
+                }
+            }
+        });
+        queue.attach(consumer.thread().clone());
+
+        let mut accepted = Vec::new();
+        for stroke in 0..STROKES {
+            let is_accepted = queue.offer(event(Phase::Down, stroke, 0)) == Verdict::Swallow;
+            for step in 1..=MOVES {
+                queue.offer(event(Phase::Move, stroke, step));
+            }
+            let verdict = queue.offer(event(Phase::Up, stroke, MOVES + 1));
+            assert_eq!(verdict == Verdict::Swallow, is_accepted);
+            if is_accepted {
+                accepted.push(stroke);
+            }
+        }
+        is_done.store(true, Ordering::Release);
+        consumer.thread().unpark();
+        let mut events = consumer
+            .join()
+            .expect("the consumer does not panic")
+            .into_iter();
+
+        for stroke in accepted {
+            let down = events.next().expect("an accepted stroke arrives");
+            assert_eq!(down, event(Phase::Down, stroke, 0));
+            let mut moves = 0;
+            let end = loop {
+                let next = events.next().expect("every stroke ends");
+                assert_eq!(next.x, stroke);
+                if next.phase != Phase::Move {
+                    break next;
+                }
+                moves += 1;
+            };
+            let expected = if moves == MOVES {
+                Phase::Up
+            } else {
+                Phase::Cancel
+            };
+            assert_eq!(end.phase, expected, "stroke {stroke} with {moves} moves");
+        }
+        assert_eq!(events.next(), None);
+    }
 }

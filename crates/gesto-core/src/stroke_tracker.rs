@@ -330,6 +330,37 @@ mod tests {
     }
 
     #[test]
+    fn nothing_of_an_earlier_stroke_reaches_the_next_one() {
+        let endings: [&[PointerEvent]; 3] = [
+            // A click, a cancelled stroke and one that never ended.
+            &[down(0.0, 0.0), up(0.0, 0.0)],
+            &[down(0.0, 0.0), moved(0.0, 100.0), PointerEvent::Cancel],
+            &[down(0.0, 0.0), moved(0.0, 100.0)],
+        ];
+        for ending in endings {
+            let mut tracker = tracker();
+            for &event in ending {
+                tracker.handle(event);
+            }
+
+            assert_eq!(
+                run(&mut tracker, [down(500.0, 500.0), up(470.0, 500.0)]),
+                recognized([Left]),
+                "{ending:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn click_radius_is_a_circle() {
+        let inside = [down(0.0, 0.0), up(12.0, 12.0)];
+        let outside = [down(0.0, 0.0), up(15.0, 15.0)];
+
+        assert_eq!(run(&mut tracker(), inside), click(0.0, 0.0));
+        assert_ne!(run(&mut tracker(), outside), click(0.0, 0.0));
+    }
+
+    #[test]
     fn events_without_a_stroke_are_pending() {
         let mut tracker = tracker();
 
