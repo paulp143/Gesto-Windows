@@ -12,6 +12,8 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 - [ ] Ein Strich mit rechts auf dem Desktop öffnet kein Kontextmenü. Sonst sind alle weiteren Punkte wertlos.
 - [ ] Rechtsklick im Task-Manager (erhöhtes Fenster) geht nicht verloren.
+- [ ] Ebenso, während ein anderes Fenster den Fokus hat.
+- [ ] Das Menü erscheint an der Stelle des Drückens, auch am rechten und unteren Rand.
 - [ ] Kontextmenü erscheint genau einmal in Explorer, Desktop, Edge und Taskleiste.
 - [ ] Rechter Doppelklick und Klick mit leichtem Wackeln (unter 20 Punkten) verhalten sich wie Klicks.
 - [ ] Strich öffnet kein Menü, der Zeiger bewegt sich dabei normal.
@@ -24,6 +26,7 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 ## Prüfung 2: Aktionen
 
 - [ ] Die sechs globalen Gesten passen im Editor.
+- [ ] Schnelle Striche ← und → bis über den Bildschirmrand hinaus lösen nur Zurück und Vorwärts aus.
 - [ ] In Edge passen ←, →, ←→ und →←; ↑← und ↑→ wechseln den Tab (Profil).
 - [ ] Strg+Z und Strg+Y mit deutschem Layout.
 - [ ] Alt+← und Alt+→, ohne dass das Menü den Fokus bekommt.

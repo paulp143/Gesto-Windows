@@ -71,7 +71,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 
 ## Bekannte Grenzen
 
-- **Administratorfenster:** Windows verwirft die Tastenkürzel eines nicht erhöht laufenden Gesto dort und meldet das nicht.
+- **Administratorfenster:** Windows verwirft die Tastenkürzel eines nicht erhöht laufenden Gesto dort und meldet das nicht. „Als Administrator starten“ hebt die Grenze auf, ist aber ein Sicherheitsrisiko.
 - **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nicht, weil jeder Strich als Geste gilt.
 - **Gehaltene Modifier:** Ist ein Modifier gedrückt, der nicht zum Kürzel gehört, wird nichts gesendet.
 - **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
