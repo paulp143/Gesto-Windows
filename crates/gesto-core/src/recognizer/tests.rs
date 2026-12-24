@@ -1,5 +1,8 @@
 //! Ported from Gesto's recognizer, classification and configuration tests.
 
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
 use super::*;
 use crate::Direction::{Down, Left, Right, Up};
 
@@ -378,6 +381,66 @@ fn zero_tolerance_gives_a_ratio_of_one() {
     let configuration = RecognizerConfiguration::new(20.0, 0.0, 8);
 
     assert!((configuration.unambiguous_ratio - 1.0).abs() < 1e-12);
+}
+
+// `PartialEq` includes the derived values that recognition computes with, so comparing whole
+// configurations checks that they come from the clamped input.
+
+#[test]
+fn non_finite_input_gives_the_default_configuration() {
+    let default = RecognizerConfiguration::default();
+
+    for value in [f64::NAN, f64::INFINITY] {
+        assert_eq!(RecognizerConfiguration::new(value, value, 8), default);
+    }
+}
+
+#[test]
+fn clamped_input_gives_the_configuration_of_the_limit() {
+    let new = |length, tolerance| RecognizerConfiguration::new(length, tolerance, 8);
+
+    assert_eq!(new(20.0, 60.0), new(20.0, 44.0));
+    assert_eq!(new(20.0, -5.0), new(20.0, 0.0));
+    assert_eq!(new(0.0, 10.0), new(1.0, 10.0));
+}
+
+#[test]
+fn ratio_is_the_tangent_of_the_unambiguous_angle() {
+    let configuration = RecognizerConfiguration::new(20.0, 5.0, 8);
+    let expected = 40.0_f64.to_radians().tan();
+
+    assert!((configuration.unambiguous_ratio - expected).abs() < 1e-12);
+}
+
+/// Gesto's performance budget: a typical stroke of 200 points is recognized in under 1 ms.
+#[test]
+fn typical_stroke_is_recognized_in_under_a_millisecond() {
+    const RECOGNITIONS_PER_RUN: u32 = 100;
+
+    // 100 points to the right, then 100 downward, with a wobble of up to 2 pixels.
+    let points: Vec<_> = (0..100)
+        .map(|i| (100.0 + f64::from(i) * 2.0, 100.0 + f64::from(i % 3)))
+        .chain((0..100).map(|i| (298.0 + f64::from(i % 3), 102.0 + f64::from(i) * 2.0)))
+        .map(|(x, y)| GesturePoint { x, y })
+        .collect();
+    assert_eq!(points.len(), 200);
+    let run = || {
+        let started = Instant::now();
+        for _ in 0..RECOGNITIONS_PER_RUN {
+            assert_eq!(recognize(black_box(&points)), gesture([Right, Down]));
+        }
+        started.elapsed()
+    };
+
+    run(); // warm up
+    // The fastest run is the one least disturbed by other work on the machine.
+    let fastest = (0..10).map(|_| run()).min().unwrap();
+    let per_recognition = fastest / RECOGNITIONS_PER_RUN;
+
+    assert!(
+        per_recognition < Duration::from_millis(1),
+        "{per_recognition:?}"
+    );
 }
 
 #[test]

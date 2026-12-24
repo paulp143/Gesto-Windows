@@ -126,7 +126,7 @@ pub enum ProfileErrorReason {
 ///
 /// - A trailing comma rejects the file as invalid JSON; Gesto accepts it.
 /// - Of duplicate keys in an object the last one counts; in Gesto the first one does.
-/// - JSON nested more than 128 levels deep rejects the file.
+/// - JSON nested more than 127 levels deep, the top-level object included, rejects the file.
 /// - A menu title is cut after 100 Unicode scalars; Gesto counts grapheme clusters.
 pub fn decode_profile(json: &str) -> DecodedProfile {
     decode_file(json).unwrap_or_else(|reason| DecodedProfile {

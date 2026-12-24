@@ -134,6 +134,26 @@ fn text_that_is_no_json_object_rejects_the_file() {
     }
 }
 
+/// A valid file that nests `levels` objects and arrays, the top-level object included.
+fn nested_to(levels: usize) -> String {
+    let arrays = levels - 1;
+    let value = format!("{}{}", "[".repeat(arrays), "]".repeat(arrays));
+    file("", &format!(r#", "unknown": {value}"#))
+}
+
+#[test]
+fn json_may_be_nested_127_levels_deep() {
+    let decoded = decode_profile(&nested_to(127));
+
+    assert_eq!(decoded.errors, []);
+    assert!(decoded.profile.is_some());
+}
+
+#[test]
+fn json_nested_128_levels_deep_is_rejected() {
+    assert_rejected(&nested_to(128), Reason::InvalidJson);
+}
+
 #[test]
 fn deeply_nested_json_is_rejected_without_a_panic() {
     let json = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
@@ -608,6 +628,12 @@ fn rejected_file_does_not_report_its_menu() {
 #[test]
 fn title_is_cut_after_100_scalars() {
     assert_eq!(sanitized(&"W".repeat(150)), "W".repeat(100));
+}
+
+#[test]
+fn title_cut_counts_scalars_and_not_grapheme_clusters() {
+    // 100 grapheme clusters of two scalars each: Gesto would keep all of them.
+    assert_eq!(sanitized(&"e\u{301}".repeat(100)), "e\u{301}".repeat(50));
 }
 
 #[test]
