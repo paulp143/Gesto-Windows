@@ -1,0 +1,283 @@
+//! What the tray icon offers and says. Free of Windows calls, so that it is tested on every
+//! platform. The texts are those of Gesto.
+
+/// The language of every text the user sees.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Language {
+    /// Used when Windows is set to any German variant.
+    German,
+    /// Used for every other language.
+    English,
+}
+
+impl Language {
+    /// From a Windows language ID: German for every German variant, otherwise English.
+    pub fn from_ui_language(id: u16) -> Self {
+        // The low ten bits name the language, the rest the region.
+        const GERMAN: u16 = 0x07;
+        if id & 0x03FF == GERMAN {
+            Self::German
+        } else {
+            Self::English
+        }
+    }
+
+    fn pick(self, german: &'static str, english: &'static str) -> &'static str {
+        match self {
+            Self::German => german,
+            Self::English => english,
+        }
+    }
+}
+
+/// What the menu reflects.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MenuState {
+    /// Gestures are recognized, not paused.
+    pub active: bool,
+    /// Gesto starts at login.
+    pub autostart: bool,
+}
+
+/// What the user asked for. Each names the state to reach, so that a repeated one changes nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Command {
+    /// Stop recognizing gestures.
+    Pause,
+    /// Recognize gestures again.
+    Resume,
+    /// Start Gesto at login.
+    EnableAutostart,
+    /// No longer start Gesto at login.
+    DisableAutostart,
+    /// End Gesto.
+    Quit,
+}
+
+/// One entry of the menu.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MenuItem {
+    /// The label of the entry.
+    pub text: &'static str,
+    /// Shown with a check mark.
+    pub checked: bool,
+    /// What choosing the entry asks for.
+    pub command: Command,
+}
+
+/// The entries from top to bottom.
+pub fn menu(state: MenuState, language: Language) -> [MenuItem; 3] {
+    let (pause_text, pause_command) = if state.active {
+        let text = language.pick("Gesten pausieren", "Pause Gestures");
+        (text, Command::Pause)
+    } else {
+        let text = language.pick("Gesten fortsetzen", "Resume Gestures");
+        (text, Command::Resume)
+    };
+    let autostart_command = if state.autostart {
+        Command::DisableAutostart
+    } else {
+        Command::EnableAutostart
+    };
+    let item = |text, checked, command| MenuItem {
+        text,
+        checked,
+        command,
+    };
+    [
+        item(pause_text, false, pause_command),
+        item(
+            language.pick("Bei Anmeldung starten", "Launch at login"),
+            state.autostart,
+            autostart_command,
+        ),
+        item(
+            language.pick("Gesto beenden", "Quit Gesto"),
+            false,
+            Command::Quit,
+        ),
+    ]
+}
+
+/// The text shown when the pointer rests on the icon.
+pub fn tooltip(active: bool, language: Language) -> &'static str {
+    if active {
+        language.pick("Gesten aktiv", "Gestures active")
+    } else {
+        language.pick("Gesten pausiert", "Gestures paused")
+    }
+}
+
+/// Something that went wrong and that the user has to know about.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Failure {
+    /// Gesto could not start.
+    Start,
+    /// Paused gestures could not be resumed.
+    Resume,
+    /// Starting at login could not be turned on or off.
+    Autostart,
+}
+
+/// The message for a failure with the Windows error `code`.
+pub fn failure_text(failure: Failure, code: i32, language: Language) -> String {
+    let what = match failure {
+        Failure::Start => language.pick(
+            "Gesto konnte nicht gestartet werden",
+            "Gesto could not start",
+        ),
+        Failure::Resume => language.pick(
+            "Die Gesten konnten nicht fortgesetzt werden",
+            "Gestures could not be resumed",
+        ),
+        Failure::Autostart => language.pick(
+            "Der Anmeldestart konnte nicht geändert werden",
+            "Launching at login could not be changed",
+        ),
+    };
+    let error = language.pick("Fehler", "error");
+    format!("{what} ({error} 0x{code:08X}).")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entries(
+        active: bool,
+        autostart: bool,
+        language: Language,
+    ) -> [(&'static str, bool, Command); 3] {
+        menu(MenuState { active, autostart }, language)
+            .map(|item| (item.text, item.checked, item.command))
+    }
+
+    #[test]
+    fn german_variants_give_german() {
+        // Germany, Austria, Switzerland and the neutral ID.
+        for id in [0x0407, 0x0C07, 0x0807, 0x0007] {
+            assert_eq!(
+                Language::from_ui_language(id),
+                Language::German,
+                "{id:#06x}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_other_language_gives_english() {
+        // English, French, none, and an ID that only shares its low byte with German.
+        for id in [0x0409, 0x040C, 0x0000, 0x0107] {
+            assert_eq!(
+                Language::from_ui_language(id),
+                Language::English,
+                "{id:#06x}"
+            );
+        }
+    }
+
+    #[test]
+    fn active_without_autostart_offers_to_pause() {
+        assert_eq!(
+            entries(true, false, Language::German),
+            [
+                ("Gesten pausieren", false, Command::Pause),
+                ("Bei Anmeldung starten", false, Command::EnableAutostart),
+                ("Gesto beenden", false, Command::Quit),
+            ]
+        );
+    }
+
+    #[test]
+    fn paused_without_autostart_offers_to_resume() {
+        assert_eq!(
+            entries(false, false, Language::German),
+            [
+                ("Gesten fortsetzen", false, Command::Resume),
+                ("Bei Anmeldung starten", false, Command::EnableAutostart),
+                ("Gesto beenden", false, Command::Quit),
+            ]
+        );
+    }
+
+    #[test]
+    fn active_with_autostart_checks_only_the_autostart_entry() {
+        assert_eq!(
+            entries(true, true, Language::English),
+            [
+                ("Pause Gestures", false, Command::Pause),
+                ("Launch at login", true, Command::DisableAutostart),
+                ("Quit Gesto", false, Command::Quit),
+            ]
+        );
+    }
+
+    #[test]
+    fn paused_with_autostart_offers_to_resume_and_to_turn_autostart_off() {
+        assert_eq!(
+            entries(false, true, Language::English),
+            [
+                ("Resume Gestures", false, Command::Resume),
+                ("Launch at login", true, Command::DisableAutostart),
+                ("Quit Gesto", false, Command::Quit),
+            ]
+        );
+    }
+
+    #[test]
+    fn tooltip_names_the_state() {
+        assert_eq!(tooltip(true, Language::German), "Gesten aktiv");
+        assert_eq!(tooltip(false, Language::German), "Gesten pausiert");
+        assert_eq!(tooltip(true, Language::English), "Gestures active");
+        assert_eq!(tooltip(false, Language::English), "Gestures paused");
+    }
+
+    #[test]
+    fn failure_text_names_what_failed_and_the_code() {
+        let code = 0x8007_0005_u32 as i32;
+        let cases = [
+            (
+                Failure::Start,
+                Language::German,
+                "Gesto konnte nicht gestartet werden (Fehler 0x80070005).",
+            ),
+            (
+                Failure::Start,
+                Language::English,
+                "Gesto could not start (error 0x80070005).",
+            ),
+            (
+                Failure::Resume,
+                Language::German,
+                "Die Gesten konnten nicht fortgesetzt werden (Fehler 0x80070005).",
+            ),
+            (
+                Failure::Resume,
+                Language::English,
+                "Gestures could not be resumed (error 0x80070005).",
+            ),
+            (
+                Failure::Autostart,
+                Language::German,
+                "Der Anmeldestart konnte nicht geändert werden (Fehler 0x80070005).",
+            ),
+            (
+                Failure::Autostart,
+                Language::English,
+                "Launching at login could not be changed (error 0x80070005).",
+            ),
+        ];
+
+        for (failure, language, text) in cases {
+            assert_eq!(failure_text(failure, code, language), text);
+        }
+    }
+
+    #[test]
+    fn failure_code_always_has_eight_digits() {
+        assert_eq!(
+            failure_text(Failure::Start, 5, Language::English),
+            "Gesto could not start (error 0x00000005)."
+        );
+    }
+}
