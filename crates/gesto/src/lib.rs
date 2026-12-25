@@ -29,4 +29,6 @@ pub mod trail_canvas;
 pub mod trail_mailbox;
 #[cfg(windows)]
 pub mod trail_overlay;
+#[cfg(windows)]
+pub mod tray;
 pub mod tray_menu;
