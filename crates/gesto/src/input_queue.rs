@@ -84,6 +84,8 @@ impl Slot {
 
 /// Bounded ring between exactly one hook thread and one recognition thread.
 ///
+/// A later hook thread may take over once the earlier one has been joined.
+///
 /// The hook thread calls [`offer`](Self::offer), which neither allocates nor blocks on the other
 /// thread. The recognition thread alternates [`drain`](Self::drain) with [`std::thread::park`].
 pub struct InputQueue {
@@ -179,6 +181,15 @@ impl InputQueue {
                 Verdict::Pass
             }
         }
+    }
+
+    /// Ends an open stroke so that it triggers nothing. Only the hook thread may call this.
+    pub fn abort(&self) {
+        // The position of a cancelled stroke does not matter.
+        let at = |phase| RawEvent { phase, x: 0, y: 0 };
+        self.offer(at(Phase::Cancel));
+        // Queues nothing without an open stroke, and otherwise always fits.
+        self.offer(at(Phase::Up));
     }
 
     /// Hands all queued events to `handle` in order. Only the recognition thread may call this.
@@ -404,6 +415,63 @@ mod tests {
             drained(&queue),
             [event(Phase::Down, 0, 0), event(Phase::Cancel, 2, 2)]
         );
+    }
+
+    #[test]
+    fn abort_ends_an_open_stroke_as_cancel() {
+        let queue = attached_queue();
+        offer_open_stroke(&queue, 0);
+
+        queue.abort();
+
+        assert_eq!(
+            drained(&queue),
+            [event(Phase::Down, 0, 0), event(Phase::Cancel, 0, 0)]
+        );
+    }
+
+    #[test]
+    fn release_after_an_abort_passes_and_the_next_stroke_is_complete() {
+        let queue = attached_queue();
+        offer_open_stroke(&queue, 0);
+        queue.abort();
+        drained(&queue);
+
+        assert_eq!(queue.offer(event(Phase::Up, 1, 1)), Verdict::Pass);
+        let next = [event(Phase::Down, 2, 2), event(Phase::Up, 3, 3)];
+        assert_eq!(next.map(|event| queue.offer(event)), [Verdict::Swallow; 2]);
+
+        assert_eq!(drained(&queue), next);
+    }
+
+    #[test]
+    fn abort_without_a_stroke_queues_nothing() {
+        let queue = attached_queue();
+
+        queue.abort();
+
+        assert_eq!(drained(&queue), []);
+    }
+
+    #[test]
+    fn abort_without_a_consumer_queues_nothing() {
+        let queue = InputQueue::new();
+
+        queue.abort();
+
+        assert_eq!(drained(&queue), []);
+    }
+
+    #[test]
+    fn abort_of_a_stroke_that_fills_the_ring_is_delivered_as_cancel() {
+        let queue = attached_queue();
+        offer_open_stroke(&queue, 1022);
+
+        queue.abort();
+
+        let events = drained(&queue);
+        assert_eq!(events.len(), 1024);
+        assert_eq!(events.last(), Some(&event(Phase::Cancel, 0, 0)));
     }
 
     #[test]
