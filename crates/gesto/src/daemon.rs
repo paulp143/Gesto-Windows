@@ -1,4 +1,5 @@
-//! Starts the background process: the hook on a thread of its own, recognition on another one.
+//! Starts the background process: the hook on a thread of its own, recognition on another one, and
+//! the tray icon with its menu on the main thread.
 
 use std::process::ExitCode;
 use std::thread;
@@ -6,16 +7,20 @@ use std::thread;
 use gesto_core::{
     Engine, GesturePoint, KeyCombination, Platform, PlatformError, PointerEvent, bundled_catalog,
 };
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{Error, HSTRING, Result, w};
 
+use crate::autostart::Autostart;
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
+use crate::tray::Tray;
+use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
 use crate::{display, foreground, keyboard, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
@@ -25,16 +30,18 @@ pub static INPUT: InputQueue = InputQueue::new();
 /// Runs until the process is asked to quit. A failure is shown in a message box, because the
 /// process has no console.
 pub fn run() -> ExitCode {
-    match start() {
+    // SAFETY: Has no preconditions.
+    let language = Language::from_ui_language(unsafe { GetUserDefaultUILanguage() });
+    match start(language) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            report(&error);
+            report(Failure::Start, &error, language);
             ExitCode::FAILURE
         }
     }
 }
 
-fn start() -> Result<()> {
+fn start(language: Language) -> Result<()> {
     // First of all, so that a second start in the same session changes nothing.
     let Some(_instance) = SingleInstance::acquire(w!("Local\\Gesto.SingleInstance"))? else {
         return Ok(());
@@ -51,11 +58,56 @@ fn start() -> Result<()> {
         .name("recognition".to_owned())
         .spawn(move || recognize(trail))?;
     INPUT.attach(recognition.thread().clone());
-    let _hook = MouseHook::install()?;
-    // The hook lives as long as the process, which only the system ends so far.
-    loop {
-        thread::park();
+    let autostart = Autostart::for_this_program()?;
+    // Declared before the tray, so that the icon disappears before the hook is removed.
+    let mut hook = Some(MouseHook::install()?);
+    let Ok(mut tray) = Tray::new(language) else {
+        // Without an icon gestures still work, and only the system ends the process.
+        loop {
+            thread::park();
+        }
+    };
+
+    // It ends when the user quits, the window is closed or no more messages can be received.
+    while let Ok(Some(command)) = tray.next_command(|| MenuState {
+        active: hook.is_some(),
+        autostart: autostart.is_enabled(),
+    }) {
+        if command == Command::Quit {
+            break;
+        }
+        if let Err((failure, error)) = apply(command, &mut hook, &autostart) {
+            report(failure, &error, language);
+        }
+        tray.set_active(hook.is_some());
     }
+    Ok(())
+}
+
+/// Carries out a command of the menu. Quitting is up to the caller.
+fn apply(
+    command: Command,
+    hook: &mut Option<MouseHook>,
+    autostart: &Autostart,
+) -> std::result::Result<(), (Failure, Error)> {
+    match command {
+        // Without the hook the right button behaves as if Gesto did not run.
+        Command::Pause => *hook = None,
+        Command::Resume => {
+            if hook.is_none() {
+                let installed = MouseHook::install().map_err(|error| (Failure::Resume, error))?;
+                *hook = Some(installed);
+            }
+        }
+        Command::EnableAutostart => autostart
+            .enable()
+            .map_err(|error| (Failure::Autostart, error))?,
+        Command::DisableAutostart => autostart
+            .disable()
+            .map_err(|error| (Failure::Autostart, error))?,
+        Command::Quit => {}
+    }
+    Ok(())
 }
 
 fn recognize(trail: Option<TrailOverlay>) {
@@ -116,11 +168,51 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
     }
 }
 
-fn report(error: &Error) {
-    let text = HSTRING::from(format!(
-        "Gesto could not start (error 0x{:08X}).",
-        error.code().0
-    ));
+fn report(failure: Failure, error: &Error, language: Language) {
+    let text = HSTRING::from(failure_text(failure, error.code().0, language));
     // SAFETY: Both texts are zero-terminated and outlive the call.
     unsafe { MessageBoxW(None, &text, w!("Gesto"), MB_OK | MB_ICONERROR) };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
+
+    use super::*;
+
+    /// An entry that cannot be turned on, because its path is too long. Nothing is ever written.
+    fn refused_autostart() -> Autostart {
+        let path = PathBuf::from(format!(r"C:\{}.exe", "a".repeat(300)));
+        Autostart::new(r"Software\Gesto-Test\daemon", &path)
+    }
+
+    #[test]
+    fn pausing_removes_the_hook_and_resuming_installs_it() {
+        let autostart = refused_autostart();
+        let mut hook = Some(MouseHook::install().expect("the hook installs"));
+
+        // Twice each: a command names the state to reach.
+        for command in [Command::Pause, Command::Pause] {
+            apply(command, &mut hook, &autostart).expect("gestures pause");
+            assert!(hook.is_none());
+        }
+        for command in [Command::Resume, Command::Resume] {
+            apply(command, &mut hook, &autostart).expect("gestures resume");
+            assert!(hook.is_some());
+        }
+    }
+
+    #[test]
+    fn a_refused_autostart_is_reported_and_leaves_the_hook_alone() {
+        let mut hook = None;
+
+        let (failure, error) = apply(Command::EnableAutostart, &mut hook, &refused_autostart())
+            .expect_err("the path is too long");
+
+        assert_eq!(failure, Failure::Autostart);
+        assert_eq!(error.code(), ERROR_FILENAME_EXCED_RANGE.to_hresult());
+        assert!(hook.is_none());
+    }
 }
