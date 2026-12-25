@@ -4,17 +4,17 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::core::{PCWSTR, Result};
+use windows::core::{HSTRING, Result};
 
 /// The claim to be the only instance. It holds until the value is dropped or the process ends.
 #[derive(Debug)]
 pub struct SingleInstance(HANDLE);
 
 impl SingleInstance {
-    /// Claims `name`, which must be zero-terminated. `None` if another instance holds it.
-    pub fn acquire(name: PCWSTR) -> Result<Option<Self>> {
+    /// Claims `name`. `None` if another instance holds it.
+    pub fn acquire(name: &HSTRING) -> Result<Option<Self>> {
         // Nobody takes ownership: that the mutex exists is all that counts.
-        // SAFETY: The caller passes a zero-terminated name, which is only read during the call.
+        // SAFETY: An `HSTRING` is zero-terminated, and the name is only read during the call.
         match unsafe { CreateMutexW(None, false, name) } {
             Ok(handle) => {
                 // Read at once, before another call can overwrite it.
@@ -50,7 +50,7 @@ mod tests {
     }
 
     fn acquire(name: &HSTRING) -> Option<SingleInstance> {
-        SingleInstance::acquire(PCWSTR(name.as_ptr())).expect("the mutex can be asked for")
+        SingleInstance::acquire(name).expect("the mutex can be asked for")
     }
 
     #[test]

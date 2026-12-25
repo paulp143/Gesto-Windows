@@ -12,7 +12,7 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{Error, HSTRING, Result, w};
+use windows::core::{Error, HSTRING, Result, h, w};
 
 use crate::autostart::Autostart;
 use crate::hook::MouseHook;
@@ -43,7 +43,7 @@ pub fn run() -> ExitCode {
 
 fn start(language: Language) -> Result<()> {
     // First of all, so that a second start in the same session changes nothing.
-    let Some(_instance) = SingleInstance::acquire(w!("Local\\Gesto.SingleInstance"))? else {
+    let Some(_instance) = SingleInstance::acquire(h!("Local\\Gesto.SingleInstance"))? else {
         return Ok(());
     };
     // Before any window or position, so that every position is in physical pixels.
