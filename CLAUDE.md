@@ -81,7 +81,8 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Visual-C++-Laufzeit:** `gesto.exe` startet ohne `VCRUNTIME140.dll` nicht.
 - **Task-Manager-Sperre:** Ein dort deaktivierter Autostart wird nicht erkannt. Das Häkchen bleibt gesetzt, Gesto startet aber nicht bei der Anmeldung.
 - **Pause mitten im Strich:** Das folgende Loslassen der rechten Taste geht an das Fenster darunter und kann ein Kontextmenü öffnen. Das ist aus dem Code abgeleitet.
-- **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen. Der Installer (Issue #30) muss genau das schreiben, sonst gilt der Eintrag als fremd.
+- **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen einschließlich der Anführungszeichen. Der Installer (Issue #30) muss genau das schreiben, sonst gilt der Eintrag als fremd.
+- **Autostart mit fremdem Administratorkonto:** Den Autostart nicht aus einer Instanz einschalten, die mit den Zugangsdaten eines anderen Kontos als Administrator gestartet wurde. Der Eintrag landet sonst in dessen Konto. Das ist aus dem Code abgeleitet.
 
 ## Datenschutz
 
