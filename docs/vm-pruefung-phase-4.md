@@ -30,7 +30,7 @@ Zuerst prüfen. Schlägt der Punkt fehl, melden und die Lösung abstimmen, bevor
 - [x] Ein Klick auf das Icon bei offenem Menü öffnet es nicht sofort wieder. (Maus)
 - [ ] Leeren Editor aktivieren, Menü öffnen, mit Esc schließen, dann einen Strich über dem Editor zeichnen: Notieren, ob er sofort wirkt oder erst nach einem Klick in den Editor. Offen: nicht geprüft. Der nächste Punkt zeigt, dass Gesto nach Esc im Vordergrund bleibt.
 - [x] Leeren Editor aktivieren, Menü öffnen, mit Esc schließen, dann Alt+F4: Gesto läuft weiter. Bleibt auch der Editor offen, hat die Sperre gegriffen. Schließt sich der Editor, war Gesto nicht im Vordergrund, und der Punkt ist als nicht aussagekräftig zu vermerken. (Maus) Ergebnis: Der Editor blieb offen, die Sperre hat gegriffen.
-- [ ] In PowerShell `Start-Sleep 5; taskkill /IM gesto.exe` (ohne `/F`) starten und in den 5 s das Menü öffnen: Menü und Icon verschwinden, der Prozess ist weg. Meldet `taskkill`, dass es nur mit `/F` geht, den Punkt offen lassen und vermerken. (Skript) Ergebnis: Anders als erwartet schließt `taskkill` bei offenem Menü nur das Menü, Gesto läuft weiter. Ohne offenes Menü beendet `taskkill` Gesto. Ein `WM_CLOSE` direkt an das Fenster von Gesto schließt das Menü und beendet Gesto. Vermutlich spricht `taskkill` nur das sichtbare Menüfenster an.
+- [ ] In PowerShell `Start-Sleep 5; taskkill /IM gesto.exe` (ohne `/F`) starten und in den 5 s das Menü öffnen: Menü und Icon verschwinden, der Prozess ist weg. Meldet `taskkill`, dass es nur mit `/F` geht, den Punkt offen lassen und vermerken. Abweichung, siehe „Bekannte Grenzen“ in `CLAUDE.md` (Skript): Anders als erwartet schließt `taskkill` bei offenem Menü nur das Menü, Gesto läuft weiter. Ohne offenes Menü beendet `taskkill` Gesto. Ein `WM_CLOSE` direkt an das Fenster von Gesto schließt das Menü und beendet Gesto. Vermutlich spricht `taskkill` nur das sichtbare Menüfenster an.
 - [ ] Deutsches Windows zeigt deutsche Texte, ein anderssprachiges englische. Offen: Deutsch bestätigt, eine andere Sprache nur durch die automatischen Tests.
 - [x] „Gesto beenden“ entfernt das Icon sofort, und der Prozess ist weg. (Skript)
 
@@ -39,8 +39,8 @@ Zuerst prüfen. Schlägt der Punkt fehl, melden und die Lösung abstimmen, bevor
 - [ ] Nach „Gesten pausieren“ sind das Icon blass und der Tooltip „Gesten pausiert“. Aktiv und blass sind auf heller und dunkler Taskleiste unterscheidbar. Offen: Das Icon wird blass (Maus, Screenshot auf heller Taskleiste). Tooltip und dunkle Taskleiste sind nicht geprüft.
 - [x] Der Hook ist wirklich entfernt: Ein Rechtsklick öffnet sofort das normale Kontextmenü, ein Strich zeigt keine Spur und löst nichts aus. (Maus) Der Hook-Thread ist nach dem Pausieren beendet.
 - [x] Ziehen mit rechts funktioniert, etwa eine Datei im Explorer (das Menü „Hierher kopieren“ erscheint). (Maus)
-- [x] „Gesten fortsetzen“ stellt Icon, Tooltip und Gesten wieder her. (Maus) Das Fortsetzen startet einen neuen Hook-Thread.
-- [x] Pause mitten im Strich (rechts halten, zum Icon ziehen, mit links pausieren): keine Aktion, die Spur verschwindet. Beim Loslassen darf im Fenster darunter ein Kontextmenü aufgehen, notieren, ob es das tut. (Maus) Ob ein Kontextmenü aufging, wurde nicht notiert.
+- [ ] „Gesten fortsetzen“ stellt Icon, Tooltip und Gesten wieder her. Offen: Icon und Gesten bestätigt (Maus), das Fortsetzen startet einen neuen Hook-Thread. Der Tooltip ist nicht geprüft.
+- [ ] Pause mitten im Strich (rechts halten, zum Icon ziehen, mit links pausieren): keine Aktion, die Spur verschwindet. Beim Loslassen darf im Fenster darunter ein Kontextmenü aufgehen, notieren, ob es das tut. Offen: Keine Aktion und keine Spur bestätigt (Maus). Ob ein Kontextmenü aufging, wurde nicht notiert.
 - [x] Danach fortsetzen: Der nächste Strich ist unbeschädigt. (Maus)
 - [ ] Beenden mitten im Strich (auf demselben Weg): keine Aktion, keine Spur bleibt zurück. Offen: nicht geprüft.
 
@@ -74,7 +74,7 @@ Nach jedem Neustart des Explorers gilt: Das Icon erscheint wieder, genau einmal 
 
 Eine Fehlermeldung lässt sich so erzeugen: die EXE so ablegen, dass ihr voller Pfad 259 Zeichen lang ist (mit den Anführungszeichen mehr als 260), und den Autostart einschalten. Gelingt das nicht, beide Punkte offen lassen und vermerken.
 
-- [x] Es erscheint „Der Anmeldestart konnte nicht geändert werden“ mit dem Fehler `0x800700CE`, auf deutschem Windows auf Deutsch. Danach ist „Bei Anmeldung starten“ ohne Häkchen, und Gesten wirken weiter. (Skript) Ob Gesten danach weiter wirken, wurde nicht mit einem Strich geprüft.
+- [ ] Es erscheint „Der Anmeldestart konnte nicht geändert werden“ mit dem Fehler `0x800700CE`, auf deutschem Windows auf Deutsch. Danach ist „Bei Anmeldung starten“ ohne Häkchen, und Gesten wirken weiter. Offen: Meldung, Fehlercode und Häkchen stimmen (Skript). Ob Gesten danach weiter wirken, ist nicht mit einem Strich geprüft.
 - [x] Klick auf das Icon bei offener Fehlermeldung: Das Menü öffnet erst nach dem Schließen der Meldung. (Skript)
 
 ## Prüfung 8: Messwerte

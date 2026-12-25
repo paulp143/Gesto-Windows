@@ -15,7 +15,7 @@ Windows 10 is not a supported target.
 
 ## Privacy
 
-Gesto collects no data. Gestures, keystrokes and text are never stored, logged or transmitted. The background process has no network access. Settings are kept locally in `%APPDATA%\Gesto`. Starting at login is a single entry in the current user's registry.
+Gesto collects no data. Gestures, keystrokes and text are never stored, logged or transmitted. The background process has no network access. Settings will be kept locally in `%APPDATA%\Gesto`. Starting at login is a single entry in the current user's registry.
 
 ## Building
 
