@@ -14,6 +14,7 @@ use windows::core::{Error, HSTRING, Result, w};
 
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
+use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
 use crate::{display, foreground, keyboard, mouse};
 
@@ -34,7 +35,11 @@ pub fn run() -> ExitCode {
 }
 
 fn start() -> Result<()> {
-    // First, so that every position is in physical pixels.
+    // First of all, so that a second start in the same session changes nothing.
+    let Some(_instance) = SingleInstance::acquire(w!("Local\\Gesto.SingleInstance"))? else {
+        return Ok(());
+    };
+    // Before any window or position, so that every position is in physical pixels.
     // SAFETY: Takes a constant, and no window exists yet.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }?;
 
