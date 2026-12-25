@@ -157,8 +157,10 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Foundation::{POINT, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{OpenThread, THREAD_SYNCHRONIZE, WaitForSingleObject};
     use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL};
+    use windows::core::Owned;
 
     use super::*;
 
@@ -245,11 +247,21 @@ mod tests {
         assert_eq!(drained(&queue).len(), 1);
     }
 
-    /// A removal that does not reach the hook thread would hang here.
+    /// Windows removes the hook of a thread that has ended.
     #[test]
-    fn hook_can_be_installed_and_removed_twice() {
+    fn removing_the_hook_ends_its_thread_and_it_can_be_installed_again() {
         for _ in 0..2 {
-            drop(MouseHook::install().expect("the hook installs"));
+            let hook = MouseHook::install().expect("the hook installs");
+            // SAFETY: Takes plain values.
+            let thread = unsafe { OpenThread(THREAD_SYNCHRONIZE, false, hook.thread) }
+                .expect("the hook thread runs");
+            // SAFETY: The handle was just opened and has no other owner.
+            let thread = unsafe { Owned::new(thread) };
+
+            drop(hook);
+
+            // SAFETY: The handle is open.
+            assert_eq!(unsafe { WaitForSingleObject(*thread, 0) }, WAIT_OBJECT_0);
         }
     }
 

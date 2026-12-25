@@ -179,6 +179,7 @@ mod tests {
     use std::path::PathBuf;
 
     use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
 
     use super::*;
 
@@ -214,5 +215,24 @@ mod tests {
         assert_eq!(failure, Failure::Autostart);
         assert_eq!(error.code(), ERROR_FILENAME_EXCED_RANGE.to_hresult());
         assert!(hook.is_none());
+    }
+
+    #[test]
+    fn autostart_is_turned_on_and_off() {
+        // Not the key that Windows reads.
+        let key = format!(r"Software\Gesto-Test\daemon.{}", std::process::id());
+        let autostart = Autostart::new(&key, &PathBuf::from(r"C:\Gesto\gesto.exe"));
+
+        let turned_on = apply(Command::EnableAutostart, &mut None, &autostart);
+        let was_on = autostart.is_enabled();
+        let turned_off = apply(Command::DisableAutostart, &mut None, &autostart);
+        let is_on = autostart.is_enabled();
+        // SAFETY: The name is zero-terminated.
+        let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&key)) };
+
+        turned_on.expect("the entry is written");
+        assert!(was_on);
+        turned_off.expect("the entry is removed");
+        assert!(!is_on);
     }
 }

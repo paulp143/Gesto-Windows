@@ -311,6 +311,20 @@ mod tests {
         assert_eq!(key.read(), entry(COMMAND));
     }
 
+    /// It does not fit the buffer of a comparison, so reading it fails.
+    #[test]
+    fn a_foreign_entry_that_is_too_long_to_compare_stays() {
+        let key = TestKey::new("long-foreign");
+        let foreign = format!("{COMMAND} {}", "a".repeat(300));
+        key.write_text(REG_SZ, &foreign);
+        let autostart = key.autostart(EXECUTABLE);
+
+        assert!(!autostart.is_enabled());
+        autostart.disable().expect("nothing of ours to remove");
+
+        assert_eq!(key.read(), entry(&foreign));
+    }
+
     #[test]
     fn a_longer_command_that_begins_like_ours_is_foreign() {
         let key = TestKey::new("arguments");
