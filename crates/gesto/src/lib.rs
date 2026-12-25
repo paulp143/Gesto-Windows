@@ -3,6 +3,8 @@
 #[cfg(windows)]
 pub mod accent_color;
 #[cfg(windows)]
+pub mod autostart;
+#[cfg(windows)]
 pub mod daemon;
 #[cfg(windows)]
 pub mod display;

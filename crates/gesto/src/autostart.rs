@@ -1,0 +1,378 @@
+//! Starting Gesto at login. The value under the Run key is the only state: there is no second copy
+//! that could disagree with it.
+
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
+
+use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
+use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_SZ, RRF_NOEXPAND, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW,
+};
+use windows::core::{HSTRING, PCWSTR, Result, w};
+
+/// Windows starts what the current user has listed here.
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+/// The name of the value that belongs to Gesto.
+const VALUE: PCWSTR = w!("Gesto");
+/// The longest command that Windows runs from the Run key, in UTF-16 units.
+const MAX_COMMAND: usize = 260;
+
+/// The entry that starts one program at login.
+#[derive(Debug)]
+pub struct Autostart {
+    key: HSTRING,
+    /// The quoted path, without a terminating zero.
+    command: Vec<u16>,
+}
+
+impl Autostart {
+    /// The entry for the running program.
+    pub fn for_this_program() -> Result<Self> {
+        Ok(Self::new(RUN_KEY, &std::env::current_exe()?))
+    }
+
+    /// The entry under `key` of the current user that starts `executable`.
+    pub fn new(key: &str, executable: &Path) -> Self {
+        let quote = u16::from(b'"');
+        // Quoted, so that a path with spaces is not taken for a program and its arguments.
+        let command = std::iter::once(quote)
+            .chain(executable.as_os_str().encode_wide())
+            .chain([quote])
+            .collect();
+        Self {
+            key: HSTRING::from(key),
+            command,
+        }
+    }
+
+    /// Whether the entry starts exactly this program. An entry that cannot be read does not.
+    pub fn is_enabled(&self) -> bool {
+        // Anything longer than this cannot be ours and fails to be read.
+        let mut data = [0_u16; MAX_COMMAND + 1];
+        let mut size = size_of_val(&data) as u32;
+        // SAFETY: Both names are zero-terminated, and the pointers refer to live local variables
+        // of the stated size.
+        let read = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &self.key,
+                VALUE,
+                // A string that would first have to be expanded is not what Gesto writes.
+                RRF_RT_REG_SZ | RRF_NOEXPAND,
+                None,
+                Some(data.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if read.is_err() {
+            return false;
+        }
+        // The size is in bytes and counts the terminating zero.
+        let length = (size as usize / size_of::<u16>()).saturating_sub(1);
+        // Windows does not distinguish the case of paths.
+        // SAFETY: Both slices are valid for their length.
+        let order = unsafe { CompareStringOrdinal(&data[..length], &self.command, true) };
+        order == CSTR_EQUAL
+    }
+
+    /// Writes the entry, replacing whatever it held. Fails for a path that is too long for
+    /// Windows to run.
+    pub fn enable(&self) -> Result<()> {
+        if self.command.len() > MAX_COMMAND {
+            return Err(ERROR_FILENAME_EXCED_RANGE.into());
+        }
+        let data: Vec<u16> = self.command.iter().copied().chain([0]).collect();
+        // SAFETY: Both names are zero-terminated, and the data is valid for the given length.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &self.key,
+                VALUE,
+                REG_SZ.0,
+                Some(data.as_ptr().cast()),
+                size_of_val(data.as_slice()) as u32,
+            )
+        }
+        .ok()
+    }
+
+    /// Removes the entry if it starts this program. Any other entry stays.
+    pub fn disable(&self) -> Result<()> {
+        if !self.is_enabled() {
+            return Ok(());
+        }
+        // SAFETY: Both names are zero-terminated.
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &self.key, VALUE) }.ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE};
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RRF_NOEXPAND,
+        RRF_RT_ANY, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
+    };
+    use windows::core::{HSTRING, w};
+
+    use super::*;
+
+    const EXECUTABLE: &str = r"C:\Programs\Gesto\gesto.exe";
+    const COMMAND: &str = r#""C:\Programs\Gesto\gesto.exe""#;
+
+    /// A registry key that belongs to one test of one test run. Dropping it removes the key, also
+    /// when the test fails.
+    struct TestKey(String);
+
+    impl TestKey {
+        fn new(test: &str) -> Self {
+            let key = Self(format!(
+                r"Software\Gesto-Test\{test}.{}",
+                std::process::id()
+            ));
+            key.remove();
+            key
+        }
+
+        fn autostart(&self, executable: &str) -> Autostart {
+            Autostart::new(&self.0, &PathBuf::from(executable))
+        }
+
+        /// Writes the entry directly, as somebody else would.
+        fn write(&self, kind: REG_VALUE_TYPE, data: &[u8]) {
+            let key = HSTRING::from(&self.0);
+            // SAFETY: Both names are zero-terminated, and the data is valid for the given length.
+            unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    &key,
+                    w!("Gesto"),
+                    kind.0,
+                    Some(data.as_ptr().cast()),
+                    data.len() as u32,
+                )
+            }
+            .ok()
+            .expect("the test value is written");
+        }
+
+        fn write_text(&self, kind: REG_VALUE_TYPE, text: &str) {
+            let data: Vec<u8> = text
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            self.write(kind, &data);
+        }
+
+        /// The type and text of the entry, `None` if there is none.
+        fn read(&self) -> Option<(REG_VALUE_TYPE, String)> {
+            let key = HSTRING::from(&self.0);
+            let mut kind = REG_VALUE_TYPE::default();
+            let mut data = [0_u16; 1024];
+            let mut size = size_of_val(&data) as u32;
+            // SAFETY: Both names are zero-terminated, and the pointers refer to live local
+            // variables of the stated size.
+            let result = unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    &key,
+                    w!("Gesto"),
+                    RRF_RT_ANY | RRF_NOEXPAND,
+                    Some(&mut kind),
+                    Some(data.as_mut_ptr().cast()),
+                    Some(&mut size),
+                )
+            };
+            if result == ERROR_FILE_NOT_FOUND {
+                return None;
+            }
+            result.ok().expect("the test value is read");
+            let length = (size as usize / 2).saturating_sub(1);
+            Some((kind, String::from_utf16_lossy(&data[..length])))
+        }
+
+        fn remove(&self) {
+            let key = HSTRING::from(&self.0);
+            // It may not exist, which is just as good.
+            // SAFETY: The name is zero-terminated.
+            let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &key) };
+        }
+    }
+
+    impl Drop for TestKey {
+        fn drop(&mut self) {
+            self.remove();
+        }
+    }
+
+    fn entry(command: &str) -> Option<(REG_VALUE_TYPE, String)> {
+        Some((REG_SZ, command.to_owned()))
+    }
+
+    #[test]
+    fn a_missing_entry_is_off() {
+        let key = TestKey::new("missing");
+
+        assert!(!key.autostart(EXECUTABLE).is_enabled());
+    }
+
+    #[test]
+    fn enabling_writes_the_quoted_path() {
+        let key = TestKey::new("enable");
+        let autostart = key.autostart(EXECUTABLE);
+
+        autostart.enable().expect("the entry is written");
+
+        assert!(autostart.is_enabled());
+        assert_eq!(key.read(), entry(COMMAND));
+    }
+
+    #[test]
+    fn enabling_twice_changes_nothing() {
+        let key = TestKey::new("twice");
+        let autostart = key.autostart(EXECUTABLE);
+
+        autostart.enable().expect("the entry is written");
+        autostart.enable().expect("the entry is written again");
+
+        assert!(autostart.is_enabled());
+        assert_eq!(key.read(), entry(COMMAND));
+    }
+
+    #[test]
+    fn disabling_removes_the_entry() {
+        let key = TestKey::new("disable");
+        let autostart = key.autostart(EXECUTABLE);
+        autostart.enable().expect("the entry is written");
+
+        autostart.disable().expect("the entry is removed");
+
+        assert!(!autostart.is_enabled());
+        assert_eq!(key.read(), None);
+    }
+
+    #[test]
+    fn disabling_without_an_entry_succeeds() {
+        let key = TestKey::new("nothing");
+
+        key.autostart(EXECUTABLE)
+            .disable()
+            .expect("there is nothing to remove");
+
+        assert_eq!(key.read(), None);
+    }
+
+    #[test]
+    fn a_path_with_spaces_stays_one_command() {
+        let key = TestKey::new("spaces");
+        let autostart = key.autostart(r"C:\Program Files\My Gesto\gesto.exe");
+
+        autostart.enable().expect("the entry is written");
+
+        assert!(autostart.is_enabled());
+        assert_eq!(
+            key.read(),
+            entry(r#""C:\Program Files\My Gesto\gesto.exe""#)
+        );
+    }
+
+    #[test]
+    fn a_moved_program_is_off_until_enabled_again() {
+        let key = TestKey::new("moved");
+        key.autostart(r"C:\Old\gesto.exe")
+            .enable()
+            .expect("the entry is written");
+        let moved = key.autostart(EXECUTABLE);
+
+        assert!(!moved.is_enabled());
+        moved.enable().expect("the entry is replaced");
+
+        assert!(moved.is_enabled());
+        assert_eq!(key.read(), entry(COMMAND));
+    }
+
+    #[test]
+    fn a_foreign_entry_is_never_removed_but_is_replaced_on_request() {
+        let key = TestKey::new("foreign");
+        let foreign = r#""C:\Other\other.exe" --background"#;
+        key.write_text(REG_SZ, foreign);
+        let autostart = key.autostart(EXECUTABLE);
+
+        assert!(!autostart.is_enabled());
+        autostart.disable().expect("nothing of ours to remove");
+        assert_eq!(key.read(), entry(foreign));
+
+        autostart.enable().expect("the entry is replaced");
+        assert_eq!(key.read(), entry(COMMAND));
+    }
+
+    #[test]
+    fn a_longer_command_that_begins_like_ours_is_foreign() {
+        let key = TestKey::new("arguments");
+        key.write_text(REG_SZ, &format!("{COMMAND} --other"));
+
+        assert!(!key.autostart(EXECUTABLE).is_enabled());
+    }
+
+    #[test]
+    fn the_spelling_of_the_path_does_not_matter() {
+        let key = TestKey::new("case");
+        key.write_text(REG_SZ, r#""c:\PROGRAMS\gesto\GESTO.EXE""#);
+        let autostart = key.autostart(EXECUTABLE);
+
+        assert!(autostart.is_enabled());
+        autostart.disable().expect("the entry is removed");
+
+        assert_eq!(key.read(), None);
+    }
+
+    #[test]
+    fn an_entry_of_another_type_is_off_and_stays() {
+        let key = TestKey::new("type");
+        let autostart = key.autostart(EXECUTABLE);
+
+        key.write(REG_DWORD, &1_u32.to_le_bytes());
+        assert!(!autostart.is_enabled());
+        autostart.disable().expect("nothing of ours to remove");
+        assert!(matches!(key.read(), Some((REG_DWORD, _))));
+
+        // The right text, but not as a plain string.
+        key.write_text(REG_EXPAND_SZ, COMMAND);
+        assert!(!autostart.is_enabled());
+        autostart.disable().expect("nothing of ours to remove");
+        assert_eq!(key.read(), Some((REG_EXPAND_SZ, COMMAND.to_owned())));
+    }
+
+    /// A path whose quoted form has `length` UTF-16 units.
+    fn path_for_command_of(length: usize) -> String {
+        // Two quotes, the drive and the extension take nine units.
+        format!(r"C:\{}.exe", "a".repeat(length - 9))
+    }
+
+    #[test]
+    fn a_command_of_260_units_is_accepted() {
+        let key = TestKey::new("longest");
+        let autostart = key.autostart(&path_for_command_of(260));
+
+        autostart.enable().expect("the entry is written");
+
+        assert!(autostart.is_enabled());
+    }
+
+    #[test]
+    fn a_longer_command_is_refused_and_nothing_is_written() {
+        let key = TestKey::new("too-long");
+        let autostart = key.autostart(&path_for_command_of(261));
+
+        let error = autostart.enable().expect_err("the command is too long");
+
+        assert_eq!(error.code(), ERROR_FILENAME_EXCED_RANGE.to_hresult());
+        assert!(!autostart.is_enabled());
+        assert_eq!(key.read(), None);
+    }
+}
