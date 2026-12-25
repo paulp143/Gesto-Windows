@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 3 (Overlay), nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 4 (Tray, Autostart, Einzelinstanz), nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -17,6 +17,7 @@ crates/gesto-core/  Bibliothek: Gestenerkennung, Profile, Aktionsmodell (plattfo
 crates/gesto-core/profiles/  Mitgelieferte App-Profile, einkompiliert
 crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Originaldateien aus Gesto prüft
 crates/gesto/       Win32-Adapter und Binary, ergibt gesto.exe (Hintergrundprozess)
+crates/gesto/build.rs, icons/  Bettet die Icons beim Windows-Build in gesto.exe ein
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
 docs/               Interne und Einrichtungsdoku (deutsch)
@@ -72,12 +73,15 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 ## Bekannte Grenzen
 
 - **Administratorfenster:** Windows verwirft die Tastenkürzel eines nicht erhöht laufenden Gesto dort und meldet das nicht. „Als Administrator starten“ hebt die Grenze auf, ist aber ein Sicherheitsrisiko.
-- **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nicht, weil jeder Strich als Geste gilt.
+- **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nur bei pausierten Gesten, weil sonst jeder Strich als Geste gilt.
 - **Gehaltene Modifier:** Ist ein Modifier gedrückt, der nicht zum Kürzel gehört, wird nichts gesendet.
 - **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
 - **Spur auf einem Monitor:** Die Spur erscheint nur auf dem Monitor, auf dem der Strich beginnt, und endet an dessen Rand. Die Erkennung läuft weiter. Gemischte Skalierung ist auf echter Hardware ungeprüft (Issue #17).
 - **Verlorenes Loslassen:** Kommt das Loslassen der rechten Taste nie bei Gesto an, bleibt der Strich offen, und die Spur kann bis zum nächsten Rechtsklick stehen bleiben. Das ist aus dem Code abgeleitet. Beim Sperren mit Win+L mitten im Strich trat es in der VM nicht auf: Nach dem Entsperren war die Spur weg.
 - **Visual-C++-Laufzeit:** `gesto.exe` startet ohne `VCRUNTIME140.dll` nicht.
+- **Task-Manager-Sperre:** Ein dort deaktivierter Autostart wird nicht erkannt. Das Häkchen bleibt gesetzt, Gesto startet aber nicht bei der Anmeldung.
+- **Pause mitten im Strich:** Das folgende Loslassen der rechten Taste geht an das Fenster darunter und kann ein Kontextmenü öffnen. Das ist aus dem Code abgeleitet.
+- **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen. Der Installer (Issue #30) muss genau das schreiben, sonst gilt der Eintrag als fremd.
 
 ## Datenschutz
 

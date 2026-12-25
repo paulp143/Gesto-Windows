@@ -4,7 +4,7 @@ System-wide mouse gestures for Windows 11. Draw a gesture with the mouse and tri
 
 This is a Rust port of [Gesto](https://github.com/paulp143/Gesto), which runs on macOS and Linux (X11).
 
-> **Status:** Early development, no release yet. Right-button gestures trigger shortcuts in the foreground app. There is no user interface, installer or settings yet.
+> **Status:** Early development, no release yet. Right-button gestures trigger shortcuts in the foreground app. A tray icon pauses and resumes gestures, turns starting at login on or off (off by default) and quits Gesto. While gestures are paused, the right mouse button behaves as if Gesto were not running. There is no settings window or installer yet.
 
 ## Platforms
 
@@ -15,7 +15,7 @@ Windows 10 is not a supported target.
 
 ## Privacy
 
-Gesto collects no data. Gestures, keystrokes and text are never stored, logged or transmitted. The background process has no network access. Settings are kept locally in `%APPDATA%\Gesto`.
+Gesto collects no data. Gestures, keystrokes and text are never stored, logged or transmitted. The background process has no network access. Settings are kept locally in `%APPDATA%\Gesto`. Starting at login is a single entry in the current user's registry.
 
 ## Building
 
