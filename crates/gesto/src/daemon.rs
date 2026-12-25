@@ -1,4 +1,4 @@
-//! Starts the background process: the hook on the main thread, recognition on a second one.
+//! Starts the background process: the hook on a thread of its own, recognition on another one.
 
 use std::process::ExitCode;
 use std::thread;
@@ -12,9 +12,10 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{Error, HSTRING, Result, w};
 
+use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::trail_overlay::TrailOverlay;
-use crate::{display, foreground, hook, keyboard, mouse};
+use crate::{display, foreground, keyboard, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -45,7 +46,11 @@ fn start() -> Result<()> {
         .name("recognition".to_owned())
         .spawn(move || recognize(trail))?;
     INPUT.attach(recognition.thread().clone());
-    hook::run_message_loop()
+    let _hook = MouseHook::install()?;
+    // The hook lives as long as the process, which only the system ends so far.
+    loop {
+        thread::park();
+    }
 }
 
 fn recognize(trail: Option<TrailOverlay>) {
