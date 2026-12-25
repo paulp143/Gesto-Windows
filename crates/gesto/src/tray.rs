@@ -17,12 +17,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
+    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, EndMenu, GWLP_USERDATA, GetMessageW,
     GetWindowLongPtrW, HICON, HMENU, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadImageW,
     MF_CHECKED, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW,
-    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP,
-    WM_CLOSE, WM_CONTEXTMENU, WM_NULL, WM_TIMER, WNDCLASSEXW, WS_POPUP,
+    RegisterWindowMessageW, SC_CLOSE, SM_CXSMICON, SetForegroundWindow, SetTimer,
+    SetWindowLongPtrW, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_NULL, WM_SYSCOMMAND, WM_TIMER,
+    WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 
@@ -246,8 +247,10 @@ impl Tray {
     /// Makes the icon and its tooltip show whether gestures are active.
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
-        // Without an icon this fails; the next attempt to add it shows the new state.
-        self.publish(NIM_MODIFY);
+        // A refused change would leave the old state on screen, so it is retried like a missing icon.
+        if !self.publish(NIM_MODIFY) {
+            self.add_icon();
+        }
     }
 
     /// Adds the icon, with all retries ahead if that fails.
@@ -418,9 +421,19 @@ unsafe extern "system" fn window_procedure(
     if let Some(signals) = signals
         && signals.note(message, wparam, lparam)
     {
+        if message == WM_CLOSE {
+            // The loop only goes on once the menu is closed. There is usually none.
+            // SAFETY: Has no preconditions.
+            let _ = unsafe { EndMenu() };
+        }
         // A message that was sent rather than posted does not end the wait for messages.
         // SAFETY: The window is alive, and the message carries no data.
         let _ = unsafe { PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0)) };
+        return LRESULT(0);
+    }
+    // The window can keep the foreground after the menu was closed. Alt+F4 is then meant for the
+    // window the user sees, not for Gesto. The low four bits belong to Windows.
+    if message == WM_SYSCOMMAND && wparam.0 as u32 & 0xFFF0 == SC_CLOSE {
         return LRESULT(0);
     }
     // SAFETY: Passes on exactly what Windows handed over.
@@ -430,7 +443,7 @@ unsafe extern "system" fn window_procedure(
 #[cfg(test)]
 mod tests {
     use windows::Win32::UI::WindowsAndMessaging::{
-        IsWindow, SendMessageW, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+        IsWindow, PM_REMOVE, PeekMessageW, SendMessageW, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
     };
 
     use super::*;
@@ -481,6 +494,22 @@ mod tests {
         assert_eq!(command, None);
         // SAFETY: Takes a plain handle.
         assert!(unsafe { IsWindow(Some(tray.window)) }.as_bool());
+    }
+
+    #[test]
+    fn alt_f4_does_not_close_the_window() {
+        let tray = tray();
+
+        send(&tray, WM_SYSCOMMAND, SC_CLOSE as usize, 0);
+        // A request to close could also have been posted.
+        let mut message = MSG::default();
+        // SAFETY: The pointer refers to a live local variable.
+        while unsafe { PeekMessageW(&mut message, Some(tray.window), 0, 0, PM_REMOVE) }.as_bool() {
+            // SAFETY: The message was just received.
+            unsafe { DispatchMessageW(&message) };
+        }
+
+        assert!(!tray.signals.closed.get());
     }
 
     #[test]
