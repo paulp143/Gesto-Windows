@@ -18,14 +18,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
-    GetWindowLongPtrW, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED,
-    MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW,
-    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetWindowLongPtrW, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_CLOSE,
-    WM_CONTEXTMENU, WM_NULL, WNDCLASSEXW, WS_POPUP,
+    GetWindowLongPtrW, HICON, HMENU, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadImageW,
+    MF_CHECKED, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW,
+    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP,
+    WM_CLOSE, WM_CONTEXTMENU, WM_NULL, WM_TIMER, WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 
+use crate::retry::Retry;
 use crate::tray_menu::{Command, Language, MenuState, menu, tooltip};
 
 /// Name of the window class.
@@ -34,6 +35,10 @@ const CLASS_NAME: PCWSTR = w!("GestoTray");
 const ICON_ID: u16 = 1;
 /// The message with which the shell reports events on the icon.
 const CALLBACK: u32 = WM_APP;
+/// The timer that runs only while adding the icon is retried.
+const RETRY_TIMER: usize = 1;
+/// How long it waits between two attempts.
+const RETRY_PERIOD_MS: u32 = 3000;
 /// The icon was chosen with the keyboard.
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 /// Resource IDs of the icons that `build.rs` embeds.
@@ -47,6 +52,8 @@ struct Signals {
     taskbar_created_message: u32,
     taskbar_created: Cell<bool>,
     closed: Cell<bool>,
+    /// The retry timer has fired.
+    retry: Cell<bool>,
     /// Where the menu was asked for.
     menu: Cell<Option<(i32, i32)>>,
 }
@@ -58,6 +65,8 @@ impl Signals {
             self.closed.set(true);
         } else if message == self.taskbar_created_message {
             self.taskbar_created.set(true);
+        } else if message == WM_TIMER && wparam.0 == RETRY_TIMER {
+            self.retry.set(true);
         } else if message == CALLBACK
             // Left click, keyboard, and right click or the menu key.
             && matches!(
@@ -131,13 +140,16 @@ pub struct Tray {
     active: bool,
     /// The icon last given to the shell.
     icon: Option<Icon>,
+    /// What is left of the attempts to add the icon.
+    retry: Retry,
     /// Also reached by the window procedure, through the user data of the window.
     signals: Rc<Signals>,
 }
 
 impl Tray {
     /// Creates the window and shows the icon for active gestures. An icon that cannot be shown is
-    /// no error: it appears once there is a new taskbar.
+    /// no error: [`next_command`](Self::next_command) tries again every 3 s, up to 10 times, and
+    /// whenever there is a new taskbar.
     pub fn new(language: Language) -> Result<Self> {
         register_class()?;
         // SAFETY: The name is zero-terminated.
@@ -171,6 +183,7 @@ impl Tray {
             taskbar_created_message: taskbar_created,
             taskbar_created: Cell::new(false),
             closed: Cell::new(false),
+            retry: Cell::new(false),
             menu: Cell::new(None),
         });
         // SAFETY: The window is alive. The pointer stays valid as long as the window, because
@@ -184,6 +197,7 @@ impl Tray {
             language,
             active: true,
             icon: None,
+            retry: Retry::default(),
             signals,
         };
         tray.add_icon();
@@ -202,6 +216,9 @@ impl Tray {
                 // Removed first, because the message also comes when only the scaling changed.
                 self.remove_icon();
                 self.add_icon();
+            }
+            if self.signals.retry.take() && self.retry.claim() {
+                self.try_icon();
             }
             if let Some(at) = self.signals.menu.take() {
                 let command = self.show_menu(state(), at);
@@ -229,17 +246,44 @@ impl Tray {
     /// Makes the icon and its tooltip show whether gestures are active.
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
+        // Without an icon this fails; the next attempt to add it shows the new state.
         self.publish(NIM_MODIFY);
     }
 
+    /// Adds the icon, with all retries ahead if that fails.
     fn add_icon(&mut self) {
-        self.publish(NIM_ADD);
+        self.retry.begin();
+        self.try_icon();
+    }
+
+    /// One attempt to add the icon. The retry timer runs only as long as one is still to come.
+    fn try_icon(&mut self) {
+        let added = self.show_icon();
+        if self.retry.settle(added) {
+            // Setting a running timer again only restarts its period.
+            // SAFETY: The window is alive, and the timer reports by message.
+            unsafe { SetTimer(Some(self.window), RETRY_TIMER, RETRY_PERIOD_MS, None) };
+        } else {
+            // There is usually none to stop.
+            // SAFETY: The window is alive.
+            let _ = unsafe { KillTimer(Some(self.window), RETRY_TIMER) };
+        }
+    }
+
+    /// Whether the shell has the icon and reports its events in the form of version 4, without
+    /// which the menu does not open.
+    fn show_icon(&mut self) -> bool {
+        // An attempt that timed out may have added the icon all the same, and then only a change
+        // succeeds.
+        if !self.publish(NIM_ADD) && !self.publish(NIM_MODIFY) {
+            return false;
+        }
         let mut data = self.identity();
         data.Anonymous = NOTIFYICONDATAW_0 {
             uVersion: NOTIFYICON_VERSION_4,
         };
         // SAFETY: The structure states its size.
-        let _ = unsafe { Shell_NotifyIconW(NIM_SETVERSION, &data) };
+        unsafe { Shell_NotifyIconW(NIM_SETVERSION, &data) }.as_bool()
     }
 
     fn remove_icon(&self) {
@@ -257,8 +301,8 @@ impl Tray {
         }
     }
 
-    /// Adds or changes the icon. A failure is ignored: gestures work without it.
-    fn publish(&mut self, action: NOTIFY_ICON_MESSAGE) {
+    /// Adds or changes the icon. `false` if the shell refused; gestures work without the icon.
+    fn publish(&mut self, action: NOTIFY_ICON_MESSAGE) -> bool {
         let id = if self.active {
             ACTIVE_ICON
         } else {
@@ -279,9 +323,12 @@ impl Tray {
             *target = unit;
         }
         // SAFETY: The structure states its size, and the icon is alive.
-        let _ = unsafe { Shell_NotifyIconW(action, &data) };
-        // Releases the previous icon only now that the shell has the new one.
-        self.icon = icon;
+        let is_shown = unsafe { Shell_NotifyIconW(action, &data) }.as_bool();
+        // Releases the previous icon only once the shell has the new one.
+        if is_shown {
+            self.icon = icon;
+        }
+        is_shown
     }
 
     /// Shows the menu at a point of the screen and waits until it is closed.
@@ -446,6 +493,17 @@ mod tests {
         send(&tray, taskbar_created, 0, 0);
 
         assert!(tray.signals.taskbar_created.get());
+    }
+
+    #[test]
+    fn only_the_retry_timer_is_noted() {
+        let tray = tray();
+
+        send(&tray, WM_TIMER, RETRY_TIMER + 1, 0);
+        assert!(!tray.signals.retry.get());
+
+        send(&tray, WM_TIMER, RETRY_TIMER, 0);
+        assert!(tray.signals.retry.get());
     }
 
     #[test]
