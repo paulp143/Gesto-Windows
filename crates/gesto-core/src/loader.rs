@@ -10,7 +10,7 @@ use crate::settings::{AppEntry, Change, Settings, decode_settings};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, Direction, EngineConfiguration,
     Gesture, LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger,
-    TriggerButton, decode_profile, start_set,
+    decode_profile, start_set,
 };
 
 const FILE: &str = "settings.json";
@@ -438,6 +438,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
 mod tests {
     use super::*;
     use crate::Direction::{Down, Left, Right, Up};
+    use crate::TriggerButton;
     use crate::{
         BoundAction, CustomAction, Gesture, GestureAction, KeyCombination, ShortcutKey,
         ShortcutModifiers, bundled_catalog, start_set,
