@@ -1014,6 +1014,7 @@ mod tests {
             shift,
             alt,
             windows,
+            ..HeldModifiers::default()
         }
     }
 

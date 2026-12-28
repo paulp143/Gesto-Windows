@@ -5,8 +5,9 @@ use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
     KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyExW,
-    VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_LWIN,
-    VK_MENU, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT,
+    VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RCONTROL, VK_RIGHT, VK_RMENU,
+    VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{Error, Result};
@@ -51,30 +52,98 @@ pub fn plan(
     {
         return None;
     }
-    let released = TriggerModifiers {
-        control: trigger.control && held.control && !control_needed,
-        shift: trigger.shift && held.shift && !modifiers.shift,
-        alt: trigger.alt && held.alt && !modifiers.option,
-    };
+    // The physical keys of the trigger that the shortcut does not use, each side on its own.
+    let mut released = Vec::new();
+    let mut released_control = false;
+    let mut released_shift = false;
+    let mut released_alt = false;
+    if trigger.control && !control_needed && held.control {
+        released.extend(side_keys(Group::Control, held));
+        released_control = true;
+    }
+    if trigger.shift && !modifiers.shift && held.shift {
+        released.extend(side_keys(Group::Shift, held));
+        released_shift = true;
+    }
+    if trigger.alt && !modifiers.option && held.alt {
+        released.extend(side_keys(Group::Alt, held));
+        released_alt = true;
+    }
     let remaining = HeldModifiers {
-        control: held.control && !released.control && !(released.alt && control_needed),
-        shift: held.shift && !released.shift,
-        alt: held.alt && !released.alt,
+        control: held.control && !released_control && !(released_alt && control_needed),
+        shift: held.shift && !released_shift,
+        alt: held.alt && !released_alt,
         windows: false,
+        ..HeldModifiers::default()
     };
     let shortcut = shortcut_strokes(keys, remaining)?;
 
     let mut strokes = Vec::new();
-    if released.alt {
+    if released_alt {
         strokes.extend(mask());
     }
-    strokes.extend(trigger_keys(released, true));
+    strokes.extend(released_strokes(&released, true));
     strokes.extend(shortcut);
-    strokes.extend(trigger_keys(released, false));
-    if released.alt {
+    strokes.extend(released_strokes(&released, false));
+    if released_alt {
         strokes.extend(mask());
     }
     Some(strokes)
+}
+
+/// The groups of modifier keys that the trigger can hold.
+#[derive(Clone, Copy)]
+enum Group {
+    Control,
+    Shift,
+    Alt,
+}
+
+/// The physical keys of `group` that are down, as virtual key and extended flag. A group that is
+/// reported without a side counts as its left key.
+fn side_keys(group: Group, held: HeldModifiers) -> Vec<(VIRTUAL_KEY, bool)> {
+    let (left, right, left_key, right_key) = match group {
+        Group::Control => (
+            held.left_control,
+            held.right_control,
+            VK_LCONTROL,
+            VK_RCONTROL,
+        ),
+        Group::Shift => (held.left_shift, held.right_shift, VK_LSHIFT, VK_RSHIFT),
+        Group::Alt => (held.left_alt, held.right_alt, VK_LMENU, VK_RMENU),
+    };
+    let any = left || right;
+    let generic = match group {
+        Group::Control => held.control,
+        Group::Shift => held.shift,
+        Group::Alt => held.alt,
+    };
+    let mut keys = Vec::new();
+    if left || (!any && generic) {
+        keys.push((left_key, false));
+    }
+    if right {
+        // The right control and right alt keys are extended keys in Windows.
+        keys.push((right_key, !matches!(group, Group::Shift)));
+    }
+    keys
+}
+
+/// Releases `keys` in their order, or presses them again in the reverse order.
+fn released_strokes(keys: &[(VIRTUAL_KEY, bool)], release: bool) -> Vec<KeyStroke> {
+    let order: Vec<(VIRTUAL_KEY, bool)> = if release {
+        keys.to_vec()
+    } else {
+        keys.iter().rev().copied().collect()
+    };
+    order
+        .into_iter()
+        .map(|(key, extended)| KeyStroke {
+            key,
+            extended,
+            up: release,
+        })
+        .collect()
 }
 
 /// The key that Windows does not map to anything, pressed to keep the menu bar closed.
@@ -94,31 +163,6 @@ fn mask() -> [KeyStroke; 2] {
             up: true,
         },
     ]
-}
-
-/// Releases the trigger keys in `released` in the order control, shift, alt, or presses them
-/// again in the reverse order.
-fn trigger_keys(released: TriggerModifiers, release: bool) -> Vec<KeyStroke> {
-    let order = [
-        (released.control, VK_CONTROL),
-        (released.shift, VK_SHIFT),
-        (released.alt, VK_MENU),
-    ];
-    let pressed = order
-        .iter()
-        .filter_map(|&(is_released, key)| is_released.then_some(key));
-    let keys: Vec<VIRTUAL_KEY> = if release {
-        pressed.collect()
-    } else {
-        pressed.rev().collect()
-    };
-    keys.into_iter()
-        .map(|key| KeyStroke {
-            key,
-            extended: false,
-            up: release,
-        })
-        .collect()
 }
 
 /// The key strokes for a shortcut. Command and control both become Control, option becomes Alt.
@@ -228,11 +272,23 @@ pub fn send(keys: &KeyCombination, trigger: TriggerModifiers) -> Result<()> {
 
 /// The modifier keys that are down right now.
 pub fn held_modifiers() -> HeldModifiers {
+    let left_control = is_held(VK_LCONTROL);
+    let right_control = is_held(VK_RCONTROL);
+    let left_shift = is_held(VK_LSHIFT);
+    let right_shift = is_held(VK_RSHIFT);
+    let left_alt = is_held(VK_LMENU);
+    let right_alt = is_held(VK_RMENU);
     HeldModifiers {
-        control: is_held(VK_CONTROL),
-        shift: is_held(VK_SHIFT),
-        alt: is_held(VK_MENU),
+        control: left_control || right_control,
+        shift: left_shift || right_shift,
+        alt: left_alt || right_alt,
         windows: is_held(VK_LWIN) || is_held(VK_RWIN),
+        left_control,
+        right_control,
+        left_shift,
+        right_shift,
+        left_alt,
+        right_alt,
     }
 }
 
@@ -300,6 +356,12 @@ mod tests {
         shift: false,
         alt: false,
         windows: false,
+        left_control: false,
+        right_control: false,
+        left_shift: false,
+        right_shift: false,
+        left_alt: false,
+        right_alt: false,
     };
 
     fn down(key: VIRTUAL_KEY) -> KeyStroke {
@@ -571,6 +633,12 @@ mod tests {
         shift: false,
         alt: true,
         windows: false,
+        left_control: false,
+        right_control: false,
+        left_shift: false,
+        right_shift: false,
+        left_alt: false,
+        right_alt: false,
     };
 
     const ALT: TriggerModifiers = TriggerModifiers {
@@ -596,12 +664,12 @@ mod tests {
             Some(vec![
                 mask_down(),
                 mask_up(),
-                up(VK_MENU),
+                up(VK_LMENU),
                 down(VK_CONTROL),
                 down(copy),
                 up(copy),
                 up(VK_CONTROL),
-                down(VK_MENU),
+                down(VK_LMENU),
                 mask_down(),
                 mask_up(),
             ])
@@ -629,12 +697,12 @@ mod tests {
             Some(vec![
                 mask_down(),
                 mask_up(),
-                up(VK_MENU),
+                up(VK_LMENU),
                 down(VK_CONTROL),
                 down(copy),
                 up(copy),
                 up(VK_CONTROL),
-                down(VK_MENU),
+                down(VK_LMENU),
                 mask_down(),
                 mask_up(),
             ])
@@ -656,12 +724,12 @@ mod tests {
         assert_eq!(
             plan(&character("control", 'c'), held, shift),
             Some(vec![
-                up(VK_SHIFT),
+                up(VK_LSHIFT),
                 down(VK_CONTROL),
                 down(copy),
                 up(copy),
                 up(VK_CONTROL),
-                down(VK_SHIFT),
+                down(VK_LSHIFT),
             ])
         );
     }
@@ -692,5 +760,85 @@ mod tests {
         };
 
         assert_eq!(plan(&character("control", 'c'), held, ALT), None);
+    }
+
+    #[test]
+    fn right_alt_is_released_as_the_extended_right_key_and_pressed_again() {
+        let held = HeldModifiers {
+            alt: true,
+            right_alt: true,
+            ..HeldModifiers::default()
+        };
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), held, ALT),
+            Some(vec![
+                mask_down(),
+                mask_up(),
+                extended(up(VK_RMENU)),
+                down(VK_CONTROL),
+                down(copy),
+                up(copy),
+                up(VK_CONTROL),
+                extended(down(VK_RMENU)),
+                mask_down(),
+                mask_up(),
+            ])
+        );
+    }
+
+    #[test]
+    fn both_alt_keys_are_released_and_pressed_again_in_reverse_order() {
+        let held = HeldModifiers {
+            alt: true,
+            left_alt: true,
+            right_alt: true,
+            ..HeldModifiers::default()
+        };
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), held, ALT),
+            Some(vec![
+                mask_down(),
+                mask_up(),
+                up(VK_LMENU),
+                extended(up(VK_RMENU)),
+                down(VK_CONTROL),
+                down(copy),
+                up(copy),
+                up(VK_CONTROL),
+                extended(down(VK_RMENU)),
+                down(VK_LMENU),
+                mask_down(),
+                mask_up(),
+            ])
+        );
+    }
+
+    #[test]
+    fn right_control_trigger_releases_only_the_right_control_key() {
+        let held = HeldModifiers {
+            control: true,
+            right_control: true,
+            ..HeldModifiers::default()
+        };
+        let control = TriggerModifiers {
+            control: true,
+            ..TriggerModifiers::default()
+        };
+
+        assert_eq!(
+            plan(&special("shift", SpecialKey::LeftArrow), held, control),
+            Some(vec![
+                extended(up(VK_RCONTROL)),
+                down(VK_SHIFT),
+                extended(down(VK_LEFT)),
+                extended(up(VK_LEFT)),
+                up(VK_SHIFT),
+                extended(down(VK_RCONTROL)),
+            ])
+        );
     }
 }
