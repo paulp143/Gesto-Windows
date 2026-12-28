@@ -58,6 +58,9 @@ pub struct Engine<P> {
     tracker: StrokeTracker,
     catalog: ProfileCatalog,
     platform: P,
+    /// Set by `configure`, taken at the next press, so that a stroke ends with the settings it
+    /// began with.
+    pending: Option<EngineConfiguration>,
 }
 
 impl<P: Platform> Engine<P> {
@@ -67,11 +70,24 @@ impl<P: Platform> Engine<P> {
             tracker: StrokeTracker::new(configuration.recognizer),
             catalog: configuration.catalog,
             platform,
+            pending: None,
         }
+    }
+
+    /// Replaces the configuration from the next press on. A stroke in progress ends with the
+    /// configuration it began with. Several calls before the next press leave the last one.
+    pub fn configure(&mut self, configuration: EngineConfiguration) {
+        self.pending = Some(configuration);
     }
 
     /// Feeds the next event and carries out what it completes.
     pub fn handle(&mut self, event: PointerEvent) -> Outcome {
+        if let PointerEvent::Down { .. } = event
+            && let Some(configuration) = self.pending.take()
+        {
+            self.catalog = configuration.catalog;
+            self.tracker.configure(configuration.recognizer);
+        }
         let moved_to = match event {
             PointerEvent::Move { at } => Some(at),
             _ => None,
@@ -488,5 +504,75 @@ mod tests {
                 undo()
             ]
         );
+    }
+
+    #[test]
+    fn configuration_changed_mid_stroke_applies_from_the_next_stroke() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        let left = GesturePoint {
+            x: START.x - 100.0,
+            y: START.y,
+        };
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+        });
+        engine.handle(PointerEvent::Move { at: left });
+        engine.configure(EngineConfiguration {
+            catalog: ProfileCatalog::new(ActionBindings::new([]), []),
+            recognizer: RecognizerConfiguration::default(),
+        });
+
+        let outcome = engine.handle(PointerEvent::Up { at: left });
+        assert_eq!(outcome, Outcome::Performed);
+        assert_eq!(draw(&mut engine, &[Left]), Outcome::Unbound);
+    }
+
+    #[test]
+    fn tolerance_changed_mid_stroke_applies_from_the_next_stroke() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        let end = GesturePoint {
+            x: START.x + 10.0,
+            y: START.y,
+        };
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+        });
+        engine.handle(PointerEvent::Move { at: end });
+        engine.configure(EngineConfiguration {
+            catalog: bundled_catalog(),
+            recognizer: RecognizerConfiguration::new(5.0, 10.0, 8),
+        });
+
+        // Ten points is inside the old click radius of twenty, so the press is replayed as a click.
+        assert_eq!(
+            engine.handle(PointerEvent::Up { at: end }),
+            Outcome::ClickReplayed
+        );
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+        });
+        engine.handle(PointerEvent::Move { at: end });
+        assert_eq!(
+            engine.handle(PointerEvent::Up { at: end }),
+            Outcome::Performed
+        );
+    }
+
+    #[test]
+    fn several_configurations_before_a_stroke_leave_the_last_one() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        engine.configure(EngineConfiguration {
+            catalog: ProfileCatalog::new(ActionBindings::new([]), []),
+            recognizer: RecognizerConfiguration::default(),
+        });
+        engine.configure(bundled_configuration());
+
+        assert_eq!(draw(&mut engine, &[Left]), Outcome::Performed);
     }
 }

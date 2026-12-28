@@ -71,6 +71,14 @@ impl StrokeTracker {
         }
     }
 
+    /// Uses `configuration` from the next stroke on. Call it between strokes only: a stroke in
+    /// progress keeps the configuration it began with.
+    pub fn configure(&mut self, configuration: RecognizerConfiguration) {
+        self.configuration = configuration;
+        self.scaled = configuration;
+        self.recognizer = GestureRecognizer::new(configuration);
+    }
+
     /// Feeds the next event. Points with non-finite coordinates are ignored.
     pub fn handle(&mut self, event: PointerEvent) -> StrokeOutcome {
         match event {
