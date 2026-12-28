@@ -3,6 +3,8 @@
 #[cfg(windows)]
 pub mod accent_color;
 #[cfg(windows)]
+pub mod autostart;
+#[cfg(windows)]
 pub mod daemon;
 #[cfg(windows)]
 pub mod display;
@@ -17,11 +19,17 @@ pub mod keyboard;
 pub mod layered_window;
 #[cfg(windows)]
 pub mod mouse;
+pub mod retry;
 #[cfg(windows)]
 mod send_input;
+#[cfg(windows)]
+pub mod single_instance;
 #[cfg(windows)]
 pub mod trail_canvas;
 #[cfg(windows)]
 pub mod trail_mailbox;
 #[cfg(windows)]
 pub mod trail_overlay;
+#[cfg(windows)]
+pub mod tray;
+pub mod tray_menu;

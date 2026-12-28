@@ -1,0 +1,40 @@
+//! Pausing in the middle of a stroke. A test program of its own, because the hook hands events to
+//! the one static queue, which other tests that install the hook would disturb.
+
+#![cfg(windows)]
+
+use std::thread;
+
+use gesto::daemon::INPUT;
+use gesto::hook::MouseHook;
+use gesto::input_queue::{Phase, RawEvent, Verdict};
+
+/// Only called while no hook is installed, so that this thread stands in for the hook thread.
+fn offer(phase: Phase) -> Verdict {
+    INPUT.offer(RawEvent { phase, x: 0, y: 0 })
+}
+
+/// What recognition receives, without the movement of a real mouse.
+fn received() -> Vec<Phase> {
+    let mut phases = Vec::new();
+    INPUT.drain(|event| phases.push(event.phase));
+    phases.retain(|phase| *phase != Phase::Move);
+    phases
+}
+
+#[test]
+fn removing_the_hook_cancels_an_open_stroke_and_spares_the_next() {
+    INPUT.attach(thread::current());
+    assert_eq!(offer(Phase::Down), Verdict::Swallow);
+
+    drop(MouseHook::install().expect("the hook installs"));
+
+    assert_eq!(received(), [Phase::Down, Phase::Cancel]);
+    assert_eq!(offer(Phase::Up), Verdict::Pass);
+
+    drop(MouseHook::install().expect("the hook installs again"));
+
+    assert_eq!(offer(Phase::Down), Verdict::Swallow);
+    assert_eq!(offer(Phase::Up), Verdict::Swallow);
+    assert_eq!(received(), [Phase::Down, Phase::Up]);
+}

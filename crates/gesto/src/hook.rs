@@ -1,14 +1,18 @@
 //! The low-level mouse hook. Windows waits for it on every mouse event, so it only hands the event
 //! to an [`InputQueue`].
 
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
+
+use windows::Win32::Foundation::{E_FAIL, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_MOUSE_LL, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    CallNextHookEx, GetMessageW, HHOOK, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_APP,
+    WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 use windows::core::{Error, Result};
 
@@ -34,9 +38,78 @@ pub fn on_mouse(queue: &InputQueue, message: u32, info: &MSLLHOOKSTRUCT) -> Verd
     })
 }
 
-/// Installs the hook on the calling thread and processes messages until the thread is asked to
-/// quit. Mouse events go to [`INPUT`].
-pub fn run_message_loop() -> Result<()> {
+/// Tells the hook thread to remove the hook and end.
+const STOP: u32 = WM_APP;
+
+/// The installed hook. It runs on a thread of its own, so that nothing else can hold up mouse
+/// events, and hands them to [`INPUT`]. Dropping it removes the hook.
+#[derive(Debug)]
+pub struct MouseHook {
+    thread: u32,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl MouseHook {
+    /// Starts the hook thread and returns once the hook is in place.
+    pub fn install() -> Result<Self> {
+        let (ready, started) = mpsc::channel();
+        let handle = thread::Builder::new()
+            .name("hook".to_owned())
+            .spawn(move || run(&ready))?;
+        // The channel only closes without an answer if the thread is gone.
+        let thread = started.recv().map_err(|_| Error::from(E_FAIL))??;
+        Ok(Self {
+            thread,
+            handle: Some(handle),
+        })
+    }
+}
+
+impl Drop for MouseHook {
+    /// Removes the hook and waits until it is gone.
+    fn drop(&mut self) {
+        // SAFETY: Takes plain values and touches no memory. The open join handle keeps the ID from
+        // being given to another thread.
+        let posted = unsafe { PostThreadMessageW(self.thread, STOP, WPARAM(0), LPARAM(0)) };
+        // A thread that did not get the message would be waited for in vain.
+        if posted.is_ok()
+            && let Some(handle) = self.handle.take()
+        {
+            // The hook thread does not panic.
+            let _ = handle.join();
+        }
+    }
+}
+
+/// The hook thread: installs the hook, reports its own ID or the failure, and removes the hook
+/// when it is asked to stop.
+fn run(ready: &Sender<Result<u32>>) {
+    let mut message = MSG::default();
+    // Creates the message queue, so that no request to stop can get lost.
+    // SAFETY: The pointer refers to a live local variable.
+    let _ = unsafe { PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE) };
+    let hook = match set_hook() {
+        Ok(hook) => hook,
+        Err(error) => {
+            // `install` is waiting for it.
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    // SAFETY: Has no preconditions.
+    let thread = unsafe { GetCurrentThreadId() };
+    if ready.send(Ok(thread)).is_ok() {
+        process_messages();
+    }
+
+    // SAFETY: The hook was installed above and is removed only here. A failure leaves nothing to
+    // do, because Windows removes the hooks of a thread that ends.
+    let _ = unsafe { UnhookWindowsHookEx(hook) };
+    // No release arrives any more, so an open stroke must not wait for one.
+    INPUT.abort();
+}
+
+fn set_hook() -> Result<HHOOK> {
     // SAFETY: Has no preconditions and returns a pseudo handle that need not be closed.
     let thread = unsafe { GetCurrentThread() };
     // SAFETY: The pseudo handle is always valid on its own thread.
@@ -44,25 +117,19 @@ pub fn run_message_loop() -> Result<()> {
     // SAFETY: Without a name it returns the handle of the running program, which stays loaded.
     let module = unsafe { GetModuleHandleW(None) }?;
     // SAFETY: `mouse_hook` has the signature of a mouse hook and lives as long as the program.
-    let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), Some(module.into()), 0) }?;
-
-    let result = process_messages();
-
-    // SAFETY: The hook was installed above and is removed only here.
-    let removed = unsafe { UnhookWindowsHookEx(hook) };
-    result.and(removed)
+    unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), Some(module.into()), 0) }
 }
 
-/// Windows calls the hook while this thread waits for messages. No message needs a reaction.
-fn process_messages() -> Result<()> {
+/// Windows calls the hook while this thread waits for messages. Only the request to stop needs a
+/// reaction.
+fn process_messages() {
     let mut message = MSG::default();
     loop {
         // SAFETY: The pointer refers to a live local variable.
         let received = unsafe { GetMessageW(&mut message, None, 0, 0) };
-        match received.0 {
-            0 => return Ok(()),
-            -1 => return Err(Error::from_thread()),
-            _ => {}
+        // 0 asks the thread to quit, -1 is an error.
+        if received.0 <= 0 || message.message == STOP {
+            return;
         }
     }
 }
@@ -90,8 +157,10 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Foundation::{POINT, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{OpenThread, THREAD_SYNCHRONIZE, WaitForSingleObject};
     use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL};
+    use windows::core::Owned;
 
     use super::*;
 
@@ -176,6 +245,24 @@ mod tests {
         }
 
         assert_eq!(drained(&queue).len(), 1);
+    }
+
+    /// Windows removes the hook of a thread that has ended.
+    #[test]
+    fn removing_the_hook_ends_its_thread_and_it_can_be_installed_again() {
+        for _ in 0..2 {
+            let hook = MouseHook::install().expect("the hook installs");
+            // SAFETY: Takes plain values.
+            let thread = unsafe { OpenThread(THREAD_SYNCHRONIZE, false, hook.thread) }
+                .expect("the hook thread runs");
+            // SAFETY: The handle was just opened and has no other owner.
+            let thread = unsafe { Owned::new(thread) };
+
+            drop(hook);
+
+            // SAFETY: The handle is open.
+            assert_eq!(unsafe { WaitForSingleObject(*thread, 0) }, WAIT_OBJECT_0);
+        }
     }
 
     #[test]
