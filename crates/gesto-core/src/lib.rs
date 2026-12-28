@@ -32,12 +32,12 @@ pub use app_key::app_key;
 pub use bindings::ActionBindings;
 pub use bundled::bundled_catalog;
 pub use direction::Direction;
-pub use engine::{Engine, Outcome, Platform, PlatformError};
+pub use engine::{Engine, EngineConfiguration, Outcome, Platform, PlatformError};
 pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
 pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirmation};
 pub use load_report::{LoadReport, Problem};
-pub use loader::{FileState, Files, Loaded, Loader};
+pub use loader::{Configuration, FileState, Files, Loaded, Loader};
 pub use pixel_rect::PixelRect;
 pub use profile::{
     ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,

@@ -3,6 +3,15 @@ use crate::{
     RecognizerConfiguration, StrokeOutcome, StrokeTracker, windows_shortcut,
 };
 
+/// What the engine runs with: the bindings of every app and the recognizer.
+#[derive(Debug)]
+pub struct EngineConfiguration {
+    /// The bindings of every app.
+    pub catalog: ProfileCatalog,
+    /// How strokes become directions.
+    pub recognizer: RecognizerConfiguration,
+}
+
 /// The platform could not carry out a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlatformError;
@@ -52,11 +61,11 @@ pub struct Engine<P> {
 }
 
 impl<P: Platform> Engine<P> {
-    /// Creates an engine with the default recognizer configuration.
-    pub fn new(catalog: ProfileCatalog, platform: P) -> Self {
+    /// Creates an engine that runs with `configuration`.
+    pub fn new(configuration: EngineConfiguration, platform: P) -> Self {
         Self {
-            tracker: StrokeTracker::new(RecognizerConfiguration::default()),
-            catalog,
+            tracker: StrokeTracker::new(configuration.recognizer),
+            catalog: configuration.catalog,
             platform,
         }
     }
@@ -120,6 +129,41 @@ mod tests {
         ActionBindings, GestureAction, LauncherApp, ShortcutKey, ShortcutModifiers, SpecialKey,
         SystemFunction, bundled_catalog,
     };
+
+    fn bundled_configuration() -> EngineConfiguration {
+        EngineConfiguration {
+            catalog: bundled_catalog(),
+            recognizer: RecognizerConfiguration::default(),
+        }
+    }
+
+    #[test]
+    fn tolerance_decides_which_short_movement_counts() {
+        let short_stroke = |minimum_segment_length| {
+            let mut platform = FakePlatform::default();
+            let recognizer = RecognizerConfiguration::new(minimum_segment_length, 10.0, 8);
+            let mut engine = Engine::new(
+                EngineConfiguration {
+                    catalog: bundled_catalog(),
+                    recognizer,
+                },
+                &mut platform,
+            );
+            let end = GesturePoint {
+                x: START.x + 10.0,
+                y: START.y,
+            };
+            engine.handle(PointerEvent::Down {
+                at: START,
+                scale: 1.0,
+            });
+            engine.handle(PointerEvent::Move { at: end });
+            engine.handle(PointerEvent::Up { at: end })
+        };
+
+        assert_eq!(short_stroke(5.0), Outcome::Performed);
+        assert_ne!(short_stroke(20.0), Outcome::Performed);
+    }
 
     #[derive(Debug, PartialEq)]
     enum Call {
@@ -228,7 +272,7 @@ mod tests {
     #[test]
     fn the_trail_starts_where_the_button_was_pressed() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
 
         engine.handle(DOWN);
         engine.handle(moved(510.0, 500.0));
@@ -243,7 +287,7 @@ mod tests {
     #[test]
     fn a_click_shows_and_hides_no_trail() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
 
         engine.handle(DOWN);
         engine.handle(moved(505.0, 500.0));
@@ -258,7 +302,7 @@ mod tests {
         let mut platform = in_app("chrome.exe");
 
         let outcome = draw(
-            &mut Engine::new(bundled_catalog(), &mut platform),
+            &mut Engine::new(bundled_configuration(), &mut platform),
             &[Up, Left],
         );
 
@@ -269,7 +313,7 @@ mod tests {
     #[test]
     fn a_release_outside_the_radius_without_movement_needs_no_trail() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
 
         engine.handle(DOWN);
         engine.handle(PointerEvent::Up {
@@ -283,7 +327,7 @@ mod tests {
     fn cancelling_and_pressing_again_hide_the_trail_once() {
         for event in [PointerEvent::Cancel, DOWN] {
             let mut platform = in_app("notepad.exe");
-            let mut engine = Engine::new(bundled_catalog(), &mut platform);
+            let mut engine = Engine::new(bundled_configuration(), &mut platform);
             engine.handle(DOWN);
             engine.handle(moved(600.0, 500.0));
 
@@ -298,7 +342,7 @@ mod tests {
     #[test]
     fn a_stroke_with_too_many_directions_keeps_its_trail_until_the_end() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
         engine.handle(DOWN);
         for step in 0..10 {
             let x = if step % 2 == 0 { 540.0 } else { 500.0 };
@@ -317,7 +361,10 @@ mod tests {
     fn click_is_replayed_without_looking_at_the_app() {
         let mut platform = in_app("chrome.exe");
 
-        let outcome = draw(&mut Engine::new(bundled_catalog(), &mut platform), &[]);
+        let outcome = draw(
+            &mut Engine::new(bundled_configuration(), &mut platform),
+            &[],
+        );
 
         assert_eq!(outcome, Outcome::ClickReplayed);
         assert_eq!(platform.calls, [Call::Click(START)]);
@@ -328,7 +375,7 @@ mod tests {
         let mut platform = in_app("chrome.exe");
 
         let outcome = draw(
-            &mut Engine::new(bundled_catalog(), &mut platform),
+            &mut Engine::new(bundled_configuration(), &mut platform),
             &[Up, Left],
         );
 
@@ -351,7 +398,7 @@ mod tests {
             };
 
             let outcome = draw(
-                &mut Engine::new(bundled_catalog(), &mut platform),
+                &mut Engine::new(bundled_configuration(), &mut platform),
                 &[Up, Left],
             );
 
@@ -367,7 +414,10 @@ mod tests {
     fn unbound_gesture_sends_nothing() {
         let mut platform = in_app("notepad.exe");
 
-        let outcome = draw(&mut Engine::new(bundled_catalog(), &mut platform), &[Down]);
+        let outcome = draw(
+            &mut Engine::new(bundled_configuration(), &mut platform),
+            &[Down],
+        );
 
         assert_eq!(outcome, Outcome::Unbound);
         assert_eq!(platform.calls, [Call::ForegroundApp]);
@@ -388,7 +438,13 @@ mod tests {
             let mut platform = in_app("notepad.exe");
 
             let outcome = draw(
-                &mut Engine::new(ProfileCatalog::new(global, []), &mut platform),
+                &mut Engine::new(
+                    EngineConfiguration {
+                        catalog: ProfileCatalog::new(global, []),
+                        recognizer: RecognizerConfiguration::default(),
+                    },
+                    &mut platform,
+                ),
                 &[Down],
             );
 
@@ -400,7 +456,7 @@ mod tests {
     #[test]
     fn cancelled_stroke_does_nothing() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
         engine.handle(PointerEvent::Down {
             at: START,
             scale: 1.0,
@@ -416,7 +472,7 @@ mod tests {
         platform.fails = true;
         let undo = || control(ShortcutKey::Character('z'));
 
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
         assert_eq!(draw(&mut engine, &[Up, Left]), Outcome::Failed);
         assert_eq!(draw(&mut engine, &[]), Outcome::Failed);
         engine.platform.fails = false;

@@ -5,7 +5,8 @@ use std::process::ExitCode;
 use std::thread;
 
 use gesto_core::{
-    Engine, GesturePoint, KeyCombination, Platform, PlatformError, PointerEvent, bundled_catalog,
+    Engine, EngineConfiguration, GesturePoint, KeyCombination, Platform, PlatformError,
+    PointerEvent, RecognizerConfiguration, bundled_catalog,
 };
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
@@ -111,7 +112,11 @@ fn apply(
 }
 
 fn recognize(trail: Option<TrailOverlay>) {
-    let mut engine = Engine::new(bundled_catalog(), Win32Platform { trail });
+    let configuration = EngineConfiguration {
+        catalog: bundled_catalog(),
+        recognizer: RecognizerConfiguration::default(),
+    };
+    let mut engine = Engine::new(configuration, Win32Platform { trail });
     loop {
         // The outcome is dropped: there is no one to tell, and input is never logged.
         INPUT.drain(|event| {

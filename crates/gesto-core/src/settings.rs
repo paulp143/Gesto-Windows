@@ -14,6 +14,9 @@ use crate::{
 
 const FILE: &str = "settings.json";
 
+/// Smallest and largest `directionTolerance`, in points, and its default.
+const DIRECTION_TOLERANCE: (u32, u32, u32) = (5, 80, 20);
+
 /// Keys that describe what a global gesture does. Exactly one of them may be present.
 const ACTION_KEYS: [&str; 6] = [
     "action",
@@ -24,13 +27,19 @@ const ACTION_KEYS: [&str; 6] = [
     "removed",
 ];
 
-/// The changes that `settings.json` makes to the start set.
+/// What `settings.json` sets. Every field holds its default unless the file gives a valid value.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Settings {
     /// Gestures whose start binding is removed.
     pub(crate) removed: HashSet<Gesture>,
     /// Gestures that get a new action. Never overlaps with `removed`.
     pub(crate) bindings: ActionBindings,
+    /// Built-in actions that trigger nothing, in every app.
+    pub(crate) disabled_actions: Vec<GestureAction>,
+    /// Smallest segment of a stroke that counts as a direction, in points.
+    pub(crate) direction_tolerance: u32,
+    /// `false` while the user has paused gestures.
+    pub(crate) gestures_enabled: bool,
 }
 
 impl Default for Settings {
@@ -38,6 +47,9 @@ impl Default for Settings {
         Self {
             removed: HashSet::new(),
             bindings: ActionBindings::new([]),
+            disabled_actions: Vec::new(),
+            direction_tolerance: DIRECTION_TOLERANCE.2,
+            gestures_enabled: true,
         }
     }
 }
@@ -84,8 +96,66 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
     };
     let mut problems = Vec::new();
     let shortcuts = user_shortcuts(top.get("userShortcuts"), &mut problems);
-    let settings = global_overrides(top.get("globalBindingOverrides"), &shortcuts, &mut problems);
+    let mut settings =
+        global_overrides(top.get("globalBindingOverrides"), &shortcuts, &mut problems);
+    settings.disabled_actions = disabled_actions(top.get("disabledActions"), &mut problems);
+    settings.direction_tolerance =
+        direction_tolerance(top.get("directionTolerance"), &mut problems);
+    settings.gestures_enabled = gestures_enabled(top.get("gesturesEnabled"), &mut problems);
     Ok((settings, problems))
+}
+
+/// The built-in actions of `disabledActions`. Unknown names are reported and dropped.
+fn disabled_actions(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<GestureAction> {
+    let Some(items) = array_field(value, "disabledActions", problems) else {
+        return Vec::new();
+    };
+    let mut actions = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let place = format!("disabledActions[{index}]");
+        match item.as_str() {
+            None => problems.push(Problem::new(
+                FILE,
+                place,
+                describe(&wrong_type("disabledActions item", "a string")),
+            )),
+            Some(name) => match GestureAction::from_name(name) {
+                Some(action) => actions.push(action),
+                None => problems.push(Problem::new(FILE, place, "unknown action")),
+            },
+        }
+    }
+    actions
+}
+
+/// `directionTolerance`: an integer, clamped to its range. Anything else takes the default.
+fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u32 {
+    let (minimum, maximum, default) = DIRECTION_TOLERANCE;
+    match value {
+        None | Some(Value::Null) => default,
+        Some(value) => match value.as_i64() {
+            Some(points) => u32::try_from(points.clamp(i64::from(minimum), i64::from(maximum)))
+                .unwrap_or(default),
+            None => {
+                let reason = describe(&wrong_type("directionTolerance", "an integer"));
+                problems.push(Problem::new(FILE, "directionTolerance", reason));
+                default
+            }
+        },
+    }
+}
+
+/// `gesturesEnabled`: a boolean. Anything else takes the default, `true`.
+fn gestures_enabled(value: Option<&Value>, problems: &mut Vec<Problem>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(enabled)) => *enabled,
+        Some(_) => {
+            let reason = describe(&wrong_type("gesturesEnabled", "a boolean"));
+            problems.push(Problem::new(FILE, "gesturesEnabled", reason));
+            true
+        }
+    }
 }
 
 /// The items of an array field. `None` if the field is absent, `null` or not an array, and the

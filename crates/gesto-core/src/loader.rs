@@ -1,7 +1,7 @@
 use crate::bundled::bundled_profiles;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{Settings, decode_settings};
-use crate::{LoadReport, Problem, start_set};
+use crate::{EngineConfiguration, LoadReport, Problem, RecognizerConfiguration, start_set};
 
 const FILE: &str = "settings.json";
 
@@ -25,70 +25,113 @@ pub struct Files {
     pub settings: FileState,
 }
 
+/// The effective configuration.
+#[derive(Debug)]
+pub struct Configuration {
+    /// What the engine runs with.
+    pub engine: EngineConfiguration,
+    /// `false` while the user has paused gestures.
+    pub gestures_enabled: bool,
+}
+
 /// The effective configuration and the report about it.
 #[derive(Debug)]
 pub struct Loaded {
-    /// The bindings of every app.
-    pub catalog: ProfileCatalog,
+    /// What the app runs with.
+    pub configuration: Configuration,
     /// What was skipped, replaced or ignored.
     pub report: LoadReport,
 }
 
 /// Turns file contents into the configuration the engine runs with. It does no I/O.
+///
+/// A file that cannot be used leaves the last valid settings in place. The same input as before
+/// gives no new configuration.
 #[derive(Debug, Default)]
-pub struct Loader;
+pub struct Loader {
+    /// The input of the last load.
+    last_files: Option<Files>,
+    /// The settings of the last file that could be read as an object.
+    last_valid: Option<Settings>,
+}
 
 impl Loader {
     /// Creates a loader.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
-    /// Builds the configuration from `files`.
+    /// Builds the configuration from `files`. `None` if the input is the same as the last time.
     pub fn load(&mut self, files: Files) -> Option<Loaded> {
+        if self.last_files.as_ref() == Some(&files) {
+            return None;
+        }
         let mut problems = Vec::new();
-        let settings = match files.settings {
-            FileState::Missing => Settings::default(),
-            FileState::Text(text) => match decode_settings(&text) {
+        let settings = match &files.settings {
+            FileState::Missing => {
+                self.last_valid = None;
+                Settings::default()
+            }
+            FileState::Text(text) => match decode_settings(text) {
                 Ok((settings, found)) => {
                     problems.extend(found);
+                    self.last_valid = Some(settings.clone());
                     settings
                 }
-                Err(problem) => {
-                    problems.push(problem);
-                    Settings::default()
-                }
+                Err(problem) => self.keep(&mut problems, problem),
             },
             FileState::NotUtf8 => {
-                problems.push(Problem::new(
-                    FILE,
-                    "file",
-                    "not UTF-8, the defaults are used",
-                ));
-                Settings::default()
+                let problem = Problem::new(FILE, "file", "not UTF-8");
+                self.keep(&mut problems, problem)
             }
             FileState::Unreadable => {
-                problems.push(Problem::new(
-                    FILE,
-                    "file",
-                    "could not be read, the defaults are used",
-                ));
-                Settings::default()
+                let problem = Problem::new(FILE, "file", "could not be read");
+                self.keep(&mut problems, problem)
             }
         };
+        self.last_files = Some(files);
         Some(Loaded {
-            catalog: catalog(&settings),
+            configuration: configuration(&settings),
             report: LoadReport::new(problems),
         })
     }
+
+    /// Reports an unusable file and returns the settings that stay in use.
+    fn keep(&self, problems: &mut Vec<Problem>, problem: Problem) -> Settings {
+        let (outcome, settings) = match &self.last_valid {
+            Some(settings) => ("the last valid settings stay in use", settings.clone()),
+            None => ("the defaults are used", Settings::default()),
+        };
+        problems.push(Problem::new(
+            problem.file,
+            problem.place,
+            format!("{}, {outcome}", problem.reason),
+        ));
+        settings
+    }
 }
 
-/// The start set with the file's changes on top, and the bundled profiles over it.
-fn catalog(settings: &Settings) -> ProfileCatalog {
+/// The configuration of `settings`: the start set with the file's changes on top, the bundled
+/// profiles over it, the disabled actions removed, and the recognizer with the tolerance.
+fn configuration(settings: &Settings) -> Configuration {
     let global = start_set()
         .retaining(|gesture, _| !settings.removed.contains(gesture))
         .overlaid(&settings.bindings);
-    ProfileCatalog::new(global, bundled_profiles())
+    let catalog =
+        ProfileCatalog::new(global, bundled_profiles()).without_actions(&settings.disabled_actions);
+    let defaults = RecognizerConfiguration::default();
+    let recognizer = RecognizerConfiguration::new(
+        f64::from(settings.direction_tolerance),
+        defaults.boundary_tolerance(),
+        defaults.maximum_directions(),
+    );
+    Configuration {
+        engine: EngineConfiguration {
+            catalog,
+            recognizer,
+        },
+        gestures_enabled: settings.gestures_enabled,
+    }
 }
 
 #[cfg(test)]
@@ -113,7 +156,7 @@ mod tests {
     }
 
     fn global(loaded: &Loaded) -> &crate::ActionBindings {
-        loaded.catalog.bindings_for(None)
+        loaded.configuration.engine.catalog.bindings_for(None)
     }
 
     fn problems(loaded: &Loaded) -> Vec<(String, String)> {
@@ -150,7 +193,7 @@ mod tests {
             })
             .expect("a load gives a configuration");
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert_eq!(loaded.report, LoadReport::default());
     }
 
@@ -158,7 +201,7 @@ mod tests {
     fn empty_object_gives_the_bundled_catalog_without_report() {
         let loaded = load("{}");
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert!(loaded.report.problems().is_empty());
     }
 
@@ -166,7 +209,7 @@ mod tests {
     fn unknown_keys_and_null_fields_are_silent() {
         let loaded = load(r#"{"somethingElse": 1, "globalBindingOverrides": null}"#);
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert!(loaded.report.problems().is_empty());
     }
 
@@ -357,10 +400,13 @@ mod tests {
     fn wrong_top_level_type_uses_the_defaults_and_is_reported() {
         let loaded = load("[]");
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert_eq!(
             problems(&loaded),
-            [("top level".to_owned(), "not a JSON object".to_owned())]
+            [(
+                "top level".to_owned(),
+                "not a JSON object, the defaults are used".to_owned()
+            )]
         );
     }
 
@@ -368,7 +414,7 @@ mod tests {
     fn empty_file_uses_the_defaults_and_is_reported() {
         let loaded = load("");
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert_eq!(loaded.report.problems().len(), 1);
     }
 
@@ -395,7 +441,7 @@ mod tests {
             })
             .expect("a load gives a configuration");
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert_eq!(loaded.report.problems().len(), 1);
     }
 
@@ -407,7 +453,7 @@ mod tests {
             })
             .expect("a load gives a configuration");
 
-        assert_eq!(loaded.catalog, bundled_catalog());
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
         assert_eq!(loaded.report.problems().len(), 1);
     }
 
@@ -422,5 +468,226 @@ mod tests {
                 "needs exactly one of action, system, userShortcut, profileShortcut, activateApp or removed".to_owned()
             )]
         );
+    }
+
+    #[test]
+    fn disabled_action_loses_its_global_binding() {
+        let loaded = load(r#"{"disabledActions":["back"]}"#);
+
+        assert_eq!(global(&loaded).get(&Gesture::new([Left])), None);
+        assert!(global(&loaded).get(&Gesture::new([Right])).is_some());
+        assert!(loaded.report.problems().is_empty());
+    }
+
+    #[test]
+    fn disabled_action_is_removed_in_every_app_profile() {
+        let loaded = load(r#"{"disabledActions":["back"]}"#);
+
+        for app in ["chrome.exe", "code.exe", "explorer.exe"] {
+            assert_eq!(
+                loaded
+                    .configuration
+                    .engine
+                    .catalog
+                    .bindings_for(Some(app))
+                    .get(&Gesture::new([Left])),
+                None,
+                "{app}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_disabled_action_is_reported_and_the_rest_applies() {
+        let loaded = load(r#"{"disabledActions":["nope","forward"]}"#);
+
+        assert_eq!(global(&loaded).get(&Gesture::new([Right])), None);
+        assert!(global(&loaded).get(&Gesture::new([Left])).is_some());
+        assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn disabled_actions_that_are_not_an_array_are_reported() {
+        let loaded = load(r#"{"disabledActions":"back"}"#);
+
+        assert!(global(&loaded).get(&Gesture::new([Left])).is_some());
+        assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn direction_tolerance_is_the_minimum_segment_length() {
+        let loaded = load(r#"{"directionTolerance":35}"#);
+
+        assert_eq!(
+            loaded
+                .configuration
+                .engine
+                .recognizer
+                .minimum_segment_length(),
+            35.0
+        );
+        assert!(loaded.report.problems().is_empty());
+    }
+
+    #[test]
+    fn direction_tolerance_is_clamped_to_five_through_eighty() {
+        let low = load(r#"{"directionTolerance":1}"#);
+        let high = load(r#"{"directionTolerance":1000}"#);
+
+        assert_eq!(
+            low.configuration.engine.recognizer.minimum_segment_length(),
+            5.0
+        );
+        assert_eq!(
+            high.configuration
+                .engine
+                .recognizer
+                .minimum_segment_length(),
+            80.0
+        );
+        assert!(low.report.problems().is_empty());
+        assert!(high.report.problems().is_empty());
+    }
+
+    #[test]
+    fn direction_tolerance_without_a_value_takes_the_default() {
+        let loaded = load(r#"{"directionTolerance":null}"#);
+
+        assert_eq!(
+            loaded
+                .configuration
+                .engine
+                .recognizer
+                .minimum_segment_length(),
+            20.0
+        );
+        assert!(loaded.report.problems().is_empty());
+    }
+
+    #[test]
+    fn fractional_direction_tolerance_takes_the_default_and_is_reported() {
+        let loaded = load(r#"{"directionTolerance":20.5}"#);
+
+        assert_eq!(
+            loaded
+                .configuration
+                .engine
+                .recognizer
+                .minimum_segment_length(),
+            20.0
+        );
+        assert_eq!(
+            problems(&loaded),
+            [(
+                "directionTolerance".to_owned(),
+                "directionTolerance must be an integer".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn gestures_are_enabled_unless_the_file_pauses_them() {
+        assert!(load("{}").configuration.gestures_enabled);
+        assert!(
+            !load(r#"{"gesturesEnabled":false}"#)
+                .configuration
+                .gestures_enabled
+        );
+    }
+
+    #[test]
+    fn gestures_enabled_of_the_wrong_type_is_reported_and_stays_on() {
+        let loaded = load(r#"{"gesturesEnabled":"no"}"#);
+
+        assert!(loaded.configuration.gestures_enabled);
+        assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn broken_file_keeps_the_last_valid_settings() {
+        let mut loader = Loader::new();
+        let valid = Files {
+            settings: FileState::Text(
+                r#"{"globalBindingOverrides":[{"gesture":["left"],"action":"copy"}]}"#.to_owned(),
+            ),
+        };
+        let broken = Files {
+            settings: FileState::Text("{".to_owned()),
+        };
+        loader
+            .load(valid)
+            .expect("the first load gives a configuration");
+        let loaded = loader
+            .load(broken)
+            .expect("a changed input gives a configuration");
+
+        assert_eq!(
+            global(&loaded).get(&Gesture::new([Left])),
+            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+        );
+        assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn unreadable_file_keeps_the_last_valid_settings() {
+        let mut loader = Loader::new();
+        loader
+            .load(text(r#"{"gesturesEnabled":false}"#))
+            .expect("the first load gives a configuration");
+        let loaded = loader
+            .load(Files {
+                settings: FileState::Unreadable,
+            })
+            .expect("a changed input gives a configuration");
+
+        assert!(!loaded.configuration.gestures_enabled);
+    }
+
+    #[test]
+    fn next_valid_version_after_a_broken_one_applies() {
+        let mut loader = Loader::new();
+        loader
+            .load(text(r#"{"gesturesEnabled":false}"#))
+            .expect("first load");
+        loader.load(text("{")).expect("broken load");
+        let loaded = loader
+            .load(text(r#"{"gesturesEnabled":true}"#))
+            .expect("valid load");
+
+        assert!(loaded.configuration.gestures_enabled);
+        assert!(loaded.report.problems().is_empty());
+    }
+
+    #[test]
+    fn deleted_file_gives_the_defaults_again() {
+        let mut loader = Loader::new();
+        loader
+            .load(text(r#"{"gesturesEnabled":false}"#))
+            .expect("first load");
+        let loaded = loader
+            .load(Files {
+                settings: FileState::Missing,
+            })
+            .expect("a changed input gives a configuration");
+
+        assert!(loaded.configuration.gestures_enabled);
+        assert_eq!(loaded.configuration.engine.catalog, bundled_catalog());
+    }
+
+    #[test]
+    fn same_input_gives_nothing_new() {
+        let mut loader = Loader::new();
+        let files = text(r#"{"gesturesEnabled":false}"#);
+
+        assert!(loader.load(files.clone()).is_some());
+        assert!(loader.load(files).is_none());
+    }
+
+    #[test]
+    fn same_broken_input_gives_nothing_new() {
+        let mut loader = Loader::new();
+
+        assert!(loader.load(text("{")).is_some());
+        assert!(loader.load(text("{")).is_none());
     }
 }

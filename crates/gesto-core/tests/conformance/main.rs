@@ -8,5 +8,6 @@ mod profile_fixtures;
 mod profile_snapshot;
 mod recognizer_fixtures;
 mod reference;
+mod settings_fixtures;
 mod support;
 mod trail_fixtures;
