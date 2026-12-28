@@ -8,7 +8,7 @@ use std::thread;
 
 use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
-    Loader, Platform, PlatformError, PointerEvent,
+    Loader, Platform, PlatformError, PointerEvent, TriggerButton,
 };
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
@@ -285,8 +285,12 @@ impl Platform for Win32Platform {
         keyboard::send(keys).map_err(|_| PlatformError)
     }
 
-    fn replay_click(&mut self, at: GesturePoint) -> std::result::Result<(), PlatformError> {
-        mouse::replay_right_click(at.x as i32, at.y as i32).map_err(|_| PlatformError)
+    fn replay_click(
+        &mut self,
+        button: TriggerButton,
+        at: GesturePoint,
+    ) -> std::result::Result<(), PlatformError> {
+        mouse::replay_click(button, at.x as i32, at.y as i32).map_err(|_| PlatformError)
     }
 
     fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint) {
@@ -312,6 +316,7 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
         Phase::Down => PointerEvent::Down {
             at,
             scale: display::scale_at(x, y),
+            button: event.button,
         },
         Phase::Move => PointerEvent::Move { at },
         Phase::Up => PointerEvent::Up { at },

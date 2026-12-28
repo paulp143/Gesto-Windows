@@ -27,6 +27,8 @@ pub enum Phase {
 pub struct RawEvent {
     /// What happened.
     pub phase: Phase,
+    /// The button of the press. The other phases carry the button of their stroke.
+    pub button: TriggerButton,
     /// Horizontal position in pixels.
     pub x: i32,
     /// Vertical position in pixels.
@@ -64,8 +66,20 @@ fn bit(button: TriggerButton) -> u8 {
     }
 }
 
+/// The button that a bit of the masks stands for. Any other value is the right button.
+fn button_of(bit: u8) -> TriggerButton {
+    match bit {
+        1 => TriggerButton::Left,
+        4 => TriggerButton::Middle,
+        8 => TriggerButton::X1,
+        16 => TriggerButton::X2,
+        _ => TriggerButton::Right,
+    }
+}
+
 struct Slot {
     phase: AtomicU8,
+    button: AtomicU8,
     x: AtomicI32,
     y: AtomicI32,
 }
@@ -74,6 +88,7 @@ impl Slot {
     const fn new() -> Self {
         Self {
             phase: AtomicU8::new(0),
+            button: AtomicU8::new(0),
             x: AtomicI32::new(0),
             y: AtomicI32::new(0),
         }
@@ -87,6 +102,7 @@ impl Slot {
             Phase::Cancel => 3,
         };
         self.phase.store(phase, Ordering::Relaxed);
+        self.button.store(bit(event.button), Ordering::Relaxed);
         self.x.store(event.x, Ordering::Relaxed);
         self.y.store(event.y, Ordering::Relaxed);
     }
@@ -100,6 +116,7 @@ impl Slot {
         };
         RawEvent {
             phase,
+            button: button_of(self.button.load(Ordering::Relaxed)),
             x: self.x.load(Ordering::Relaxed),
             y: self.y.load(Ordering::Relaxed),
         }
@@ -181,6 +198,7 @@ impl InputQueue {
                             consumer,
                             RawEvent {
                                 phase: Phase::Move,
+                                button: button_of(self.owner.load(Ordering::Relaxed)),
                                 x,
                                 y,
                             },
@@ -218,6 +236,7 @@ impl InputQueue {
             consumer,
             RawEvent {
                 phase: Phase::Down,
+                button,
                 x,
                 y,
             },
@@ -237,7 +256,15 @@ impl InputQueue {
                 Phase::Up
             };
             // Always fits: `Down` and `Move` leave one slot free.
-            self.push(consumer, RawEvent { phase, x, y });
+            self.push(
+                consumer,
+                RawEvent {
+                    phase,
+                    button,
+                    x,
+                    y,
+                },
+            );
             return Verdict::Swallow;
         }
         if was_swallowed {
@@ -261,6 +288,7 @@ impl InputQueue {
                 consumer,
                 RawEvent {
                     phase: Phase::Cancel,
+                    button: button_of(owner),
                     x: 0,
                     y: 0,
                 },
@@ -308,8 +336,22 @@ mod tests {
     /// Far longer than any healthy wake-up takes, so only a lost one reaches it.
     const WAKE_TIMEOUT: Duration = Duration::from_secs(20);
 
+    fn event_of(phase: Phase, button: TriggerButton, x: i32, y: i32) -> RawEvent {
+        RawEvent {
+            phase,
+            button,
+            x,
+            y,
+        }
+    }
+
     fn event(phase: Phase, x: i32, y: i32) -> RawEvent {
-        RawEvent { phase, x, y }
+        RawEvent {
+            phase,
+            button: TriggerButton::Right,
+            x,
+            y,
+        }
     }
 
     /// Offers the event that a [`RawEvent`] phase stands for, with the right button.
@@ -765,9 +807,9 @@ mod tests {
         assert_eq!(
             drained(&queue),
             [
-                event(Phase::Down, 0, 0),
-                event(Phase::Down, 0, 0),
-                event(Phase::Up, 0, 0)
+                event_of(Phase::Down, TriggerButton::Left, 0, 0),
+                event_of(Phase::Down, TriggerButton::Right, 0, 0),
+                event_of(Phase::Up, TriggerButton::Right, 0, 0),
             ]
         );
     }
@@ -784,9 +826,9 @@ mod tests {
         assert_eq!(
             drained(&queue),
             [
-                event(Phase::Down, 0, 0),
-                event(Phase::Down, 0, 0),
-                event(Phase::Up, 0, 0)
+                event_of(Phase::Down, TriggerButton::Left, 0, 0),
+                event_of(Phase::Down, TriggerButton::Left, 0, 0),
+                event_of(Phase::Up, TriggerButton::Left, 0, 0),
             ]
         );
     }
@@ -815,11 +857,28 @@ mod tests {
         assert_eq!(
             drained(&queue),
             [
-                event(Phase::Down, 0, 0),
-                event(Phase::Down, 0, 0),
-                event(Phase::Cancel, 0, 0),
-                event(Phase::Down, 0, 0),
-                event(Phase::Up, 0, 0),
+                event_of(Phase::Down, TriggerButton::Left, 0, 0),
+                event_of(Phase::Down, TriggerButton::Right, 0, 0),
+                event_of(Phase::Cancel, TriggerButton::Right, 0, 0),
+                event_of(Phase::Down, TriggerButton::Left, 0, 0),
+                event_of(Phase::Up, TriggerButton::Left, 0, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_button_of_a_press_survives_the_ring() {
+        let queue = attached_queue();
+        press(&queue, TriggerButton::Middle);
+        queue.offer(MouseEvent::Move, 3, 4);
+        release(&queue, TriggerButton::Middle);
+
+        assert_eq!(
+            drained(&queue),
+            [
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Move, TriggerButton::Middle, 3, 4),
+                event_of(Phase::Up, TriggerButton::Middle, 0, 0),
             ]
         );
     }

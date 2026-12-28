@@ -207,7 +207,12 @@ mod tests {
         ];
         assert_eq!(
             drained(&queue),
-            expected.map(|(phase, x, y)| RawEvent { phase, x, y })
+            expected.map(|(phase, x, y)| RawEvent {
+                phase,
+                button: TriggerButton::Right,
+                x,
+                y,
+            })
         );
     }
 

@@ -1,6 +1,6 @@
 use crate::{
     BoundAction, Gesture, GesturePoint, KeyCombination, PointerEvent, ProfileCatalog,
-    RecognizerConfiguration, StrokeOutcome, StrokeTracker, windows_shortcut,
+    RecognizerConfiguration, StrokeOutcome, StrokeTracker, TriggerButton, windows_shortcut,
 };
 
 /// What the engine runs with: the bindings of every app and the recognizer.
@@ -25,8 +25,12 @@ pub trait Platform {
     /// Sends a shortcut to the frontmost app.
     fn send_shortcut(&mut self, keys: &KeyCombination) -> Result<(), PlatformError>;
 
-    /// Repeats the click that was held back until the stroke was over.
-    fn replay_click(&mut self, at: GesturePoint) -> Result<(), PlatformError>;
+    /// Repeats the click of `button` that was held back until the stroke was over.
+    fn replay_click(
+        &mut self,
+        button: TriggerButton,
+        at: GesturePoint,
+    ) -> Result<(), PlatformError>;
 
     /// Extends the trail to `to`, or begins it at `start`. Must not block.
     fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint);
@@ -105,9 +109,10 @@ impl<P: Platform> Engine<P> {
         match stroke {
             StrokeOutcome::Pending => Outcome::Pending,
             StrokeOutcome::Discarded => Outcome::Discarded,
-            StrokeOutcome::Click { at } => {
-                outcome(self.platform.replay_click(at), Outcome::ClickReplayed)
-            }
+            StrokeOutcome::Click { at, button } => outcome(
+                self.platform.replay_click(button, at),
+                Outcome::ClickReplayed,
+            ),
             StrokeOutcome::Recognized(gesture) => self.perform(&gesture),
         }
     }
@@ -172,6 +177,7 @@ mod tests {
             engine.handle(PointerEvent::Down {
                 at: START,
                 scale: 1.0,
+                button: TriggerButton::Right,
             });
             engine.handle(PointerEvent::Move { at: end });
             engine.handle(PointerEvent::Up { at: end })
@@ -185,7 +191,7 @@ mod tests {
     enum Call {
         ForegroundApp,
         Send(KeyCombination),
-        Click(GesturePoint),
+        Click(TriggerButton, GesturePoint),
     }
 
     #[derive(Default)]
@@ -221,8 +227,12 @@ mod tests {
             self.record(Call::Send(keys.clone()))
         }
 
-        fn replay_click(&mut self, at: GesturePoint) -> Result<(), PlatformError> {
-            self.record(Call::Click(at))
+        fn replay_click(
+            &mut self,
+            button: TriggerButton,
+            at: GesturePoint,
+        ) -> Result<(), PlatformError> {
+            self.record(Call::Click(button, at))
         }
 
         fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint) {
@@ -251,7 +261,11 @@ mod tests {
     fn draw<P: Platform>(engine: &mut Engine<P>, directions: &[Direction]) -> Outcome {
         let mut at = START;
         assert_eq!(
-            engine.handle(PointerEvent::Down { at, scale: 1.0 }),
+            engine.handle(PointerEvent::Down {
+                at,
+                scale: 1.0,
+                button: TriggerButton::Right
+            }),
             Outcome::Pending
         );
         for direction in directions {
@@ -283,6 +297,7 @@ mod tests {
     const DOWN: PointerEvent = PointerEvent::Down {
         at: START,
         scale: 1.0,
+        button: TriggerButton::Right,
     };
 
     #[test]
@@ -383,7 +398,7 @@ mod tests {
         );
 
         assert_eq!(outcome, Outcome::ClickReplayed);
-        assert_eq!(platform.calls, [Call::Click(START)]);
+        assert_eq!(platform.calls, [Call::Click(TriggerButton::Right, START)]);
     }
 
     #[test]
@@ -476,6 +491,7 @@ mod tests {
         engine.handle(PointerEvent::Down {
             at: START,
             scale: 1.0,
+            button: TriggerButton::Right,
         });
 
         assert_eq!(engine.handle(PointerEvent::Cancel), Outcome::Discarded);
@@ -499,7 +515,7 @@ mod tests {
             [
                 Call::ForegroundApp,
                 undo(),
-                Call::Click(START),
+                Call::Click(TriggerButton::Right, START),
                 Call::ForegroundApp,
                 undo()
             ]
@@ -517,6 +533,7 @@ mod tests {
         engine.handle(PointerEvent::Down {
             at: START,
             scale: 1.0,
+            button: TriggerButton::Right,
         });
         engine.handle(PointerEvent::Move { at: left });
         engine.configure(EngineConfiguration {
@@ -540,6 +557,7 @@ mod tests {
         engine.handle(PointerEvent::Down {
             at: START,
             scale: 1.0,
+            button: TriggerButton::Right,
         });
         engine.handle(PointerEvent::Move { at: end });
         engine.configure(EngineConfiguration {
@@ -555,6 +573,7 @@ mod tests {
         engine.handle(PointerEvent::Down {
             at: START,
             scale: 1.0,
+            button: TriggerButton::Right,
         });
         engine.handle(PointerEvent::Move { at: end });
         assert_eq!(
