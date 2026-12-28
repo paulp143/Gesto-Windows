@@ -19,6 +19,7 @@ pub mod input_queue;
 pub mod keyboard;
 #[cfg(windows)]
 pub mod layered_window;
+pub mod modifiers;
 #[cfg(windows)]
 pub mod mouse;
 pub mod pause;

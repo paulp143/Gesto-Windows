@@ -8,7 +8,7 @@ use std::thread;
 
 use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
-    Loader, Platform, PlatformError, PointerEvent, TriggerButton,
+    Loader, Platform, PlatformError, PointerEvent, TriggerButton, TriggerModifiers,
 };
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
@@ -284,7 +284,7 @@ impl Platform for Win32Platform {
     }
 
     fn send_shortcut(&mut self, keys: &KeyCombination) -> std::result::Result<(), PlatformError> {
-        keyboard::send(keys).map_err(|_| PlatformError)
+        keyboard::send(keys, TriggerModifiers::default()).map_err(|_| PlatformError)
     }
 
     fn replay_click(

@@ -11,6 +11,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{Error, Result};
 
+use gesto_core::TriggerModifiers;
+
+use crate::modifiers::HeldModifiers;
 use crate::send_input::{MARKER, send_input};
 
 /// One key going down or up.
@@ -24,17 +27,98 @@ pub struct KeyStroke {
     pub up: bool,
 }
 
-/// Modifier keys that are physically held.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct HeldModifiers {
-    /// Control.
-    pub control: bool,
-    /// Shift.
-    pub shift: bool,
-    /// Alt.
-    pub alt: bool,
-    /// The Windows key.
-    pub windows: bool,
+/// The key strokes for a shortcut sent while the user holds the modifier keys of the trigger.
+///
+/// The trigger keys that the shortcut does not use are released first, so that the application
+/// sees only the shortcut. Alt is released behind a mask key, which keeps Windows from opening the
+/// menu bar. Afterwards the released keys are pressed again, in reverse order, and the mask follows
+/// again. Windows also releases Control when the right Alt of AltGr is released, so a shortcut with
+/// Control presses it itself after an Alt release.
+///
+/// `None` if [`shortcut_strokes`] refuses the shortcut, or if a held key belongs neither to the
+/// shortcut nor to the trigger.
+pub fn plan(
+    keys: &KeyCombination,
+    held: HeldModifiers,
+    trigger: TriggerModifiers,
+) -> Option<Vec<KeyStroke>> {
+    let modifiers = keys.modifiers();
+    let control_needed = modifiers.command || modifiers.control;
+    if held.windows
+        || (held.control && !control_needed && !trigger.control)
+        || (held.shift && !modifiers.shift && !trigger.shift)
+        || (held.alt && !modifiers.option && !trigger.alt)
+    {
+        return None;
+    }
+    let released = TriggerModifiers {
+        control: trigger.control && held.control && !control_needed,
+        shift: trigger.shift && held.shift && !modifiers.shift,
+        alt: trigger.alt && held.alt && !modifiers.option,
+    };
+    let remaining = HeldModifiers {
+        control: held.control && !released.control && !(released.alt && control_needed),
+        shift: held.shift && !released.shift,
+        alt: held.alt && !released.alt,
+        windows: false,
+    };
+    let shortcut = shortcut_strokes(keys, remaining)?;
+
+    let mut strokes = Vec::new();
+    if released.alt {
+        strokes.extend(mask());
+    }
+    strokes.extend(trigger_keys(released, true));
+    strokes.extend(shortcut);
+    strokes.extend(trigger_keys(released, false));
+    if released.alt {
+        strokes.extend(mask());
+    }
+    Some(strokes)
+}
+
+/// The key that Windows does not map to anything, pressed to keep the menu bar closed.
+const MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+/// The mask key pressed and released once.
+fn mask() -> [KeyStroke; 2] {
+    [
+        KeyStroke {
+            key: MASK,
+            extended: false,
+            up: false,
+        },
+        KeyStroke {
+            key: MASK,
+            extended: false,
+            up: true,
+        },
+    ]
+}
+
+/// Releases the trigger keys in `released` in the order control, shift, alt, or presses them
+/// again in the reverse order.
+fn trigger_keys(released: TriggerModifiers, release: bool) -> Vec<KeyStroke> {
+    let order = [
+        (released.control, VK_CONTROL),
+        (released.shift, VK_SHIFT),
+        (released.alt, VK_MENU),
+    ];
+    let pressed = order
+        .iter()
+        .filter_map(|&(is_released, key)| is_released.then_some(key));
+    let keys: Vec<VIRTUAL_KEY> = if release {
+        pressed.collect()
+    } else {
+        pressed.rev().collect()
+    };
+    keys.into_iter()
+        .map(|key| KeyStroke {
+            key,
+            extended: false,
+            up: release,
+        })
+        .collect()
 }
 
 /// The key strokes for a shortcut. Command and control both become Control, option becomes Alt.
@@ -48,7 +132,7 @@ pub struct HeldModifiers {
 ///
 /// A modifier that is needed and already held is neither pressed nor released, because Windows
 /// would otherwise consider it released while it is still held.
-pub fn plan(keys: &KeyCombination, held: HeldModifiers) -> Option<Vec<KeyStroke>> {
+fn shortcut_strokes(keys: &KeyCombination, held: HeldModifiers) -> Option<Vec<KeyStroke>> {
     if !keys.is_sendable() {
         return None;
     }
@@ -103,10 +187,11 @@ fn virtual_key(key: ShortcutKey) -> Option<(VIRTUAL_KEY, bool)> {
     Some(key)
 }
 
-/// Sends a shortcut to the foreground window. Fails if [`plan`] refuses it or Windows does not
+/// Sends a shortcut to the foreground window, while the trigger keys are held as described in [`plan`]. Fails if [`plan`] refuses it or Windows does not
 /// accept every event. Windows does not report that a window with administrator rights ignored it.
-pub fn send(keys: &KeyCombination) -> Result<()> {
-    let strokes = plan(keys, held_modifiers()).ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
+pub fn send(keys: &KeyCombination, trigger: TriggerModifiers) -> Result<()> {
+    let strokes =
+        plan(keys, held_modifiers(), trigger).ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
     let layout = foreground_layout();
     let inputs: Vec<INPUT> = strokes
         .iter()
@@ -184,8 +269,19 @@ fn keyboard_input(stroke: KeyStroke, layout: HKL) -> INPUT {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modifiers::HeldModifiers;
     use gesto_core::{BoundAction, ShortcutModifiers, bundled_catalog, windows_shortcut};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_0, VK_7, VK_9, VK_A, VK_T, VK_Z};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        VK_0, VK_7, VK_9, VK_A, VK_LEFT, VK_T, VK_Z,
+    };
+
+    const MASK: VIRTUAL_KEY = super::MASK;
+
+    const NO_TRIGGER: TriggerModifiers = TriggerModifiers {
+        control: false,
+        shift: false,
+        alt: false,
+    };
 
     const NONE_HELD: HeldModifiers = HeldModifiers {
         control: false,
@@ -257,7 +353,11 @@ mod tests {
             expected.extend(keys.iter().rev().copied().map(up));
 
             assert_eq!(
-                plan(&special(modifiers, SpecialKey::Escape), NONE_HELD),
+                plan(
+                    &special(modifiers, SpecialKey::Escape),
+                    NONE_HELD,
+                    NO_TRIGGER
+                ),
                 Some(expected),
                 "{modifiers}"
             );
@@ -268,7 +368,7 @@ mod tests {
     fn letters_and_digits_have_fixed_keys() {
         for (character_key, key) in [('a', VK_A), ('z', VK_Z), ('0', VK_0), ('9', VK_9)] {
             assert_eq!(
-                plan(&character("control", character_key), NONE_HELD),
+                plan(&character("control", character_key), NONE_HELD, NO_TRIGGER),
                 Some(vec![down(VK_CONTROL), down(key), up(key), up(VK_CONTROL)])
             );
         }
@@ -297,7 +397,7 @@ mod tests {
             };
 
             assert_eq!(
-                plan(&special("control", special_key), NONE_HELD),
+                plan(&special("control", special_key), NONE_HELD, NO_TRIGGER),
                 Some(vec![
                     down(VK_CONTROL),
                     stroke,
@@ -311,7 +411,11 @@ mod tests {
     #[test]
     fn punctuation_is_refused() {
         for key in "-=[]\\;',./`".chars() {
-            assert_eq!(plan(&character("control", key), NONE_HELD), None, "{key}");
+            assert_eq!(
+                plan(&character("control", key), NONE_HELD, NO_TRIGGER),
+                None,
+                "{key}"
+            );
         }
     }
 
@@ -319,11 +423,18 @@ mod tests {
     fn control_and_alt_are_refused_with_printable_keys_only() {
         for modifiers in ["control option", "command option", "control option shift"] {
             for key in ['q', 'e', '7'] {
-                assert_eq!(plan(&character(modifiers, key), NONE_HELD), None);
+                assert_eq!(
+                    plan(&character(modifiers, key), NONE_HELD, NO_TRIGGER),
+                    None
+                );
             }
         }
         assert_eq!(
-            plan(&special("control option", SpecialKey::LeftArrow), NONE_HELD),
+            plan(
+                &special("control option", SpecialKey::LeftArrow),
+                NONE_HELD,
+                NO_TRIGGER
+            ),
             Some(vec![
                 down(VK_CONTROL),
                 down(VK_MENU),
@@ -357,17 +468,24 @@ mod tests {
                 ..NONE_HELD
             },
         ] {
-            assert_eq!(plan(&keys, held), None, "{held:?}");
+            assert_eq!(plan(&keys, held, NO_TRIGGER), None, "{held:?}");
         }
         let control_held = HeldModifiers {
             control: true,
             ..NONE_HELD
         };
         assert_eq!(
-            plan(&special("option", SpecialKey::LeftArrow), control_held),
+            plan(
+                &special("option", SpecialKey::LeftArrow),
+                control_held,
+                NO_TRIGGER
+            ),
             None
         );
-        assert_eq!(plan(&keys, control_held), Some(vec![down(VK_7), up(VK_7)]));
+        assert_eq!(
+            plan(&keys, control_held, NO_TRIGGER),
+            Some(vec![down(VK_7), up(VK_7)])
+        );
     }
 
     #[test]
@@ -390,7 +508,10 @@ mod tests {
                 };
                 let keys = keys.expect("every bundled action has a shortcut");
 
-                assert!(plan(&keys, NONE_HELD).is_some(), "{app:?} {gesture:?}");
+                assert!(
+                    plan(&keys, NONE_HELD, NO_TRIGGER).is_some(),
+                    "{app:?} {gesture:?}"
+                );
             }
         }
     }
@@ -403,7 +524,11 @@ mod tests {
         };
 
         assert_eq!(
-            plan(&special("option", SpecialKey::LeftArrow), alt_held),
+            plan(
+                &special("option", SpecialKey::LeftArrow),
+                alt_held,
+                NO_TRIGGER
+            ),
             Some(vec![extended(down(VK_LEFT)), extended(up(VK_LEFT))])
         );
     }
@@ -420,12 +545,140 @@ mod tests {
         };
 
         assert_eq!(
-            plan(&character("control", 'z'), control_held),
+            plan(&character("control", 'z'), control_held, NO_TRIGGER),
             Some(vec![down(VK_Z), up(VK_Z)])
         );
         assert_eq!(
-            plan(&character("control shift", 't'), shift_held),
+            plan(&character("control shift", 't'), shift_held, NO_TRIGGER),
             Some(vec![down(VK_CONTROL), down(VK_T), up(VK_T), up(VK_CONTROL)])
         );
+    }
+
+    const HELD_ALT: HeldModifiers = HeldModifiers {
+        control: false,
+        shift: false,
+        alt: true,
+        windows: false,
+    };
+
+    const ALT: TriggerModifiers = TriggerModifiers {
+        control: false,
+        shift: false,
+        alt: true,
+    };
+
+    fn mask_down() -> KeyStroke {
+        down(MASK)
+    }
+
+    fn mask_up() -> KeyStroke {
+        up(MASK)
+    }
+
+    #[test]
+    fn trigger_alt_is_released_behind_the_mask_and_pressed_again_around_a_control_shortcut() {
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), HELD_ALT, ALT),
+            Some(vec![
+                mask_down(),
+                mask_up(),
+                up(VK_MENU),
+                down(VK_CONTROL),
+                down(copy),
+                up(copy),
+                up(VK_CONTROL),
+                down(VK_MENU),
+                mask_down(),
+                mask_up(),
+            ])
+        );
+    }
+
+    #[test]
+    fn trigger_alt_shared_with_an_alt_shortcut_is_neither_released_nor_masked() {
+        assert_eq!(
+            plan(&special("option", SpecialKey::LeftArrow), HELD_ALT, ALT),
+            Some(vec![extended(down(VK_LEFT)), extended(up(VK_LEFT))])
+        );
+    }
+
+    #[test]
+    fn altgr_releases_control_too_so_the_shortcut_presses_it_again() {
+        let held = HeldModifiers {
+            control: true,
+            ..HELD_ALT
+        };
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), held, ALT),
+            Some(vec![
+                mask_down(),
+                mask_up(),
+                up(VK_MENU),
+                down(VK_CONTROL),
+                down(copy),
+                up(copy),
+                up(VK_CONTROL),
+                down(VK_MENU),
+                mask_down(),
+                mask_up(),
+            ])
+        );
+    }
+
+    #[test]
+    fn trigger_shift_is_released_and_pressed_again_without_the_mask() {
+        let held = HeldModifiers {
+            shift: true,
+            ..HeldModifiers::default()
+        };
+        let shift = TriggerModifiers {
+            shift: true,
+            ..TriggerModifiers::default()
+        };
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), held, shift),
+            Some(vec![
+                up(VK_SHIFT),
+                down(VK_CONTROL),
+                down(copy),
+                up(copy),
+                up(VK_CONTROL),
+                down(VK_SHIFT),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_trigger_key_that_the_shortcut_uses_is_left_alone() {
+        let held = HeldModifiers {
+            control: true,
+            ..HeldModifiers::default()
+        };
+        let control = TriggerModifiers {
+            control: true,
+            ..TriggerModifiers::default()
+        };
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), held, control),
+            Some(vec![down(copy), up(copy)])
+        );
+    }
+
+    #[test]
+    fn a_held_key_that_is_neither_trigger_nor_shortcut_still_refuses() {
+        let held = HeldModifiers {
+            shift: true,
+            ..HELD_ALT
+        };
+
+        assert_eq!(plan(&character("control", 'c'), held, ALT), None);
     }
 }
