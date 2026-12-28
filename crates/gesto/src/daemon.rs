@@ -67,7 +67,9 @@ fn start(language: Language) -> Result<()> {
     let mut watch = folder
         .as_ref()
         .and_then(|folder| FolderWatch::new(folder.path()).ok());
-    let (mut loader, loaded) = Loader::start(read_files(folder.as_ref()));
+    let files = read_files(folder.as_ref());
+    let unreadable_at_start = files.has_unreadable();
+    let (mut loader, loaded) = Loader::start(files);
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
     INPUT.set_trigger(loaded.configuration.trigger);
@@ -96,8 +98,14 @@ fn start(language: Language) -> Result<()> {
         }
     };
 
-    // It ends when the user quits, the window is closed or no more messages can be received.
+    // A file that was locked at login is read again soon.
     let mut attempts = 0;
+    if unreadable_at_start {
+        tray.settle();
+        attempts = 1;
+    }
+
+    // It ends when the user quits, the window is closed or no more messages can be received.
     while let Ok(event) = tray.next_event(
         || MenuState {
             active: hook.is_some(),
@@ -108,9 +116,8 @@ fn start(language: Language) -> Result<()> {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
             TrayEvent::Command(Command::OpenSettingsFolder) => {
-                // The watch is dropped first, so that it is set up again for the folder that the
-                // open may have created.
-                drop(watch.take());
+                // The watch is set up again, because the folder may have been deleted.
+                restore_watch(folder.as_ref(), &mut watch, &mut tray);
                 let opened = match folder.as_ref() {
                     Some(folder) => folder.open().map_err(win32_error),
                     None => Err(Error::from_hresult(E_FAIL)),
@@ -118,10 +125,6 @@ fn start(language: Language) -> Result<()> {
                 if let Err(error) = opened {
                     report(Failure::OpenFolder, &error, language);
                 }
-                watch = folder
-                    .as_ref()
-                    .and_then(|folder| FolderWatch::new(folder.path()).ok());
-                tray.settle();
             }
             TrayEvent::Command(command) => {
                 let pausing = matches!(command, Command::Pause | Command::Resume);
@@ -130,6 +133,13 @@ fn start(language: Language) -> Result<()> {
                     Ok(()) if pausing => {
                         // The pause lasts for this session in any case. A save that fails is
                         // reported, and the file keeps its old value.
+                        if watch.is_none()
+                            || folder
+                                .as_ref()
+                                .is_some_and(|folder| !folder.path().is_dir())
+                        {
+                            restore_watch(folder.as_ref(), &mut watch, &mut tray);
+                        }
                         let saved = save_pause(folder.as_ref(), &loader, hook.is_some());
                         if let Err(error) = saved {
                             report(Failure::SavePause, &error, language);
@@ -153,7 +163,7 @@ fn start(language: Language) -> Result<()> {
                         .and_then(|folder| FolderWatch::new(folder.path()).ok());
                 }
                 let files = read_files(folder.as_ref());
-                let unreadable = files.settings == FileState::Unreadable;
+                let unreadable = files.has_unreadable();
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
                     INPUT.set_trigger(loaded.configuration.trigger);
@@ -188,6 +198,23 @@ fn start(language: Language) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Makes sure the settings folder exists and is watched, and reads it again. Gesto's own write of
+/// the pause and opening the folder both need this.
+fn restore_watch(
+    folder: Option<&SettingsFolder>,
+    watch: &mut Option<FolderWatch>,
+    tray: &mut Tray,
+) {
+    let Some(folder) = folder else {
+        return;
+    };
+    drop(watch.take());
+    // A folder that cannot be made shows up as a failure of what the caller does next.
+    let _ = folder.create();
+    *watch = FolderWatch::new(folder.path()).ok();
+    tray.settle();
 }
 
 /// The settings files as they are now. Without a settings folder, the defaults apply.

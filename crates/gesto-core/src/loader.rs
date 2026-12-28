@@ -37,6 +37,17 @@ pub struct Files {
     pub profiles: Vec<(String, FileState)>,
 }
 
+impl Files {
+    /// Whether a file could not be read, so that reading it again later may give more.
+    pub fn has_unreadable(&self) -> bool {
+        self.settings == FileState::Unreadable
+            || self
+                .profiles
+                .iter()
+                .any(|(_, state)| *state == FileState::Unreadable)
+    }
+}
+
 /// The settings file with `gesturesEnabled` changed, to be saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewrite {
@@ -1644,5 +1655,17 @@ mod tests {
 
         assert!(loaded.configuration.excluded_apps.is_empty());
         assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn unreadable_settings_or_profile_file_asks_for_another_read() {
+        let files = |settings: FileState, profile: FileState| Files {
+            settings,
+            profiles: vec![("work.json".to_owned(), profile)],
+        };
+
+        assert!(files(FileState::Unreadable, FileState::Missing).has_unreadable());
+        assert!(files(FileState::Missing, FileState::Unreadable).has_unreadable());
+        assert!(!files(FileState::Missing, FileState::NotUtf8).has_unreadable());
     }
 }

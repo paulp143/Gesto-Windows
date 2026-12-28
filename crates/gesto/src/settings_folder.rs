@@ -51,6 +51,11 @@ impl SettingsFolder {
         Self { path }
     }
 
+    /// Creates the folder if it is missing.
+    pub fn create(&self) -> io::Result<()> {
+        private_file::create_folder(&self.path)
+    }
+
     /// Opens the folder in Explorer. It is created first if it has been deleted.
     pub fn open(&self) -> io::Result<()> {
         private_file::create_folder(&self.path)?;
@@ -387,5 +392,17 @@ mod tests {
             fs::read_to_string(&file).expect("the old file is readable"),
             "old"
         );
+    }
+
+    #[test]
+    fn create_makes_a_deleted_folder_again() {
+        let scratch = Scratch::new("create");
+        let folder = SettingsFolder::at(scratch.0.join("Gesto"));
+        folder.create().expect("the folder is created");
+        fs::remove_dir(folder.path()).expect("the folder is deleted");
+
+        folder.create().expect("the folder is created again");
+
+        assert!(folder.path().is_dir());
     }
 }
