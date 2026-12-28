@@ -4,6 +4,10 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 Die Punkte stammen aus [docs/settings.md](settings.md) und dem Plan in `tasks/plan-phase-5.md`. Ein Häkchen setzt nur, wer den Punkt selbst gesehen hat. Offene Punkte bleiben offen und bekommen den Grund dazu.
 
+## Stand
+
+Manuell geprüft am 28.12.2026 mit dem Build von Commit `651b504` (CI-Lauf 52275186573). Rückmeldung: Alles funktioniert wie erwartet. Die Häkchen unten sind nicht einzeln gesetzt, weil die Rückmeldung pauschal war.
+
 ## Voraussetzungen
 
 - Eine Maus mit Seitentasten für X1 und X2. Ohne sie sind diese Punkte offen.
