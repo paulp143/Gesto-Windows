@@ -137,7 +137,7 @@ impl<P: Platform> Engine<P> {
         if self.stroke_modifiers.alt
             && matches!(
                 result,
-                Outcome::ClickReplayed | Outcome::Discarded | Outcome::Unbound
+                Outcome::ClickReplayed | Outcome::Discarded | Outcome::Unbound | Outcome::Failed
             )
         {
             self.platform.mask_menu();
@@ -675,5 +675,80 @@ mod tests {
                 Call::MaskMenu,
             ]
         );
+    }
+
+    /// Draws a stroke with the right button while Alt is the trigger's modifier.
+    fn alt_stroke<P: Platform>(engine: &mut Engine<P>, directions: &[Direction]) -> Outcome {
+        let mut at = START;
+        engine.handle(PointerEvent::Down {
+            at,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers {
+                control: false,
+                shift: false,
+                alt: true,
+            },
+        });
+        for direction in directions {
+            match direction {
+                Up => at.y -= 100.0,
+                Down => at.y += 100.0,
+                Left => at.x -= 100.0,
+                Right => at.x += 100.0,
+            }
+            engine.handle(PointerEvent::Move { at });
+        }
+        engine.handle(PointerEvent::Up { at })
+    }
+
+    fn masks(platform: &FakePlatform) -> usize {
+        platform
+            .calls
+            .iter()
+            .filter(|call| **call == Call::MaskMenu)
+            .count()
+    }
+
+    #[test]
+    fn alt_trigger_masks_again_after_a_gesture_without_action_and_a_failed_one() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        assert_eq!(alt_stroke(&mut engine, &[Down]), Outcome::Unbound);
+        assert_eq!(masks(engine.platform), 2);
+
+        engine.platform.fails = true;
+        assert_eq!(alt_stroke(&mut engine, &[Left]), Outcome::Failed);
+        assert_eq!(masks(engine.platform), 4);
+    }
+
+    #[test]
+    fn alt_trigger_masks_only_on_the_press_when_a_shortcut_was_sent() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+
+        assert_eq!(alt_stroke(&mut engine, &[Left]), Outcome::Performed);
+
+        assert_eq!(masks(engine.platform), 1);
+    }
+
+    #[test]
+    fn alt_trigger_masks_after_a_cancelled_stroke() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers {
+                control: false,
+                shift: false,
+                alt: true,
+            },
+        });
+
+        assert_eq!(engine.handle(PointerEvent::Cancel), Outcome::Discarded);
+
+        assert_eq!(masks(engine.platform), 2);
     }
 }
