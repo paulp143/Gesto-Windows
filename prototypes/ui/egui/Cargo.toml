@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+gesto-core = { path = "../../../crates/gesto-core" }
 gesto-ui-model = { path = "../model" }
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "default_fonts"] }
 egui = { version = "0.38.1", default-features = false }

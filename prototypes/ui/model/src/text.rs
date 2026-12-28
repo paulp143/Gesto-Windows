@@ -101,6 +101,8 @@ pub enum Text {
     EscapeKey,
     /// Name of an action that this prototype cannot show.
     OtherAction,
+    /// Message: no action is chosen yet.
+    ChooseAction,
     /// Message: the gesture is empty.
     NoDirection,
     /// Message: the gesture is already bound. The name of the action follows.
@@ -162,6 +164,7 @@ pub fn text(language: Language, text: Text) -> &'static str {
         Text::PageDownKey => ("Bild ab", "Page Down"),
         Text::EscapeKey => ("Esc", "Esc"),
         Text::OtherAction => ("Andere Aktion", "Other action"),
+        Text::ChooseAction => ("Wähle zuerst eine Aktion.", "Choose an action first."),
         Text::NoDirection => (
             "Zeichne zuerst eine Geste mit mindestens einer Richtung.",
             "Draw a gesture with at least one direction first.",
