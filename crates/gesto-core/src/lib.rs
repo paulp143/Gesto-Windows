@@ -13,10 +13,13 @@ mod engine;
 mod function_menu;
 mod gesture;
 mod global_defaults;
+mod load_report;
+mod loader;
 mod pixel_rect;
 mod profile;
 mod profile_catalog;
 mod recognizer;
+mod settings;
 mod shortcut;
 mod start_set;
 mod stroke_tracker;
@@ -33,6 +36,8 @@ pub use engine::{Engine, Outcome, Platform, PlatformError};
 pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
 pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirmation};
+pub use load_report::{LoadReport, Problem};
+pub use loader::{FileState, Files, Loaded, Loader};
 pub use pixel_rect::PixelRect;
 pub use profile::{
     ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,

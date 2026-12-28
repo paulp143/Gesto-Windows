@@ -4,7 +4,7 @@ use crate::{ActionBindings, ActionProfile};
 
 /// The bindings of every app. Lookups only read, because each profile is laid over the global
 /// bindings when the catalog is created.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProfileCatalog {
     global: ActionBindings,
     /// Global bindings with the profile on top, by lowercase app key.

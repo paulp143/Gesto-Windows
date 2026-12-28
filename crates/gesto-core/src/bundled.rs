@@ -1,4 +1,4 @@
-use crate::{ProfileCatalog, decode_profile, start_set};
+use crate::{ActionProfile, ProfileCatalog, decode_profile, start_set};
 
 /// The profile files compiled into the program.
 const PROFILES: [&str; 6] = [
@@ -12,11 +12,15 @@ const PROFILES: [&str; 6] = [
 
 /// The catalog Gesto for Windows ships with: the [`start_set`] and the bundled app profiles.
 pub fn bundled_catalog() -> ProfileCatalog {
+    ProfileCatalog::new(start_set(), bundled_profiles())
+}
+
+/// The bundled app profiles, decoded.
+pub(crate) fn bundled_profiles() -> impl Iterator<Item = ActionProfile> {
     // The tests require every file to decode without errors, so nothing is skipped in practice.
-    let profiles = PROFILES
+    PROFILES
         .into_iter()
-        .filter_map(|json| decode_profile(json).profile);
-    ProfileCatalog::new(start_set(), profiles)
+        .filter_map(|json| decode_profile(json).profile)
 }
 
 #[cfg(test)]

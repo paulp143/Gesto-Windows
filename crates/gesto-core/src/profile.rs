@@ -229,7 +229,7 @@ fn decode_entry(entry: &Value) -> Result<Entry, ProfileErrorReason> {
     })
 }
 
-fn decode_gesture(value: Option<&Value>) -> Result<Gesture, ProfileErrorReason> {
+pub(crate) fn decode_gesture(value: Option<&Value>) -> Result<Gesture, ProfileErrorReason> {
     use ProfileErrorReason as Reason;
 
     let value = value.ok_or(Reason::MissingField("gesture"))?;
