@@ -158,6 +158,7 @@ fn accepted<const N: usize>(
             bindings: ActionBindings::new(entries),
             templates: ActionBindings::new([]),
             menu,
+            unbound: Vec::new(),
         }),
         errors: Vec::new(),
     }

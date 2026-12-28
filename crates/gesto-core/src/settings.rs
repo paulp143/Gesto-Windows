@@ -17,7 +17,7 @@ const FILE: &str = "settings.json";
 /// Smallest and largest `directionTolerance`, in points, and its default.
 const DIRECTION_TOLERANCE: (u32, u32, u32) = (5, 80, 20);
 
-/// Keys that describe what a global gesture does. Exactly one of them may be present.
+/// Keys that describe what a gesture does. Exactly one of them may be present.
 const ACTION_KEYS: [&str; 6] = [
     "action",
     "system",
@@ -40,6 +40,8 @@ pub(crate) struct Settings {
     pub(crate) direction_tolerance: u32,
     /// `false` while the user has paused gestures.
     pub(crate) gestures_enabled: bool,
+    /// The app-specific changes, in file order. A bundle identifier occurs once.
+    pub(crate) app_profiles: Vec<AppEntry>,
 }
 
 impl Default for Settings {
@@ -50,8 +52,36 @@ impl Default for Settings {
             disabled_actions: Vec::new(),
             direction_tolerance: DIRECTION_TOLERANCE.2,
             gestures_enabled: true,
+            app_profiles: Vec::new(),
         }
     }
+}
+
+/// One entry of `appProfiles`: the changes of one app.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AppEntry {
+    /// The app's bundle identifier, trimmed.
+    pub(crate) bundle_identifier: String,
+    /// `false` switches the app's file profile off, so the app uses the global gestures.
+    pub(crate) enabled: bool,
+    /// `true` removes the app's file profile, as if it were switched off.
+    pub(crate) deleted: bool,
+    /// The changes, one per gesture. The first valid entry of a gesture wins.
+    pub(crate) changes: Vec<(Gesture, Change)>,
+}
+
+/// What an entry does to its gesture.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Change {
+    /// The gesture gets this action.
+    Bind(BoundAction),
+    /// The gesture gets the shortcut of the app's profile with this title, if there is one.
+    ProfileShortcut(String),
+    /// The gesture has no action of its own any more, and the global gesture applies again.
+    Remove,
+    /// The gesture has no action, and the global gesture does not apply either. Windows cannot
+    /// carry the entry out, and the text says why.
+    Unsupported(&'static str),
 }
 
 /// Why one part of the file is not used.
@@ -69,17 +99,6 @@ impl Fault {
             Self::Setting(text) => (*text).to_owned(),
         }
     }
-}
-
-/// What a global entry does to its gesture.
-enum Change {
-    /// The gesture gets this action.
-    Bind(BoundAction),
-    /// The gesture has no action any more.
-    Remove,
-    /// The gesture has no action any more, because Windows cannot carry this out. The text goes
-    /// into the report.
-    Unsupported(&'static str),
 }
 
 /// Reads the settings text. `Err` if the whole file is not a JSON object, otherwise the settings
@@ -102,60 +121,8 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
     settings.direction_tolerance =
         direction_tolerance(top.get("directionTolerance"), &mut problems);
     settings.gestures_enabled = gestures_enabled(top.get("gesturesEnabled"), &mut problems);
+    settings.app_profiles = app_profiles(top.get("appProfiles"), &shortcuts, &mut problems);
     Ok((settings, problems))
-}
-
-/// The built-in actions of `disabledActions`. Unknown names are reported and dropped.
-fn disabled_actions(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<GestureAction> {
-    let Some(items) = array_field(value, "disabledActions", problems) else {
-        return Vec::new();
-    };
-    let mut actions = Vec::new();
-    for (index, item) in items.iter().enumerate() {
-        let place = format!("disabledActions[{index}]");
-        match item.as_str() {
-            None => problems.push(Problem::new(
-                FILE,
-                place,
-                describe(&wrong_type("disabledActions item", "a string")),
-            )),
-            Some(name) => match GestureAction::from_name(name) {
-                Some(action) => actions.push(action),
-                None => problems.push(Problem::new(FILE, place, "unknown action")),
-            },
-        }
-    }
-    actions
-}
-
-/// `directionTolerance`: an integer, clamped to its range. Anything else takes the default.
-fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u32 {
-    let (minimum, maximum, default) = DIRECTION_TOLERANCE;
-    match value {
-        None | Some(Value::Null) => default,
-        Some(value) => match value.as_i64() {
-            Some(points) => u32::try_from(points.clamp(i64::from(minimum), i64::from(maximum)))
-                .unwrap_or(default),
-            None => {
-                let reason = describe(&wrong_type("directionTolerance", "an integer"));
-                problems.push(Problem::new(FILE, "directionTolerance", reason));
-                default
-            }
-        },
-    }
-}
-
-/// `gesturesEnabled`: a boolean. Anything else takes the default, `true`.
-fn gestures_enabled(value: Option<&Value>, problems: &mut Vec<Problem>) -> bool {
-    match value {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(enabled)) => *enabled,
-        Some(_) => {
-            let reason = describe(&wrong_type("gesturesEnabled", "a boolean"));
-            problems.push(Problem::new(FILE, "gesturesEnabled", reason));
-            true
-        }
-    }
 }
 
 /// The items of an array field. `None` if the field is absent, `null` or not an array, and the
@@ -239,21 +206,55 @@ fn text_field<'a>(fields: &'a Map<String, Value>, name: &'static str) -> Result<
     Ok(trim(text))
 }
 
-/// The global entries. The first valid entry of a gesture wins.
+/// The global entries, as changes of the start set.
 fn global_overrides(
     value: Option<&Value>,
     shortcuts: &HashMap<String, CustomAction>,
     problems: &mut Vec<Problem>,
 ) -> Settings {
     let mut settings = Settings::default();
-    let Some(items) = array_field(value, "globalBindingOverrides", problems) else {
-        return settings;
+    let changes = gesture_changes(
+        value,
+        "globalBindingOverrides",
+        "globalBindingOverrides",
+        shortcuts,
+        false,
+        problems,
+    );
+    let mut bound = Vec::new();
+    for (gesture, change) in changes {
+        match change {
+            Change::Bind(action) => bound.push((gesture, action)),
+            Change::Remove | Change::Unsupported(_) => {
+                settings.removed.insert(gesture);
+            }
+            // Refused by `decode_override` outside of app profiles.
+            Change::ProfileShortcut(_) => {}
+        }
+    }
+    settings.bindings = ActionBindings::new(bound);
+    settings
+}
+
+/// The entries of a field of gesture changes. The first valid entry of a gesture wins. A faulty
+/// entry is reported and leaves the default of its gesture in place. `path` names the field in
+/// the report, and `in_app` allows `profileShortcut`, which only app profiles know.
+fn gesture_changes(
+    value: Option<&Value>,
+    field: &'static str,
+    path: &str,
+    shortcuts: &HashMap<String, CustomAction>,
+    in_app: bool,
+    problems: &mut Vec<Problem>,
+) -> Vec<(Gesture, Change)> {
+    let Some(items) = array_field(value, field, problems) else {
+        return Vec::new();
     };
     let mut seen = HashSet::new();
-    let mut bound = Vec::new();
+    let mut changes = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let place = format!("globalBindingOverrides[{index}]");
-        let (gesture, change) = match decode_override(item, shortcuts) {
+        let place = format!("{path}[{index}]");
+        let (gesture, change) = match decode_override(item, shortcuts, in_app) {
             Ok(entry) => entry,
             Err(fault) => {
                 problems.push(Problem::new(FILE, place, fault.text()));
@@ -268,25 +269,19 @@ fn global_overrides(
             ));
             continue;
         }
-        match change {
-            Change::Bind(action) => bound.push((gesture, action)),
-            Change::Remove => {
-                settings.removed.insert(gesture);
-            }
-            Change::Unsupported(text) => {
-                settings.removed.insert(gesture);
-                problems.push(Problem::new(FILE, place, text));
-            }
+        if let Change::Unsupported(text) = change {
+            problems.push(Problem::new(FILE, place, text));
         }
+        changes.push((gesture, change));
     }
-    settings.bindings = ActionBindings::new(bound);
-    settings
+    changes
 }
 
-/// One global entry: its gesture and its change. Checks the fields in schema order.
+/// One gesture entry: its gesture and its change. Checks the fields in schema order.
 fn decode_override(
     item: &Value,
     shortcuts: &HashMap<String, CustomAction>,
+    in_app: bool,
 ) -> Result<(Gesture, Change), Fault> {
     let fields = item
         .as_object()
@@ -326,9 +321,19 @@ fn decode_override(
             }
         }
         "profileShortcut" => {
-            return Err(Fault::Setting(
-                "profile shortcuts are only allowed in app profiles",
-            ));
+            if !in_app {
+                return Err(Fault::Setting(
+                    "profile shortcuts are only allowed in app profiles",
+                ));
+            }
+            let title = value
+                .as_str()
+                .ok_or_else(|| Fault::Profile(wrong_type("profileShortcut", "a string")))?;
+            let title = trim(title);
+            if title.is_empty() {
+                return Err(Fault::Profile(ProfileErrorReason::MissingTitle));
+            }
+            Change::ProfileShortcut(title.to_owned())
         }
         "activateApp" => {
             let app = value
@@ -347,6 +352,149 @@ fn decode_override(
         },
     };
     Ok((gesture, change))
+}
+
+/// The built-in actions of `disabledActions`. Unknown names are reported and dropped.
+fn disabled_actions(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<GestureAction> {
+    let Some(items) = array_field(value, "disabledActions", problems) else {
+        return Vec::new();
+    };
+    let mut actions = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let place = format!("disabledActions[{index}]");
+        match item.as_str() {
+            None => problems.push(Problem::new(
+                FILE,
+                place,
+                describe(&wrong_type("disabledActions item", "a string")),
+            )),
+            Some(name) => match GestureAction::from_name(name) {
+                Some(action) => actions.push(action),
+                None => problems.push(Problem::new(FILE, place, "unknown action")),
+            },
+        }
+    }
+    actions
+}
+
+/// `directionTolerance`: an integer, clamped to its range. Anything else takes the default.
+fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u32 {
+    let (minimum, maximum, default) = DIRECTION_TOLERANCE;
+    match value {
+        None | Some(Value::Null) => default,
+        Some(value) => match value.as_i64() {
+            Some(points) => u32::try_from(points.clamp(i64::from(minimum), i64::from(maximum)))
+                .unwrap_or(default),
+            None => {
+                let reason = describe(&wrong_type("directionTolerance", "an integer"));
+                problems.push(Problem::new(FILE, "directionTolerance", reason));
+                default
+            }
+        },
+    }
+}
+
+/// `gesturesEnabled`: a boolean. Anything else takes the default, `true`.
+fn gestures_enabled(value: Option<&Value>, problems: &mut Vec<Problem>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(enabled)) => *enabled,
+        Some(_) => {
+            let reason = describe(&wrong_type("gesturesEnabled", "a boolean"));
+            problems.push(Problem::new(FILE, "gesturesEnabled", reason));
+            true
+        }
+    }
+}
+
+/// The entries of `appProfiles`. A repeated bundle identifier, ignoring case, keeps the first
+/// entry. An entry that cannot be used is reported and dropped.
+fn app_profiles(
+    value: Option<&Value>,
+    shortcuts: &HashMap<String, CustomAction>,
+    problems: &mut Vec<Problem>,
+) -> Vec<AppEntry> {
+    let Some(items) = array_field(value, "appProfiles", problems) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let place = format!("appProfiles[{index}]");
+        let entry = match decode_app_entry(item, shortcuts, index, problems) {
+            Ok(entry) => entry,
+            Err(fault) => {
+                problems.push(Problem::new(FILE, place, fault.text()));
+                continue;
+            }
+        };
+        if !seen.insert(entry.bundle_identifier.to_lowercase()) {
+            problems.push(Problem::new(
+                FILE,
+                place,
+                "bundle identifier is repeated, the first entry is kept",
+            ));
+            continue;
+        }
+        entries.push(entry);
+    }
+    entries
+}
+
+fn decode_app_entry(
+    item: &Value,
+    shortcuts: &HashMap<String, CustomAction>,
+    index: usize,
+    problems: &mut Vec<Problem>,
+) -> Result<AppEntry, Fault> {
+    let fields = item
+        .as_object()
+        .ok_or(Fault::Setting("entry is not an object"))?;
+    let bundle_identifier = text_field(fields, "bundleIdentifier")?;
+    if bundle_identifier.is_empty() {
+        return Err(Fault::Setting("bundle identifier is blank"));
+    }
+    if bundle_identifier.chars().any(char::is_control) {
+        return Err(Fault::Setting(
+            "bundle identifier contains control characters",
+        ));
+    }
+    let enabled = flag(fields, "isEnabled", true, index, problems);
+    let deleted = flag(fields, "deleted", false, index, problems);
+    let changes = gesture_changes(
+        fields.get("bindingOverrides"),
+        "bindingOverrides",
+        &format!("appProfiles[{index}].bindingOverrides"),
+        shortcuts,
+        true,
+        problems,
+    );
+    Ok(AppEntry {
+        bundle_identifier: bundle_identifier.to_owned(),
+        enabled,
+        deleted,
+        changes,
+    })
+}
+
+/// A boolean field of an app entry. A missing or `null` field takes `default`, and any other
+/// non-boolean value is reported and takes it as well.
+fn flag(
+    fields: &Map<String, Value>,
+    name: &'static str,
+    default: bool,
+    index: usize,
+    problems: &mut Vec<Problem>,
+) -> bool {
+    match fields.get(name) {
+        None | Some(Value::Null) => default,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => {
+            let reason = describe(&wrong_type(name, "a boolean"));
+            problems.push(Problem::new(FILE, format!("appProfiles[{index}]"), reason));
+            default
+        }
+    }
 }
 
 #[cfg(test)]

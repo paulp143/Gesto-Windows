@@ -19,7 +19,11 @@ impl ProfileCatalog {
         for profile in profiles {
             by_app
                 .entry(profile.bundle_identifier.to_lowercase())
-                .or_insert_with(|| global.overlaid(&profile.bindings));
+                .or_insert_with(|| {
+                    global
+                        .retaining(|gesture, _| !profile.unbound.contains(gesture))
+                        .overlaid(&profile.bindings)
+                });
         }
         Self { global, by_app }
     }
@@ -109,6 +113,7 @@ mod tests {
             bindings,
             templates: ActionBindings::new([]),
             menu: None,
+            unbound: Vec::new(),
         }
     }
 
@@ -160,6 +165,26 @@ mod tests {
         );
 
         assert_eq!(*catalog.bindings_for(Some("code.exe")), expected);
+    }
+
+    #[test]
+    fn unbound_gesture_loses_the_global_binding_in_that_app() {
+        let mut unbound = profile("chrome.exe", ActionBindings::new([]));
+        unbound.unbound = vec![Gesture::new([Left])];
+        let catalog = ProfileCatalog::new(global(), [unbound]);
+
+        assert_eq!(
+            catalog
+                .bindings_for(Some("chrome.exe"))
+                .get(&Gesture::new([Left])),
+            None
+        );
+        assert!(
+            catalog
+                .bindings_for(None)
+                .get(&Gesture::new([Left]))
+                .is_some()
+        );
     }
 
     #[test]

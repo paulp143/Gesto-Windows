@@ -88,6 +88,38 @@ shortcut is reported and dropped, and its gesture has no action.
 }
 ```
 
+### Changes for one app
+
+`appProfiles` changes gestures for a single app. Each entry names the app by its `.exe` file name
+(case does not matter) and has a `bindingOverrides` list, in the same format as
+`globalBindingOverrides`, plus the key `profileShortcut`:
+
+- `profileShortcut` takes the title of a shortcut that the app's profile already has, for example
+  `"Reload"`. If the profile has no shortcut with that title, the gesture has no action, and the
+  global gesture does not apply.
+- `removed: true` removes the app's own binding of that gesture. The global gesture applies again.
+
+The changes are laid over the app's profile: the bundled one, or your own file from `profiles`. An
+app without a profile file gets a profile that holds only these changes.
+
+```json
+{
+  "appProfiles": [
+    {
+      "bundleIdentifier": "chrome.exe",
+      "bindingOverrides": [
+        { "gesture": ["down", "right"], "profileShortcut": "Reload" },
+        { "gesture": ["up", "left"], "removed": true }
+      ]
+    }
+  ]
+}
+```
+
+Set `"isEnabled": false` to switch off an app's profile, so the app uses the global gestures only.
+`"deleted": true` does the same. Both have no effect on an app that has no profile file, except
+that `deleted` leaves no profile for it. A second entry for the same app is reported and ignored.
+
 ### Disabled actions and tolerance
 
 `disabledActions` lists built-in actions that trigger nothing in any app, for example
