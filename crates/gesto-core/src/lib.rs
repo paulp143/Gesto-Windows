@@ -37,7 +37,7 @@ pub use function_menu::FunctionMenuEntry;
 pub use gesture::{Gesture, GesturePoint};
 pub use global_defaults::{gesto_reference_bindings, gesto_reference_quit_confirmation};
 pub use load_report::{LoadReport, Problem};
-pub use loader::{Configuration, FileState, Files, Loaded, Loader};
+pub use loader::{Configuration, FileState, Files, Loaded, Loader, Rewrite};
 pub use pixel_rect::PixelRect;
 pub use profile::{
     ActionProfile, DecodedProfile, ProfileError, ProfileErrorReason, ProfileSection, decode_profile,

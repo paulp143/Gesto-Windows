@@ -1,4 +1,7 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde_json::value::RawValue;
 
 use crate::bundled::bundled_profiles;
 use crate::load_report::describe;
@@ -34,6 +37,41 @@ pub struct Files {
     pub profiles: Vec<(String, FileState)>,
 }
 
+/// The settings file with `gesturesEnabled` changed, to be saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rewrite {
+    /// The complete new text of `settings.json`.
+    pub text: String,
+    /// `true` if the file on disk is broken. Its old text is kept as `settings.json.invalid`,
+    /// and the new text is built on the last valid settings instead.
+    pub keep_invalid: bool,
+}
+
+/// Sets `gesturesEnabled` in the JSON object `text` and keeps every other byte. `None` if `text`
+/// is not a JSON object.
+fn set_gestures_enabled(text: &str, enabled: bool) -> Option<String> {
+    let (bom, body) = match text.strip_prefix('\u{FEFF}') {
+        Some(rest) => ("\u{FEFF}", rest),
+        None => ("", text),
+    };
+    let value = if enabled { "true" } else { "false" };
+    let members: HashMap<Cow<str>, &RawValue> = serde_json::from_str(body).ok()?;
+    if let Some(raw) = members.get("gesturesEnabled") {
+        // The raw value borrows from `body`, so its offset is where it stands in the text.
+        let start = raw.get().as_ptr() as usize - body.as_ptr() as usize;
+        let end = start + raw.get().len();
+        return Some(format!("{bom}{}{value}{}", &body[..start], &body[end..]));
+    }
+    // The first brace is the start of the object, because only white space comes before it.
+    let open = body.find('{')?;
+    let separator = if members.is_empty() { "" } else { "," };
+    Some(format!(
+        "{bom}{}\"gesturesEnabled\": {value}{separator}{}",
+        &body[..=open],
+        &body[open + 1..]
+    ))
+}
+
 /// The effective configuration.
 #[derive(Debug)]
 pub struct Configuration {
@@ -62,11 +100,44 @@ pub struct Loader {
     last_files: Option<Files>,
     /// The settings of the last file that could be read as an object.
     last_valid: Option<Settings>,
+    /// The text of that file, as it was read.
+    last_valid_text: Option<String>,
     /// The last profile of each profile file that could be used, by file name.
     profiles: BTreeMap<String, ActionProfile>,
 }
 
 impl Loader {
+    /// The settings file with `gesturesEnabled` set to `gestures_enabled`. `None` if the file
+    /// cannot be read, because writing over it would lose what it holds.
+    pub fn rewrite(&self, on_disk: &FileState, gestures_enabled: bool) -> Option<Rewrite> {
+        match on_disk {
+            FileState::Unreadable => None,
+            FileState::Missing => Some(Rewrite {
+                text: format!("{{\n  \"gesturesEnabled\": {}\n}}\n", gestures_enabled),
+                keep_invalid: false,
+            }),
+            FileState::Text(text) => match set_gestures_enabled(text, gestures_enabled) {
+                Some(text) => Some(Rewrite {
+                    text,
+                    keep_invalid: false,
+                }),
+                None => self.rewrite_over_last_valid(gestures_enabled),
+            },
+            FileState::NotUtf8 => self.rewrite_over_last_valid(gestures_enabled),
+        }
+    }
+
+    /// A new text for a file that is broken: the last valid text, changed, and the broken file is
+    /// kept aside.
+    fn rewrite_over_last_valid(&self, gestures_enabled: bool) -> Option<Rewrite> {
+        let base = self.last_valid_text.as_deref().unwrap_or("{}");
+        let text = set_gestures_enabled(base, gestures_enabled)?;
+        Some(Rewrite {
+            text,
+            keep_invalid: true,
+        })
+    }
+
     /// Creates a loader.
     pub fn new() -> Self {
         Self::default()
@@ -92,12 +163,14 @@ impl Loader {
         let settings = match &files.settings {
             FileState::Missing => {
                 self.last_valid = None;
+                self.last_valid_text = None;
                 Settings::default()
             }
             FileState::Text(text) => match decode_settings(text) {
                 Ok((settings, found)) => {
                     problems.extend(found);
                     self.last_valid = Some(settings.clone());
+                    self.last_valid_text = Some(text.clone());
                     settings
                 }
                 Err(problem) => self.keep(&mut problems, problem),
@@ -1265,5 +1338,135 @@ mod tests {
             app(&loaded, "chrome.exe"),
             bundled_catalog().bindings_for(Some("chrome.exe"))
         );
+    }
+
+    fn rewritten(on_disk: &str, enabled: bool) -> String {
+        Loader::new()
+            .rewrite(&FileState::Text(on_disk.to_owned()), enabled)
+            .expect("a readable file gives a rewrite")
+            .text
+    }
+
+    #[test]
+    fn only_the_value_of_gestures_enabled_changes() {
+        let on_disk = "{\r\n  \"directionTolerance\": 30,\r\n  \"gesturesEnabled\": true,\r\n  \"unknown\": [1, 2]\r\n}\r\n";
+
+        assert_eq!(
+            rewritten(on_disk, false),
+            "{\r\n  \"directionTolerance\": 30,\r\n  \"gesturesEnabled\": false,\r\n  \"unknown\": [1, 2]\r\n}\r\n"
+        );
+    }
+
+    #[test]
+    fn empty_object_gets_the_key_without_a_separator() {
+        assert_eq!(rewritten("{}", false), "{\"gesturesEnabled\": false}");
+    }
+
+    #[test]
+    fn key_is_inserted_first_when_the_object_has_members() {
+        assert_eq!(
+            rewritten("{ \"a\": 1 }", false),
+            "{\"gesturesEnabled\": false, \"a\": 1 }"
+        );
+    }
+
+    #[test]
+    fn byte_order_mark_is_kept() {
+        assert_eq!(
+            rewritten("\u{FEFF}{}", false),
+            "\u{FEFF}{\"gesturesEnabled\": false}"
+        );
+    }
+
+    #[test]
+    fn last_of_repeated_keys_is_the_one_replaced() {
+        assert_eq!(
+            rewritten(
+                "{\"gesturesEnabled\": true, \"gesturesEnabled\": true}",
+                false
+            ),
+            "{\"gesturesEnabled\": true, \"gesturesEnabled\": false}"
+        );
+    }
+
+    #[test]
+    fn escaped_key_is_found() {
+        assert_eq!(
+            rewritten("{\"gestures\\u0045nabled\": true}", false),
+            "{\"gestures\\u0045nabled\": false}"
+        );
+    }
+
+    #[test]
+    fn rewritten_text_loads_with_the_new_value() {
+        let text = rewritten(
+            "{\"directionTolerance\": 30, \"gesturesEnabled\": true}",
+            false,
+        );
+
+        let loaded = load(&text);
+
+        assert!(!loaded.configuration.gestures_enabled);
+        assert_eq!(
+            loaded
+                .configuration
+                .engine
+                .recognizer
+                .minimum_segment_length(),
+            30.0
+        );
+        assert!(loaded.report.problems().is_empty());
+    }
+
+    #[test]
+    fn missing_file_gets_a_loadable_object() {
+        let rewrite = Loader::new()
+            .rewrite(&FileState::Missing, false)
+            .expect("a missing file gives a rewrite");
+
+        assert!(!rewrite.keep_invalid);
+        assert!(!load(&rewrite.text).configuration.gestures_enabled);
+    }
+
+    #[test]
+    fn unreadable_file_is_not_rewritten() {
+        assert_eq!(Loader::new().rewrite(&FileState::Unreadable, false), None);
+    }
+
+    #[test]
+    fn broken_file_is_kept_aside_and_built_on_the_last_valid_text() {
+        let mut loader = Loader::new();
+        loader
+            .load(text("{\"directionTolerance\": 30}"))
+            .expect("the first load gives a configuration");
+
+        let rewrite = loader
+            .rewrite(&FileState::Text("{".to_owned()), false)
+            .expect("a broken file gives a rewrite");
+
+        assert!(rewrite.keep_invalid);
+        assert_eq!(
+            rewrite.text,
+            "{\"gesturesEnabled\": false,\"directionTolerance\": 30}"
+        );
+    }
+
+    #[test]
+    fn broken_file_without_a_last_valid_text_is_built_on_an_empty_object() {
+        let rewrite = Loader::new()
+            .rewrite(&FileState::Text("[".to_owned()), true)
+            .expect("a broken file gives a rewrite");
+
+        assert!(rewrite.keep_invalid);
+        assert_eq!(rewrite.text, "{\"gesturesEnabled\": true}");
+    }
+
+    #[test]
+    fn file_that_is_not_utf_8_is_kept_aside_too() {
+        let rewrite = Loader::new()
+            .rewrite(&FileState::NotUtf8, false)
+            .expect("a file that is not UTF-8 gives a rewrite");
+
+        assert!(rewrite.keep_invalid);
     }
 }

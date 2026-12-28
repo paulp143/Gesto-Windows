@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use gesto_core::{FileState, Files, LoadReport};
+use gesto_core::{FileState, Files, LoadReport, Rewrite};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::core::PWSTR;
@@ -16,6 +16,9 @@ const SETTINGS_FILE: &str = "settings.json";
 
 /// The folder of profile files, next to the settings.
 const PROFILES_FOLDER: &str = "profiles";
+
+/// Where a broken settings file is kept when Gesto writes a new one over it.
+const INVALID_FILE: &str = "settings.json.invalid";
 
 /// What the last load found, written next to the settings. Replaced on every write.
 const REPORT_FILE: &str = "load-report.txt";
@@ -76,6 +79,20 @@ impl SettingsFolder {
                 (name, state)
             })
             .collect()
+    }
+
+    /// Saves a changed settings file. A broken file is kept as `settings.json.invalid` first. If
+    /// anything fails, the file on disk stays as it was.
+    pub fn save(&self, rewrite: &Rewrite) -> io::Result<()> {
+        let path = self.path.join(SETTINGS_FILE);
+        if rewrite.keep_invalid {
+            match fs::read(&path) {
+                Ok(old) => private_file::write(&self.path.join(INVALID_FILE), &old)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        private_file::write(&path, rewrite.text.as_bytes())
     }
 
     /// Replaces the load report with `report`.
@@ -268,5 +285,73 @@ mod tests {
 
         assert!(path.is_absolute());
         assert!(path.is_dir());
+    }
+
+    #[test]
+    fn save_replaces_the_settings_file() {
+        let scratch = Scratch::new("save");
+        fs::write(scratch.0.join(SETTINGS_FILE), "{}").expect("the file is written");
+
+        scratch
+            .folder()
+            .save(&Rewrite {
+                text: "{\"gesturesEnabled\": false}".to_owned(),
+                keep_invalid: false,
+            })
+            .expect("the file is saved");
+
+        assert_eq!(
+            fs::read_to_string(scratch.0.join(SETTINGS_FILE)).expect("the file is readable"),
+            "{\"gesturesEnabled\": false}"
+        );
+        assert!(!scratch.0.join(INVALID_FILE).exists());
+    }
+
+    #[test]
+    fn save_keeps_a_broken_file_as_invalid() {
+        let scratch = Scratch::new("save-invalid");
+        fs::write(scratch.0.join(SETTINGS_FILE), "{").expect("the broken file is written");
+
+        scratch
+            .folder()
+            .save(&Rewrite {
+                text: "{\"gesturesEnabled\": true}".to_owned(),
+                keep_invalid: true,
+            })
+            .expect("the file is saved");
+
+        assert_eq!(
+            fs::read_to_string(scratch.0.join(INVALID_FILE)).expect("the broken text is kept"),
+            "{"
+        );
+        assert_eq!(
+            fs::read_to_string(scratch.0.join(SETTINGS_FILE)).expect("the file is readable"),
+            "{\"gesturesEnabled\": true}"
+        );
+    }
+
+    #[test]
+    fn failed_save_leaves_the_old_file_in_place() {
+        let scratch = Scratch::new("save-failure");
+        let file = scratch.0.join(SETTINGS_FILE);
+        fs::write(&file, "old").expect("the file is written");
+        // Opened without delete sharing, so that the rename over it fails.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&file)
+            .expect("the file is opened");
+
+        let result = scratch.folder().save(&Rewrite {
+            text: "new".to_owned(),
+            keep_invalid: false,
+        });
+        drop(held);
+
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(&file).expect("the old file is readable"),
+            "old"
+        );
     }
 }
