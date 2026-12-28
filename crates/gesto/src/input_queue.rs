@@ -304,11 +304,24 @@ impl InputQueue {
             && !self.blocked.load(Ordering::Relaxed)
             && modifiers_are_held(modifiers, held);
         if !fits {
-            // The ring is full, so the press passes and the stroke of this button is dropped, as it
-            // was before. Nothing more is queued for it.
+            // The press passes. A stroke that this button still owns lost its release, so it ends as
+            // cancelled, which also removes its trail. With a full ring there is no room for that,
+            // and the stroke is dropped, as it was before.
             self.swallowed.fetch_and(!bit, Ordering::Relaxed);
             if self.owner.load(Ordering::Relaxed) == bit {
                 self.owner.store(0, Ordering::Relaxed);
+                if self.has_spare_slot() {
+                    self.push(
+                        consumer,
+                        RawEvent {
+                            phase: Phase::Cancel,
+                            button,
+                            modifiers: TriggerModifiers::default(),
+                            x,
+                            y,
+                        },
+                    );
+                }
             }
             return Verdict::Pass;
         }
@@ -1136,5 +1149,9 @@ mod tests {
 
         assert_eq!(press(&queue, TriggerButton::Right), Verdict::Pass);
         assert_eq!(release(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(
+            drained(&queue),
+            [event(Phase::Down, 0, 0), event(Phase::Cancel, 0, 0)]
+        );
     }
 }
