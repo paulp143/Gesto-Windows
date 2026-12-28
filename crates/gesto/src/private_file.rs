@@ -270,8 +270,15 @@ mod tests {
         result
     }
 
+    /// The SID of the test user as SDDL writes it. SDDL writes the built-in administrator as its
+    /// alias `LA`, which is the account the CI runners use.
     fn own_sid() -> String {
-        current_user_sid().expect("the SID of the test user")
+        let sid = current_user_sid().expect("the SID of the test user");
+        if sid.ends_with("-500") {
+            "LA".to_owned()
+        } else {
+            sid
+        }
     }
 
     #[test]
