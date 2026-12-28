@@ -56,7 +56,8 @@ Die Ergebnisse vom Test in Task 13 sind bekannt. Hier wird die fertige Umsetzung
 - [ ] Alt + Umschalt (Layoutwechsel) mit Alt als Auslöser: Keine Taste hängt.
 - [ ] Einrastfunktion (Umschalt fünfmal drücken) während eines Alt-Auslösers. Offen, bisher nicht geprüft.
 - [ ] AltGr: Strg wird nach dem Loslassen neu gedrückt, das Kürzel tippt keinen Text. Bekannt aus Task 13, hier mit Gesto prüfen.
-- [ ] Rechte Alt-Taste als Auslöser (`"button": 1, "modifiers": ["option"]`, mit der rechten Alt-Taste gehalten): Das Kürzel kommt an, nur die rechte Taste wird losgelassen und wieder gedrückt.
+- [ ] Rechte Alt-Taste als Auslöser (auf AltGr-Layouts wie Deutsch hält Windows zugleich Strg, dann braucht der Auslöser `"control"` und `"option"`): Das Kürzel kommt an.
+- [ ] Rechte Alt-Taste als Auslöser ohne AltGr-Layout (`"button": 1, "modifiers": ["option"]`, mit der rechten Alt-Taste gehalten): Das Kürzel kommt an, nur die rechte Taste wird losgelassen und wieder gedrückt.
 - [ ] Linke und rechte Alt-Taste zugleich gehalten: Beide werden losgelassen und danach wieder gedrückt, die Menüleiste bleibt zu.
 - [ ] Rechte Strg-Taste als Auslöser-Zusatz (`"modifiers": ["control"]`): Das Kürzel kommt ohne die rechte Strg-Taste an, und die Taste ist danach wieder gedrückt.
 

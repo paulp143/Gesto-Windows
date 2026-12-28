@@ -7,7 +7,7 @@ Gesto for Windows reads its settings from `settings.json` in the Gesto folder:
 ```
 
 The folder is created when Gesto starts. `settings.json` is not created by Gesto, so a missing
-file means the defaults. Gesto never writes `settings.json` itself yet.
+file means the defaults. Gesto writes `settings.json` only to save the pause.
 
 Every start, and every later load, writes `load-report.txt` next to it. The report lists what
 Gesto skipped, replaced or ignored, one line per problem, with the file, the place and the reason.
@@ -53,7 +53,7 @@ one of these keys:
 
 | Key | Meaning |
 |---|---|
-| `action` | A built-in action, by name, for example `"copy"`. |
+| `action` | A built-in action, by name: `"back"`, `"forward"`, `"undo"`, `"redo"`, `"closeTab"` or `"reopenTab"`. Other names are reported, because this version has no Windows shortcut for them. |
 | `userShortcut` | The id of an entry in `userShortcuts`. |
 | `removed` | `true` removes the gesture's default. |
 | `system` | Reported and ignored: system functions do not run on Windows yet. |
@@ -74,7 +74,7 @@ of a gesture wins.
 ### Your shortcuts
 
 `userShortcuts` defines shortcuts with an id and a title. A shortcut uses the key and modifiers
-of a profile file: a key such as `"r"`, `"left"` or `"tab"`, and modifiers such as `"command"`,
+of a profile file: a key such as `"r"`, `"leftArrow"` or `"tab"`, and modifiers such as `"command"`,
 `"control"`, `"option"` or `"shift"`. Windows cannot send punctuation keys. Control together with
 option cannot send a letter or digit, because Windows treats that combination as AltGr. Such a
 shortcut is reported and dropped, and its gesture has no action.
@@ -142,9 +142,10 @@ follows the app in front, so switching apps with Alt+Tab takes effect at once.
 `"paused": true` stays in the file but does not exclude its app. The first entry of an app counts, and a
 repeated one is reported.
 
-Limits: an app that is in front while Gesto has no window of its own, such as an app running with
-administrator rights, may not be recognized, and then gestures stay on. The first press in an excluded
-app that comes right after switching may still count for the app before it.
+Limits: Gesto learns of a switch just after it happens, so the first press right after switching may
+still count for the app before it. Gesto may not be able to tell which app is in front, for example
+for a window that runs with administrator rights, and then gestures stay on. Apps from the Microsoft
+Store can appear as `applicationframehost.exe`, and an entry for them must use that name.
 
 ### Disabled actions and tolerance
 
@@ -169,6 +170,9 @@ integer from 5 to 80, the default is 20. Values outside the range are clamped.
 |---|---|
 | `"secondaryButtonDrag"` | Right (the default) |
 | `"middleButtonDrag"` | Middle |
+| `"optionPrimaryButtonDrag"` | Left with alt |
+| `"controlPrimaryButtonDrag"` | Left with control |
+| `"shiftPrimaryButtonDrag"` | Left with shift |
 | `{"button": 0}` to `{"button": 4}` | Left, right, middle, first side button, second side button |
 
 ```json
@@ -205,7 +209,7 @@ shows a message, and the pause lasts until Gesto quits.
 ## Changes take effect at once
 
 Gesto watches the Gesto folder. Saving `settings.json` or a profile file reloads it, a moment
-after the last change, and the next gesture uses the new settings. A stroke that is already
+after the first change, and the next gesture uses the new settings. A stroke that is already
 running finishes with the settings it started with. Editors that save by replacing the file are
 covered too. If the file cannot be read yet, Gesto tries again a few times, and the last valid
 settings stay in use until then.
