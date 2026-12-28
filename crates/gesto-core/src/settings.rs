@@ -9,10 +9,14 @@ use crate::load_report::describe;
 use crate::profile::{decode_gesture, decode_shortcut, trim, wrong_type};
 use crate::{
     ActionBindings, BoundAction, CustomAction, Gesture, GestureAction, Problem, ProfileErrorReason,
-    SystemFunction, Trigger, TriggerButton, TriggerModifiers,
+    SystemFunction, Trigger, TriggerButton, TriggerModifiers, windows_shortcut,
 };
 
 const FILE: &str = "settings.json";
+
+/// The report of a built-in action that this version cannot carry out.
+pub(crate) const NO_WINDOWS_SHORTCUT: &str =
+    "this action has no Windows shortcut, the gesture does nothing";
 
 /// Smallest and largest `directionTolerance`, in points, and its default.
 const DIRECTION_TOLERANCE: (u32, u32, u32) = (5, 80, 20);
@@ -66,6 +70,8 @@ impl Default for Settings {
 /// One entry of `appProfiles`: the changes of one app.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppEntry {
+    /// Position of the entry in `appProfiles`, for the report.
+    pub(crate) index: usize,
     /// The app's bundle identifier, trimmed.
     pub(crate) bundle_identifier: String,
     /// `false` switches the app's file profile off, so the app uses the global gestures.
@@ -277,8 +283,12 @@ fn gesture_changes(
             ));
             continue;
         }
-        if let Change::Unsupported(text) = change {
-            problems.push(Problem::new(FILE, place, text));
+        match &change {
+            Change::Unsupported(text) => problems.push(Problem::new(FILE, place, *text)),
+            Change::Bind(BoundAction::BuiltIn(action)) if windows_shortcut(*action).is_none() => {
+                problems.push(Problem::new(FILE, place, NO_WINDOWS_SHORTCUT));
+            }
+            _ => {}
         }
         changes.push((gesture, change));
     }
@@ -603,6 +613,7 @@ fn decode_app_entry(
         problems,
     );
     Ok(AppEntry {
+        index,
         bundle_identifier: bundle_identifier.to_owned(),
         enabled,
         deleted,

@@ -6,11 +6,11 @@ use serde_json::value::RawValue;
 use crate::bundled::bundled_profiles;
 use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
-use crate::settings::{AppEntry, Change, Settings, decode_settings};
+use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_settings};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, Direction, EngineConfiguration,
     Gesture, LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger,
-    decode_profile, start_set,
+    decode_profile, start_set, windows_shortcut,
 };
 
 const FILE: &str = "settings.json";
@@ -202,7 +202,7 @@ impl Loader {
         let profiles = self.user_profiles(&files.profiles, &mut problems);
         check_profiles(&profiles, &mut problems);
         self.profiles = profiles;
-        let mut layers = app_layers(&settings.app_profiles, &self.profiles);
+        let mut layers = app_layers(&settings.app_profiles, &self.profiles, &mut problems);
         layers.extend(self.profiles.values().cloned());
         let configuration = configuration(&settings, layers);
         self.last_files = Some(files);
@@ -233,6 +233,7 @@ impl Loader {
                         errors,
                     } => {
                         problems.extend(errors.iter().map(|error| profile_problem(&file, error)));
+                        problems.extend(dead_bindings(&file, &profile));
                         profiles.insert(name.clone(), profile);
                         continue;
                     }
@@ -277,13 +278,35 @@ impl Loader {
 
 /// The profiles of the `appProfiles` entries. Each one is laid over the file profile of its app,
 /// or stands alone if there is none.
-fn app_layers(entries: &[AppEntry], user: &BTreeMap<String, ActionProfile>) -> Vec<ActionProfile> {
+fn app_layers(
+    entries: &[AppEntry],
+    user: &BTreeMap<String, ActionProfile>,
+    problems: &mut Vec<Problem>,
+) -> Vec<ActionProfile> {
     entries
         .iter()
         .map(|entry| {
             let base = file_profile(&entry.bundle_identifier, user);
-            app_layer(entry, base)
+            app_layer(entry, base, problems)
         })
+        .collect()
+}
+
+/// Reports the bindings of a profile file that Windows cannot carry out.
+fn dead_bindings(file: &str, profile: &ActionProfile) -> Vec<Problem> {
+    profile
+        .bindings
+        .iter()
+        .filter_map(|(_, action)| match action {
+            BoundAction::Custom(custom) if !custom.keys.is_sendable() => {
+                Some("shortcut cannot be sent by Windows")
+            }
+            BoundAction::BuiltIn(action) if windows_shortcut(*action).is_none() => {
+                Some(NO_WINDOWS_SHORTCUT)
+            }
+            _ => None,
+        })
+        .map(|reason| Problem::new(file, "bindings", reason))
         .collect()
 }
 
@@ -300,7 +323,11 @@ fn file_profile(app: &str, user: &BTreeMap<String, ActionProfile>) -> Option<Act
 /// One app's profile: the file profile with the entry's changes on top. A switched off or
 /// deleted app gets an empty profile, which hides its file profile and so uses the global
 /// gestures. A switched off flag without a file profile has no effect.
-fn app_layer(entry: &AppEntry, base: Option<ActionProfile>) -> ActionProfile {
+fn app_layer(
+    entry: &AppEntry,
+    base: Option<ActionProfile>,
+    problems: &mut Vec<Problem>,
+) -> ActionProfile {
     let bundle_identifier = entry.bundle_identifier.clone();
     if entry.deleted || (!entry.enabled && base.is_some()) {
         return ActionProfile {
@@ -338,6 +365,11 @@ fn app_layer(entry: &AppEntry, base: Option<ActionProfile>) -> ActionProfile {
                     None => {
                         layer.remove(gesture);
                         unbound.push(gesture.clone());
+                        problems.push(Problem::new(
+                            FILE,
+                            format!("appProfiles[{}].bindingOverrides", entry.index),
+                            "profile shortcut refers to no shortcut of the app's profile",
+                        ));
                     }
                 }
             }
@@ -539,11 +571,11 @@ mod tests {
 
     #[test]
     fn changed_global_gesture_uses_the_built_in_action() {
-        let loaded = load(r#"{"globalBindingOverrides":[{"gesture":["left"],"action":"copy"}]}"#);
+        let loaded = load(r#"{"globalBindingOverrides":[{"gesture":["left"],"action":"undo"}]}"#);
 
         assert_eq!(
             global(&loaded).get(&Gesture::new([Left])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             global(&loaded).get(&Gesture::new([Right])),
@@ -623,19 +655,19 @@ mod tests {
     #[test]
     fn invalid_entry_between_valid_ones_only_loses_itself() {
         let json = r#"{"globalBindingOverrides":[
-            {"gesture":["left"],"action":"copy"},
-            {"gesture":["up"],"action":"copy","removed":true},
-            {"gesture":["down"],"action":"paste"}
+            {"gesture":["left"],"action":"undo"},
+            {"gesture":["up"],"action":"undo","removed":true},
+            {"gesture":["down"],"action":"redo"}
         ]}"#;
         let loaded = load(json);
 
         assert_eq!(
             global(&loaded).get(&Gesture::new([Left])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             global(&loaded).get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Paste))
+            Some(&BoundAction::BuiltIn(GestureAction::Redo))
         );
         assert_eq!(
             global(&loaded).get(&Gesture::new([Up])),
@@ -653,14 +685,14 @@ mod tests {
     #[test]
     fn first_entry_of_a_repeated_gesture_wins() {
         let json = r#"{"globalBindingOverrides":[
-            {"gesture":["left"],"action":"copy"},
-            {"gesture":["left"],"action":"paste"}
+            {"gesture":["left"],"action":"undo"},
+            {"gesture":["left"],"action":"redo"}
         ]}"#;
         let loaded = load(json);
 
         assert_eq!(
             global(&loaded).get(&Gesture::new([Left])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             problems(&loaded),
@@ -927,7 +959,7 @@ mod tests {
         let mut loader = Loader::new();
         let valid = Files {
             settings: FileState::Text(
-                r#"{"globalBindingOverrides":[{"gesture":["left"],"action":"copy"}]}"#.to_owned(),
+                r#"{"globalBindingOverrides":[{"gesture":["left"],"action":"undo"}]}"#.to_owned(),
             ),
             profiles: Vec::new(),
         };
@@ -944,7 +976,7 @@ mod tests {
 
         assert_eq!(
             global(&loaded).get(&Gesture::new([Left])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(loaded.report.problems().len(), 1);
     }
@@ -1014,7 +1046,7 @@ mod tests {
         assert!(loader.load(text("{")).is_none());
     }
 
-    const WORK: &str = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[{"gesture":["up"],"action":"copy"}]}"#;
+    const WORK: &str = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[{"gesture":["up"],"action":"undo"}]}"#;
 
     fn profile_files(files: &[(&str, &str)]) -> Files {
         Files {
@@ -1047,19 +1079,19 @@ mod tests {
 
         assert_eq!(
             app(&loaded, "work.exe").get(&Gesture::new([Up])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert!(loaded.report.problems().is_empty());
     }
 
     #[test]
     fn profile_replaces_the_bundled_one_and_is_reported() {
-        let json = r#"{"formatVersion":1,"bundleIdentifier":"chrome.exe","bindings":[{"gesture":["down"],"action":"copy"}]}"#;
+        let json = r#"{"formatVersion":1,"bundleIdentifier":"chrome.exe","bindings":[{"gesture":["down"],"action":"undo"}]}"#;
         let loaded = load_profiles(&[("chrome.json", json)]);
 
         assert_eq!(
             app(&loaded, "chrome.exe").get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         // Reload is bound only by the bundled chrome profile, not by the start set.
         assert_eq!(
@@ -1089,12 +1121,12 @@ mod tests {
 
     #[test]
     fn of_two_files_for_one_app_the_first_by_name_wins_and_the_other_is_reported() {
-        let paste = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[{"gesture":["up"],"action":"paste"}]}"#;
+        let paste = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[{"gesture":["up"],"action":"redo"}]}"#;
         let loaded = load_profiles(&[("b.json", WORK), ("a.json", paste)]);
 
         assert_eq!(
             app(&loaded, "work.exe").get(&Gesture::new([Up])),
-            Some(&BoundAction::BuiltIn(GestureAction::Paste))
+            Some(&BoundAction::BuiltIn(GestureAction::Redo))
         );
         assert_eq!(first_file(&loaded), "profiles/b.json");
         assert_eq!(
@@ -1118,7 +1150,7 @@ mod tests {
 
         assert_eq!(
             app(&loaded, "work.exe").get(&Gesture::new([Up])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert!(
             loaded
@@ -1164,14 +1196,14 @@ mod tests {
     #[test]
     fn faulty_entry_of_a_profile_is_reported_and_the_others_apply() {
         let json = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[
-            {"gesture":["up"],"action":"copy"},
+            {"gesture":["up"],"action":"undo"},
             {"gesture":["down"],"action":"unknownAction"}
         ]}"#;
         let loaded = load_profiles(&[("work.json", json)]);
 
         assert_eq!(
             app(&loaded, "work.exe").get(&Gesture::new([Up])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(first_file(&loaded), "profiles/work.json");
         assert_eq!(
@@ -1187,13 +1219,13 @@ mod tests {
     #[test]
     fn app_profile_changes_one_gesture_and_keeps_the_rest_of_the_bundled_profile() {
         let loaded = with_app_profiles(
-            r#"{"bundleIdentifier":"chrome.exe","bindingOverrides":[{"gesture":["down"],"action":"copy"}]}"#,
+            r#"{"bundleIdentifier":"chrome.exe","bindingOverrides":[{"gesture":["down"],"action":"undo"}]}"#,
         );
         let chrome = app(&loaded, "chrome.exe");
 
         assert_eq!(
             chrome.get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             chrome.get(&Gesture::new([Left, Up])),
@@ -1225,12 +1257,12 @@ mod tests {
     #[test]
     fn switched_off_flag_without_a_file_profile_has_no_effect() {
         let loaded = with_app_profiles(
-            r#"{"bundleIdentifier":"notes.exe","isEnabled":false,"bindingOverrides":[{"gesture":["down"],"action":"copy"}]}"#,
+            r#"{"bundleIdentifier":"notes.exe","isEnabled":false,"bindingOverrides":[{"gesture":["down"],"action":"undo"}]}"#,
         );
 
         assert_eq!(
             app(&loaded, "notes.exe").get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             app(&loaded, "notes.exe").get(&Gesture::new([Left])),
@@ -1241,12 +1273,12 @@ mod tests {
     #[test]
     fn app_without_a_file_profile_gets_its_own_profile_over_the_global_gestures() {
         let loaded = with_app_profiles(
-            r#"{"bundleIdentifier":"notes.exe","bindingOverrides":[{"gesture":["up"],"action":"copy"}]}"#,
+            r#"{"bundleIdentifier":"notes.exe","bindingOverrides":[{"gesture":["up"],"action":"undo"}]}"#,
         );
 
         assert_eq!(
             app(&loaded, "notes.exe").get(&Gesture::new([Up])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             app(&loaded, "notes.exe").get(&Gesture::new([Left])),
@@ -1297,7 +1329,7 @@ mod tests {
         loader
             .load(profile_files(&[("work.json", WORK)]))
             .expect("first load");
-        let settings = r#"{"appProfiles":[{"bundleIdentifier":"work.exe","bindingOverrides":[{"gesture":["down"],"action":"paste"}]}]}"#;
+        let settings = r#"{"appProfiles":[{"bundleIdentifier":"work.exe","bindingOverrides":[{"gesture":["down"],"action":"redo"}]}]}"#;
         let loaded = loader
             .load(Files {
                 settings: FileState::Text(settings.to_owned()),
@@ -1307,24 +1339,24 @@ mod tests {
 
         assert_eq!(
             app(&loaded, "work.exe").get(&Gesture::new([Up])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             app(&loaded, "work.exe").get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Paste))
+            Some(&BoundAction::BuiltIn(GestureAction::Redo))
         );
     }
 
     #[test]
     fn repeated_app_entry_keeps_the_first_and_is_reported() {
         let loaded = with_app_profiles(
-            r#"{"bundleIdentifier":"chrome.exe","bindingOverrides":[{"gesture":["down"],"action":"copy"}]},
-               {"bundleIdentifier":"CHROME.EXE","bindingOverrides":[{"gesture":["down"],"action":"paste"}]}"#,
+            r#"{"bundleIdentifier":"chrome.exe","bindingOverrides":[{"gesture":["down"],"action":"undo"}]},
+               {"bundleIdentifier":"CHROME.EXE","bindingOverrides":[{"gesture":["down"],"action":"redo"}]}"#,
         );
 
         assert_eq!(
             app(&loaded, "chrome.exe").get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
         assert_eq!(
             problems(&loaded),
@@ -1338,12 +1370,12 @@ mod tests {
     #[test]
     fn app_name_with_spaces_is_accepted() {
         let loaded = with_app_profiles(
-            r#"{"bundleIdentifier":"My App.exe","bindingOverrides":[{"gesture":["down"],"action":"copy"}]}"#,
+            r#"{"bundleIdentifier":"My App.exe","bindingOverrides":[{"gesture":["down"],"action":"undo"}]}"#,
         );
 
         assert_eq!(
             app(&loaded, "my app.exe").get(&Gesture::new([Down])),
-            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+            Some(&BoundAction::BuiltIn(GestureAction::Undo))
         );
     }
 
@@ -1667,5 +1699,50 @@ mod tests {
         assert!(files(FileState::Unreadable, FileState::Missing).has_unreadable());
         assert!(files(FileState::Missing, FileState::Unreadable).has_unreadable());
         assert!(!files(FileState::Missing, FileState::NotUtf8).has_unreadable());
+    }
+
+    #[test]
+    fn a_built_in_action_without_a_windows_shortcut_is_reported() {
+        let loaded = load(r#"{"globalBindingOverrides":[{"gesture":["down"],"action":"copy"}]}"#);
+
+        assert_eq!(
+            problems(&loaded),
+            [(
+                "globalBindingOverrides[0]".to_owned(),
+                "this action has no Windows shortcut, the gesture does nothing".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_profile_file_reports_what_windows_cannot_carry_out() {
+        let json = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[
+            {"gesture":["up"],"action":"copy"},
+            {"gesture":["down"],"title":"Dash","shortcut":{"key":"-","modifiers":["control"]}}
+        ]}"#;
+        let loaded = load_profiles(&[("work.json", json)]);
+
+        assert_eq!(loaded.report.problems().len(), 2);
+        assert!(
+            loaded
+                .report
+                .to_string()
+                .contains("profiles/work.json: bindings")
+        );
+    }
+
+    #[test]
+    fn an_unknown_profile_shortcut_title_is_reported() {
+        let loaded = with_app_profiles(
+            r#"{"bundleIdentifier":"chrome.exe","bindingOverrides":[{"gesture":["left"],"profileShortcut":"No Such Title"}]}"#,
+        );
+
+        assert_eq!(
+            problems(&loaded),
+            [(
+                "appProfiles[0].bindingOverrides".to_owned(),
+                "profile shortcut refers to no shortcut of the app's profile".to_owned()
+            )]
+        );
     }
 }
