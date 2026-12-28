@@ -14,6 +14,29 @@ Gesto skipped, replaced or ignored, one line per problem, with the file, the pla
 It never contains values from your file, and it holds at most 200 lines. A new report replaces the
 old one.
 
+## Profiles
+
+Your own app profiles go into the `profiles` folder next to `settings.json`, one JSON file per app:
+
+```
+%APPDATA%\Gesto\profiles\work.json
+```
+
+The file has the same format as the profiles of Gesto for macOS and Linux. Its
+`bundleIdentifier` is the name of the program's `.exe` file, for example `work.exe`. Case does not
+matter.
+
+- A profile for an app that has no bundled profile adds that app.
+- A profile for an app that has a bundled profile replaces the bundled profile completely. The
+  report says so.
+- If two files give the same app, the file that comes first by name wins, and the report names the
+  other one.
+- A file that cannot be read as a profile keeps the last valid version of it, or the bundled
+  profile if there was none. The report says which applies.
+- Deleting a file brings back the bundled profile of that app.
+
+Only files ending in `.json` are read, and subfolders are ignored.
+
 ## Format
 
 The format is the same as in Gesto for macOS and Linux. Unknown keys are ignored. A field with a

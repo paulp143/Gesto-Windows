@@ -14,6 +14,9 @@ use crate::private_file;
 /// The file the user edits.
 const SETTINGS_FILE: &str = "settings.json";
 
+/// The folder of profile files, next to the settings.
+const PROFILES_FOLDER: &str = "profiles";
+
 /// What the last load found, written next to the settings. Replaced on every write.
 const REPORT_FILE: &str = "load-report.txt";
 
@@ -40,7 +43,34 @@ impl SettingsFolder {
     pub fn read(&self) -> Files {
         Files {
             settings: read_file(&self.path.join(SETTINGS_FILE)),
+            profiles: self.read_profiles(),
         }
+    }
+
+    /// The `.json` files directly in the `profiles` folder, sorted by name. A missing folder has
+    /// no files.
+    fn read_profiles(&self) -> Vec<(String, FileState)> {
+        let Ok(entries) = fs::read_dir(self.path.join(PROFILES_FOLDER)) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| {
+                Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            })
+            .collect();
+        names.sort();
+        names
+            .into_iter()
+            .map(|name| {
+                let state = read_file(&self.path.join(PROFILES_FOLDER).join(&name));
+                (name, state)
+            })
+            .collect()
     }
 
     /// Replaces the load report with `report`.
@@ -197,6 +227,34 @@ mod tests {
             fs::read_to_string(scratch.0.join(REPORT_FILE)).expect("the report is readable"),
             short.to_string()
         );
+    }
+
+    #[test]
+    fn profile_files_are_the_json_files_of_the_profiles_folder_sorted_by_name() {
+        let scratch = Scratch::new("profiles");
+        let profiles = scratch.0.join(PROFILES_FOLDER);
+        fs::create_dir(&profiles).expect("the profiles folder is created");
+        fs::write(profiles.join("b.json"), "{}").expect("b.json is written");
+        fs::write(profiles.join("A.JSON"), "{}").expect("A.JSON is written");
+        fs::write(profiles.join("notes.txt"), "text").expect("notes.txt is written");
+        fs::create_dir(profiles.join("nested.json")).expect("a folder is created");
+
+        let names: Vec<String> = scratch
+            .folder()
+            .read()
+            .profiles
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+
+        assert_eq!(names, ["A.JSON", "b.json"]);
+    }
+
+    #[test]
+    fn missing_profiles_folder_has_no_profiles() {
+        let scratch = Scratch::new("no-profiles");
+
+        assert!(scratch.folder().read().profiles.is_empty());
     }
 
     #[test]

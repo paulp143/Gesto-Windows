@@ -121,6 +121,7 @@ fn load_settings() -> Configuration {
         Some(folder) => folder.read(),
         None => Files {
             settings: FileState::Missing,
+            profiles: Vec::new(),
         },
     };
     let (_loader, loaded) = Loader::start(files);

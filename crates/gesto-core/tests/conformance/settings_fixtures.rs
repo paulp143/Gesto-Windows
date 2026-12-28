@@ -20,6 +20,7 @@ fn every_settings_fixture_is_read_as_an_object() {
         let loaded = Loader::new()
             .load(Files {
                 settings: FileState::Text(text),
+                profiles: Vec::new(),
             })
             .expect("a first load gives a configuration");
 

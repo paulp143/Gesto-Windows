@@ -1,7 +1,13 @@
+use std::collections::{BTreeMap, HashSet};
+
 use crate::bundled::bundled_profiles;
+use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{Settings, decode_settings};
-use crate::{EngineConfiguration, LoadReport, Problem, RecognizerConfiguration, start_set};
+use crate::{
+    ActionProfile, DecodedProfile, EngineConfiguration, LoadReport, Problem, ProfileError,
+    ProfileSection, RecognizerConfiguration, decode_profile, start_set,
+};
 
 const FILE: &str = "settings.json";
 
@@ -23,6 +29,8 @@ pub enum FileState {
 pub struct Files {
     /// `settings.json`.
     pub settings: FileState,
+    /// The `.json` files of the `profiles` folder, by file name.
+    pub profiles: Vec<(String, FileState)>,
 }
 
 /// The effective configuration.
@@ -53,6 +61,8 @@ pub struct Loader {
     last_files: Option<Files>,
     /// The settings of the last file that could be read as an object.
     last_valid: Option<Settings>,
+    /// The last profile of each profile file that could be used, by file name.
+    profiles: BTreeMap<String, ActionProfile>,
 }
 
 impl Loader {
@@ -100,11 +110,63 @@ impl Loader {
                 self.keep(&mut problems, problem)
             }
         };
+        let profiles = self.user_profiles(&files.profiles, &mut problems);
+        check_profiles(&profiles, &mut problems);
+        self.profiles = profiles;
+        let configuration = configuration(&settings, self.profiles.values().cloned().collect());
         self.last_files = Some(files);
         Loaded {
-            configuration: configuration(&settings),
+            configuration,
             report: LoadReport::new(problems),
         }
+    }
+
+    /// The profiles of the profile files, sorted by file name. A file that cannot be used keeps
+    /// the profile it had before, and a deleted file gives none.
+    fn user_profiles(
+        &self,
+        files: &[(String, FileState)],
+        problems: &mut Vec<Problem>,
+    ) -> BTreeMap<String, ActionProfile> {
+        let mut sorted: Vec<&(String, FileState)> = files.iter().collect();
+        sorted.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut profiles = BTreeMap::new();
+        for (name, state) in sorted {
+            let file = format!("profiles/{name}");
+            let kept = self.profiles.get(name).cloned();
+            let problem = match state {
+                FileState::Missing => continue,
+                FileState::Text(text) => match decode_profile(text) {
+                    DecodedProfile {
+                        profile: Some(profile),
+                        errors,
+                    } => {
+                        problems.extend(errors.iter().map(|error| profile_problem(&file, error)));
+                        profiles.insert(name.clone(), profile);
+                        continue;
+                    }
+                    DecodedProfile { errors, .. } => match errors.first() {
+                        Some(error) => profile_problem(&file, error),
+                        None => Problem::new(file.clone(), "top level", "not a profile"),
+                    },
+                },
+                FileState::NotUtf8 => Problem::new(file.clone(), "file", "not UTF-8"),
+                FileState::Unreadable => Problem::new(file.clone(), "file", "could not be read"),
+            };
+            let (outcome, kept) = match kept {
+                Some(profile) => ("the last valid version stays in use", Some(profile)),
+                None => ("the bundled profile is used", None),
+            };
+            problems.push(Problem::new(
+                problem.file,
+                problem.place,
+                format!("{}, {outcome}", problem.reason),
+            ));
+            if let Some(profile) = kept {
+                profiles.insert(name.clone(), profile);
+            }
+        }
+        profiles
     }
 
     /// Reports an unusable file and returns the settings that stay in use.
@@ -122,14 +184,46 @@ impl Loader {
     }
 }
 
-/// The configuration of `settings`: the start set with the file's changes on top, the bundled
-/// profiles over it, the disabled actions removed, and the recognizer with the tolerance.
-fn configuration(settings: &Settings) -> Configuration {
+/// A problem of a profile file, with the place of the entry.
+fn profile_problem(file: &str, error: &ProfileError) -> Problem {
+    let place = match (error.section, error.entry_index) {
+        (ProfileSection::Bindings, None) => "top level".to_owned(),
+        (ProfileSection::Bindings, Some(index)) => format!("bindings[{index}]"),
+        (ProfileSection::Menu, None) => "menu".to_owned(),
+        (ProfileSection::Menu, Some(index)) => format!("menu[{index}]"),
+    };
+    Problem::new(file, place, describe(&error.reason))
+}
+
+/// Reports profiles that replace a bundled one, and files for an app that another file already
+/// gives. The first file by name wins.
+fn check_profiles(profiles: &BTreeMap<String, ActionProfile>, problems: &mut Vec<Problem>) {
+    let bundled: HashSet<String> = bundled_profiles()
+        .map(|profile| profile.bundle_identifier.to_lowercase())
+        .collect();
+    let mut seen = HashSet::new();
+    for (name, profile) in profiles {
+        let file = format!("profiles/{name}");
+        let app = profile.bundle_identifier.to_lowercase();
+        if !seen.insert(app.clone()) {
+            let reason = "another file already gives this app, this one is not used";
+            problems.push(Problem::new(file, "top level", reason));
+        } else if bundled.contains(&app) {
+            let reason = "replaces the bundled profile of this app";
+            problems.push(Problem::new(file, "top level", reason));
+        }
+    }
+}
+
+/// The configuration of `settings`: the start set with the file's changes on top, the profiles
+/// of the user over it and then the bundled ones, the disabled actions removed, and the recognizer
+/// with the tolerance.
+fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Configuration {
     let global = start_set()
         .retaining(|gesture, _| !settings.removed.contains(gesture))
         .overlaid(&settings.bindings);
-    let catalog =
-        ProfileCatalog::new(global, bundled_profiles()).without_actions(&settings.disabled_actions);
+    let catalog = ProfileCatalog::new(global, user_profiles.into_iter().chain(bundled_profiles()))
+        .without_actions(&settings.disabled_actions);
     let defaults = RecognizerConfiguration::default();
     let recognizer = RecognizerConfiguration::new(
         f64::from(settings.direction_tolerance),
@@ -157,6 +251,7 @@ mod tests {
     fn text(json: &str) -> Files {
         Files {
             settings: FileState::Text(json.to_owned()),
+            profiles: Vec::new(),
         }
     }
 
@@ -201,6 +296,7 @@ mod tests {
         let loaded = Loader::new()
             .load(Files {
                 settings: FileState::Missing,
+                profiles: Vec::new(),
             })
             .expect("a load gives a configuration");
 
@@ -449,6 +545,7 @@ mod tests {
         let loaded = Loader::new()
             .load(Files {
                 settings: FileState::NotUtf8,
+                profiles: Vec::new(),
             })
             .expect("a load gives a configuration");
 
@@ -461,6 +558,7 @@ mod tests {
         let loaded = Loader::new()
             .load(Files {
                 settings: FileState::Unreadable,
+                profiles: Vec::new(),
             })
             .expect("a load gives a configuration");
 
@@ -621,9 +719,11 @@ mod tests {
             settings: FileState::Text(
                 r#"{"globalBindingOverrides":[{"gesture":["left"],"action":"copy"}]}"#.to_owned(),
             ),
+            profiles: Vec::new(),
         };
         let broken = Files {
             settings: FileState::Text("{".to_owned()),
+            profiles: Vec::new(),
         };
         loader
             .load(valid)
@@ -648,6 +748,7 @@ mod tests {
         let loaded = loader
             .load(Files {
                 settings: FileState::Unreadable,
+                profiles: Vec::new(),
             })
             .expect("a changed input gives a configuration");
 
@@ -678,6 +779,7 @@ mod tests {
         let loaded = loader
             .load(Files {
                 settings: FileState::Missing,
+                profiles: Vec::new(),
             })
             .expect("a changed input gives a configuration");
 
@@ -700,5 +802,171 @@ mod tests {
 
         assert!(loader.load(text("{")).is_some());
         assert!(loader.load(text("{")).is_none());
+    }
+
+    const WORK: &str = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[{"gesture":["up"],"action":"copy"}]}"#;
+
+    fn profile_files(files: &[(&str, &str)]) -> Files {
+        Files {
+            settings: FileState::Missing,
+            profiles: files
+                .iter()
+                .map(|(name, json)| ((*name).to_owned(), FileState::Text((*json).to_owned())))
+                .collect(),
+        }
+    }
+
+    fn load_profiles(files: &[(&str, &str)]) -> Loaded {
+        Loader::new()
+            .load(profile_files(files))
+            .expect("a first load gives a configuration")
+    }
+
+    fn app<'a>(loaded: &'a Loaded, app: &str) -> &'a crate::ActionBindings {
+        loaded.configuration.engine.catalog.bindings_for(Some(app))
+    }
+
+    /// The file of the first problem.
+    fn first_file(loaded: &Loaded) -> &str {
+        &loaded.report.problems()[0].file
+    }
+
+    #[test]
+    fn profile_for_a_new_app_is_used() {
+        let loaded = load_profiles(&[("work.json", WORK)]);
+
+        assert_eq!(
+            app(&loaded, "work.exe").get(&Gesture::new([Up])),
+            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+        );
+        assert!(loaded.report.problems().is_empty());
+    }
+
+    #[test]
+    fn profile_replaces_the_bundled_one_and_is_reported() {
+        let json = r#"{"formatVersion":1,"bundleIdentifier":"chrome.exe","bindings":[{"gesture":["down"],"action":"copy"}]}"#;
+        let loaded = load_profiles(&[("chrome.json", json)]);
+
+        assert_eq!(
+            app(&loaded, "chrome.exe").get(&Gesture::new([Down])),
+            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+        );
+        // Reload is bound only by the bundled chrome profile, not by the start set.
+        assert_eq!(
+            app(&loaded, "chrome.exe").get(&Gesture::new([Left, Up])),
+            None
+        );
+        assert_eq!(first_file(&loaded), "profiles/chrome.json");
+        assert_eq!(
+            problems(&loaded),
+            [(
+                "top level".to_owned(),
+                "replaces the bundled profile of this app".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn bundle_identifier_of_a_profile_is_matched_without_regard_to_case() {
+        let json = r#"{"formatVersion":1,"bundleIdentifier":"CHROME.EXE","bindings":[]}"#;
+        let loaded = load_profiles(&[("chrome.json", json)]);
+
+        assert_eq!(
+            app(&loaded, "chrome.exe").get(&Gesture::new([Left, Up])),
+            None
+        );
+    }
+
+    #[test]
+    fn of_two_files_for_one_app_the_first_by_name_wins_and_the_other_is_reported() {
+        let paste = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[{"gesture":["up"],"action":"paste"}]}"#;
+        let loaded = load_profiles(&[("b.json", WORK), ("a.json", paste)]);
+
+        assert_eq!(
+            app(&loaded, "work.exe").get(&Gesture::new([Up])),
+            Some(&BoundAction::BuiltIn(GestureAction::Paste))
+        );
+        assert_eq!(first_file(&loaded), "profiles/b.json");
+        assert_eq!(
+            problems(&loaded),
+            [(
+                "top level".to_owned(),
+                "another file already gives this app, this one is not used".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn broken_profile_keeps_the_last_valid_version() {
+        let mut loader = Loader::new();
+        loader
+            .load(profile_files(&[("work.json", WORK)]))
+            .expect("first load");
+        let loaded = loader
+            .load(profile_files(&[("work.json", "{")]))
+            .expect("a changed input gives a configuration");
+
+        assert_eq!(
+            app(&loaded, "work.exe").get(&Gesture::new([Up])),
+            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+        );
+        assert!(
+            loaded
+                .report
+                .to_string()
+                .contains("the last valid version stays in use")
+        );
+    }
+
+    #[test]
+    fn broken_profile_without_a_last_valid_version_gives_no_profile() {
+        let loaded = load_profiles(&[("work.json", "[]")]);
+
+        assert_eq!(
+            *app(&loaded, "work.exe"),
+            *bundled_catalog().bindings_for(None)
+        );
+        assert!(
+            loaded
+                .report
+                .to_string()
+                .contains("the bundled profile is used")
+        );
+    }
+
+    #[test]
+    fn deleted_profile_gives_the_bundled_profile_back() {
+        let json = r#"{"formatVersion":1,"bundleIdentifier":"chrome.exe","bindings":[]}"#;
+        let mut loader = Loader::new();
+        loader
+            .load(profile_files(&[("chrome.json", json)]))
+            .expect("first load");
+        let loaded = loader
+            .load(profile_files(&[]))
+            .expect("a changed input gives a configuration");
+
+        assert_eq!(
+            app(&loaded, "chrome.exe"),
+            bundled_catalog().bindings_for(Some("chrome.exe"))
+        );
+    }
+
+    #[test]
+    fn faulty_entry_of_a_profile_is_reported_and_the_others_apply() {
+        let json = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[
+            {"gesture":["up"],"action":"copy"},
+            {"gesture":["down"],"action":"unknownAction"}
+        ]}"#;
+        let loaded = load_profiles(&[("work.json", json)]);
+
+        assert_eq!(
+            app(&loaded, "work.exe").get(&Gesture::new([Up])),
+            Some(&BoundAction::BuiltIn(GestureAction::Copy))
+        );
+        assert_eq!(first_file(&loaded), "profiles/work.json");
+        assert_eq!(
+            problems(&loaded),
+            [("bindings[1]".to_owned(), "unknown action".to_owned())]
+        );
     }
 }

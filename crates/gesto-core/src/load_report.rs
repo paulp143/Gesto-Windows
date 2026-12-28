@@ -9,8 +9,8 @@ const MAXIMUM_LINES: usize = 200;
 /// carries a value from the file, so the report cannot leak what the user typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    /// The file, such as `settings.json`.
-    pub file: &'static str,
+    /// The file, such as `settings.json` or `profiles/work.json`.
+    pub file: String,
     /// The place in the file, such as `globalBindingOverrides[2]`.
     pub place: String,
     /// What is wrong, in English.
@@ -19,9 +19,13 @@ pub struct Problem {
 
 impl Problem {
     /// Creates a problem.
-    pub fn new(file: &'static str, place: impl Into<String>, reason: impl Into<String>) -> Self {
+    pub fn new(
+        file: impl Into<String>,
+        place: impl Into<String>,
+        reason: impl Into<String>,
+    ) -> Self {
         Self {
-            file,
+            file: file.into(),
             place: place.into(),
             reason: reason.into(),
         }
