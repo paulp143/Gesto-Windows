@@ -1,0 +1,99 @@
+name: UI prototypes
+
+# Throwaway prototypes for choosing the toolkit of the settings window (issue #27). Runs only on
+# this branch; workflow_dispatch is left out because it works only for workflows on the default
+# branch.
+on:
+  push:
+    branches: [feat/ui-prototypes]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-prototypes-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  prototypes:
+    # windows-2025 is pinned as in ci.yml, so that the SDK does not change under the comparison.
+    name: Prototypes (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+
+      # An emulated x64 toolchain on the Arm runner would silently build the wrong binary.
+      - name: Check that the toolchain is native
+        run: |
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+
+      - name: Clippy
+        working-directory: prototypes/ui
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Model tests
+        working-directory: prototypes/ui
+        run: cargo test -p gesto-ui-model --locked
+
+      - name: Build release
+        working-directory: prototypes/ui
+        run: cargo build --workspace --release --locked
+
+      # The Arm runner image leaves a full-screen sign-in window open. It would cover the windows
+      # that are measured and captured.
+      - name: Close the sign-in window of the Arm runner
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        run: taskkill //F //IM WWAHost.exe || echo "WWAHost.exe is not running"
+
+      # The table goes to the step summary. A failure of the measurement does not fail the job,
+      # but the next step makes it visible in the summary.
+      - name: Measure start, memory and size
+        id: measure
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./prototypes/ui/measure.ps1 `
+            -Egui "prototypes/ui/target/release/gesto-settings-egui.exe" `
+            -Win32 "prototypes/ui/target/release/gesto-settings-win32.exe" `
+            -ScreenshotDirectory "$env:RUNNER_TEMP/screenshots" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Report a failed measurement
+        if: steps.measure.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "## UI prototypes: measurement FAILED" >> "$GITHUB_STEP_SUMMARY"
+          echo "The measurement script did not finish. See the log of the Measure step." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload prototypes, script and screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-prototypes-${{ matrix.target }}
+          path: |
+            prototypes/ui/target/release/gesto-settings-egui.exe
+            prototypes/ui/target/release/gesto-settings-win32.exe
+            prototypes/ui/measure.ps1
+            ${{ runner.temp }}/screenshots/
+          if-no-files-found: warn
+          retention-days: 14
