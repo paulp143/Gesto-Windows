@@ -38,6 +38,11 @@ impl SettingsFolder {
         Self { path }
     }
 
+    /// The folder itself.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Reads `settings.json`. A missing file counts as deleted, and a file that cannot be read as
     /// text is reported as such.
     pub fn read(&self) -> Files {

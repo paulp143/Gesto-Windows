@@ -2,11 +2,12 @@
 //! the tray icon with its menu on the main thread.
 
 use std::process::ExitCode;
+use std::sync::mpsc;
 use std::thread;
 
 use gesto_core::{
-    Configuration, Engine, FileState, Files, GesturePoint, KeyCombination, Loader, Platform,
-    PlatformError, PointerEvent,
+    Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
+    Loader, Platform, PlatformError, PointerEvent,
 };
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
@@ -16,12 +17,14 @@ use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{Error, HSTRING, Result, h, w};
 
 use crate::autostart::Autostart;
+use crate::folder_watch::FolderWatch;
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
+use crate::retry::Retry;
 use crate::settings_folder::SettingsFolder;
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
-use crate::tray::Tray;
+use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
 use crate::{display, foreground, keyboard, mouse};
 
@@ -55,11 +58,19 @@ fn start(language: Language) -> Result<()> {
     // Before the hook is told about recognition: from then on it swallows every right click, so a
     // slow start of the overlay would hold the button up. Without an overlay gestures still work.
     let trail = TrailOverlay::start();
-    let configuration = load_settings();
+    // The folder is watched before it is read, so that a change in between is not lost.
+    let folder = SettingsFolder::locate().ok();
+    let mut watch = folder
+        .as_ref()
+        .and_then(|folder| FolderWatch::new(folder.path()).ok());
+    let (mut loader, loaded) = Loader::start(read_files(folder.as_ref()));
+    write_report(folder.as_ref(), &loaded.report);
+    let (updates, configurations) = mpsc::channel();
 
     let recognition = thread::Builder::new()
         .name("recognition".to_owned())
-        .spawn(move || recognize(trail, configuration))?;
+        .spawn(move || recognize(trail, loaded.configuration.engine, configurations))?;
+    let recognition_thread = recognition.thread().clone();
     INPUT.attach(recognition.thread().clone());
     let autostart = Autostart::for_this_program()?;
     // Declared before the tray, so that the icon disappears before the hook is removed.
@@ -72,19 +83,74 @@ fn start(language: Language) -> Result<()> {
     };
 
     // It ends when the user quits, the window is closed or no more messages can be received.
-    while let Ok(Some(command)) = tray.next_command(|| MenuState {
-        active: hook.is_some(),
-        autostart: autostart.is_enabled(),
-    }) {
-        if command == Command::Quit {
-            break;
+    let mut attempts = 0;
+    while let Ok(event) = tray.next_event(
+        || MenuState {
+            active: hook.is_some(),
+            autostart: autostart.is_enabled(),
+        },
+        watch.as_ref().map(FolderWatch::handle),
+    ) {
+        match event {
+            TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
+            TrayEvent::Command(command) => {
+                if let Err((failure, error)) = apply(command, &mut hook, &autostart) {
+                    report(failure, &error, language);
+                }
+                tray.set_active(hook.is_some());
+            }
+            TrayEvent::FilesChanged => {
+                // A watch that cannot be armed is dropped, so that it cannot signal forever.
+                if watch.as_ref().is_some_and(|watch| watch.rearm().is_err()) {
+                    watch = None;
+                }
+                tray.settle();
+            }
+            TrayEvent::FilesSettled => {
+                if watch.is_none() {
+                    watch = folder
+                        .as_ref()
+                        .and_then(|folder| FolderWatch::new(folder.path()).ok());
+                }
+                let files = read_files(folder.as_ref());
+                let unreadable = files.settings == FileState::Unreadable;
+                if let Some(loaded) = loader.load(files) {
+                    write_report(folder.as_ref(), &loaded.report);
+                    // The engine takes it at the next press. A closed channel means the
+                    // recognition thread has ended, and then nothing needs the configuration.
+                    if updates.send(loaded.configuration.engine).is_ok() {
+                        recognition_thread.unpark();
+                    }
+                }
+                // A file that cannot be read yet is tried again a few times.
+                attempts = if unreadable && attempts < Retry::LIMIT {
+                    tray.settle();
+                    attempts + 1
+                } else {
+                    0
+                };
+            }
         }
-        if let Err((failure, error)) = apply(command, &mut hook, &autostart) {
-            report(failure, &error, language);
-        }
-        tray.set_active(hook.is_some());
     }
     Ok(())
+}
+
+/// The settings files as they are now. Without a settings folder, the defaults apply.
+fn read_files(folder: Option<&SettingsFolder>) -> Files {
+    match folder {
+        Some(folder) => folder.read(),
+        None => Files {
+            settings: FileState::Missing,
+            profiles: Vec::new(),
+        },
+    }
+}
+
+/// Writes the load report. A report that cannot be written changes nothing else.
+fn write_report(folder: Option<&SettingsFolder>, report: &LoadReport) {
+    if let Some(folder) = folder {
+        let _ = folder.write_report(report);
+    }
 }
 
 /// Carries out a command of the menu. Quitting is up to the caller.
@@ -113,28 +179,18 @@ fn apply(
     Ok(())
 }
 
-/// Reads `settings.json` and writes the load report next to it. Without a settings folder the
-/// defaults apply, and Gesto runs as it did before settings existed.
-fn load_settings() -> Configuration {
-    let folder = SettingsFolder::locate().ok();
-    let files = match &folder {
-        Some(folder) => folder.read(),
-        None => Files {
-            settings: FileState::Missing,
-            profiles: Vec::new(),
-        },
-    };
-    let (_loader, loaded) = Loader::start(files);
-    if let Some(folder) = &folder {
-        // A report that cannot be written changes nothing else.
-        let _ = folder.write_report(&loaded.report);
-    }
-    loaded.configuration
-}
-
-fn recognize(trail: Option<TrailOverlay>, configuration: Configuration) {
-    let mut engine = Engine::new(configuration.engine, Win32Platform { trail });
+/// Recognition runs on its own thread. New configurations come in through `updates` and take
+/// effect at the next press.
+fn recognize(
+    trail: Option<TrailOverlay>,
+    configuration: EngineConfiguration,
+    updates: mpsc::Receiver<EngineConfiguration>,
+) {
+    let mut engine = Engine::new(configuration, Win32Platform { trail });
     loop {
+        for configuration in updates.try_iter() {
+            engine.configure(configuration);
+        }
         // The outcome is dropped: there is no one to tell, and input is never logged.
         INPUT.drain(|event| {
             engine.handle(pointer_event(event));

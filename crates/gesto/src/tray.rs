@@ -6,9 +6,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    HANDLE, HWND, LPARAM, LRESULT, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::INFINITE;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
@@ -17,12 +21,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, EndMenu, GWLP_USERDATA, GetMessageW,
+    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, EndMenu, GWLP_USERDATA,
     GetWindowLongPtrW, HICON, HMENU, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadImageW,
-    MF_CHECKED, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW,
-    RegisterWindowMessageW, SC_CLOSE, SM_CXSMICON, SetForegroundWindow, SetTimer,
+    MF_CHECKED, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT,
+    RegisterClassExW, RegisterWindowMessageW, SC_CLOSE, SM_CXSMICON, SetForegroundWindow, SetTimer,
     SetWindowLongPtrW, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_NULL, WM_SYSCOMMAND, WM_TIMER,
+    WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_NULL, WM_QUIT, WM_SYSCOMMAND, WM_TIMER,
     WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
@@ -145,6 +150,25 @@ pub struct Tray {
     retry: Retry,
     /// Also reached by the window procedure, through the user data of the window.
     signals: Rc<Signals>,
+    /// When the settings folder has been quiet long enough to be read, set by [`Tray::settle`].
+    settle_at: Option<Instant>,
+}
+
+/// How long the settings folder must be quiet before it is read. Editors write a file in several
+/// steps, and a read in the middle would see half of it.
+const SETTLE: Duration = Duration::from_millis(150);
+
+/// What the tray loop tells the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayEvent {
+    /// The user chose an entry of the menu.
+    Command(Command),
+    /// The watched folder changed. The caller rearms the watch and asks for [`Tray::settle`].
+    FilesChanged,
+    /// The folder has been quiet for [`SETTLE`], since the last [`Tray::settle`].
+    FilesSettled,
+    /// The window was asked to close, so the loop ends.
+    Closed,
 }
 
 impl Tray {
@@ -200,18 +224,23 @@ impl Tray {
             icon: None,
             retry: Retry::default(),
             signals,
+            settle_at: None,
         };
         tray.add_icon();
         Ok(tray)
     }
 
-    /// Waits until the user chooses an entry of the menu. `state` is asked every time the menu
-    /// opens. `None` once the window was asked to close.
-    pub fn next_command(&mut self, state: impl Fn() -> MenuState) -> Result<Option<Command>> {
+    /// Waits for the next event: a menu choice, a change in `changes`, or the end of the settle
+    /// time. `state` is asked every time the menu opens.
+    pub fn next_event(
+        &mut self,
+        state: impl Fn() -> MenuState,
+        changes: Option<HANDLE>,
+    ) -> Result<TrayEvent> {
         let mut message = MSG::default();
         loop {
             if self.signals.closed.get() {
-                return Ok(None);
+                return Ok(TrayEvent::Closed);
             }
             if self.signals.taskbar_created.take() {
                 // Removed first, because the message also comes when only the scaling changed.
@@ -225,22 +254,73 @@ impl Tray {
                 let command = self.show_menu(state(), at);
                 // Clicks on the icon while the menu was open are dropped.
                 self.signals.menu.set(None);
-                if command.is_some() {
-                    return Ok(command);
+                if let Some(command) = command {
+                    return Ok(TrayEvent::Command(command));
                 }
                 // Something may have happened while the menu was open.
                 continue;
             }
-            // SAFETY: The pointer refers to a live local variable.
-            let received = unsafe { GetMessageW(&mut message, None, 0, 0) };
-            match received.0 {
-                0 => return Ok(None),
-                -1 => return Err(Error::from_thread()),
-                _ => {
-                    // SAFETY: The message was just received.
-                    unsafe { DispatchMessageW(&message) };
+            let timeout = match self.settle_at {
+                Some(deadline) => {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        self.settle_at = None;
+                        return Ok(TrayEvent::FilesSettled);
+                    }
+                    u32::try_from((deadline - now).as_millis()).unwrap_or(u32::MAX)
                 }
+                None => INFINITE,
+            };
+            let handles: Vec<HANDLE> = changes.into_iter().collect();
+            let count = u32::try_from(handles.len()).unwrap_or(0);
+            // SAFETY: The handles belong to the caller, who keeps them open for the call, and the
+            // slice lives across it.
+            let result = unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    Some(&handles),
+                    timeout,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                )
+            };
+            if result == WAIT_FAILED {
+                return Err(Error::from_thread());
             }
+            if result == WAIT_TIMEOUT {
+                continue;
+            }
+            if result.0 < WAIT_OBJECT_0.0 + count {
+                return Ok(TrayEvent::FilesChanged);
+            }
+            // Messages are waiting: they set the flags above, or quit the loop.
+            // SAFETY: The pointer refers to a live local variable, and the window is not named.
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if message.message == WM_QUIT {
+                    return Ok(TrayEvent::Closed);
+                }
+                // SAFETY: The message was just received.
+                unsafe { DispatchMessageW(&message) };
+            }
+        }
+    }
+
+    /// Waits until the user chooses an entry of the menu. `state` is asked every time the menu
+    /// opens. `None` once the window was asked to close.
+    pub fn next_command(&mut self, state: impl Fn() -> MenuState) -> Result<Option<Command>> {
+        loop {
+            match self.next_event(&state, None)? {
+                TrayEvent::Command(command) => return Ok(Some(command)),
+                TrayEvent::Closed => return Ok(None),
+                TrayEvent::FilesChanged | TrayEvent::FilesSettled => {}
+            }
+        }
+    }
+
+    /// Starts the settle time: the folder is read once it has been quiet for [`SETTLE`]. Changes
+    /// that come in the meantime do not extend it.
+    pub fn settle(&mut self) {
+        if self.settle_at.is_none() {
+            self.settle_at = Some(Instant::now() + SETTLE);
         }
     }
 
@@ -566,5 +646,38 @@ mod tests {
 
         // SAFETY: Takes a plain handle.
         assert!(!unsafe { IsWindow(Some(window)) }.as_bool());
+    }
+
+    #[test]
+    fn a_changed_folder_is_reported_before_anything_else() {
+        let folder =
+            std::env::temp_dir().join(format!("gesto-tray-changed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("the temporary folder can be created");
+        let watch = crate::folder_watch::FolderWatch::new(&folder).expect("the folder is watched");
+        std::fs::write(folder.join("settings.json"), "{}").expect("the change is written");
+        let mut tray = tray();
+
+        let event = tray
+            .next_event(state, Some(watch.handle()))
+            .expect("an event");
+
+        assert_eq!(event, TrayEvent::FilesChanged);
+        drop(watch);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn settling_is_reported_once_after_the_quiet_time() {
+        let mut tray = tray();
+        tray.settle();
+        tray.settle();
+        let started = Instant::now();
+
+        let event = tray.next_event(state, None).expect("an event");
+
+        assert_eq!(event, TrayEvent::FilesSettled);
+        assert!(started.elapsed() >= SETTLE / 2);
+        assert_eq!(tray.settle_at, None);
     }
 }

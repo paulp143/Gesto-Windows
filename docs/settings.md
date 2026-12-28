@@ -140,7 +140,10 @@ integer from 5 to 80, the default is 20. Values outside the range are clamped.
 `gesturesEnabled` is read, but Gesto does not apply it yet. The pause from the tray menu is not
 saved, and this key will take effect in a later step.
 
-## Changes take effect after a restart
+## Changes take effect at once
 
-Gesto reads the settings when it starts. Restart Gesto after a change. Reloading while Gesto runs
-comes in a later step.
+Gesto watches the Gesto folder. Saving `settings.json` or a profile file reloads it, a moment
+after the last change, and the next gesture uses the new settings. A stroke that is already
+running finishes with the settings it started with. Editors that save by replacing the file are
+covered too. If the file cannot be read yet, Gesto tries again a few times, and the last valid
+settings stay in use until then.
