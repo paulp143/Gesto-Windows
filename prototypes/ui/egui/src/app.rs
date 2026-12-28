@@ -55,6 +55,19 @@ fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
 /// Follows the Windows theme and uses Segoe UI when the font file can be read.
 fn setup(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::System);
+    // The same generous spacing as the Win32 prototype, so that the comparison is fair.
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = Vec2::new(12.0, 8.0);
+        style.spacing.button_padding = Vec2::new(16.0, 8.0);
+        for (kind, size) in [
+            (egui::TextStyle::Body, 14.0),
+            (egui::TextStyle::Button, 14.0),
+            (egui::TextStyle::Small, 13.0),
+            (egui::TextStyle::Heading, 22.0),
+        ] {
+            style.text_styles.insert(kind, FontId::proportional(size));
+        }
+    });
     if let Some(bytes) = segoe_ui() {
         ctx.add_font(egui::FontInsert::new(
             "Segoe UI",
@@ -162,7 +175,7 @@ impl App {
                 .small(),
         );
         egui::ScrollArea::vertical()
-            .max_height(260.0)
+            .max_height(270.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (index, binding) in self.bindings.items().iter().enumerate() {
@@ -430,7 +443,10 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| self.show(ui));
+        let frame = egui::Frame::central_panel(ui.style()).inner_margin(24.0);
+        egui::CentralPanel::default()
+            .frame(frame)
+            .show(ui, |ui| self.show(ui));
         self.confirm_delete(ui.ctx());
     }
 }
