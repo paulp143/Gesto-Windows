@@ -51,4 +51,4 @@ pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
 pub use trail_arrow::{Heading, TrailArrow};
 pub use trail_planner::{TrailFrame, TrailPlanner};
-pub use trigger::TriggerButton;
+pub use trigger::{Trigger, TriggerButton, TriggerModifiers};

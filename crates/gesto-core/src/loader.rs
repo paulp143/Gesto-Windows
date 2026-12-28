@@ -9,8 +9,8 @@ use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{AppEntry, Change, Settings, decode_settings};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, Direction, EngineConfiguration,
-    Gesture, LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration,
-    decode_profile, start_set,
+    Gesture, LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger,
+    TriggerButton, decode_profile, start_set,
 };
 
 const FILE: &str = "settings.json";
@@ -79,6 +79,8 @@ pub struct Configuration {
     pub engine: EngineConfiguration,
     /// `false` while the user has paused gestures.
     pub gestures_enabled: bool,
+    /// The mouse button that starts a gesture.
+    pub trigger: Trigger,
 }
 
 /// The effective configuration and the report about it.
@@ -428,6 +430,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
             recognizer,
         },
         gestures_enabled: settings.gestures_enabled,
+        trigger: settings.trigger,
     }
 }
 
@@ -1468,5 +1471,128 @@ mod tests {
             .expect("a file that is not UTF-8 gives a rewrite");
 
         assert!(rewrite.keep_invalid);
+    }
+
+    fn trigger_of(json: &str) -> (Trigger, Vec<(String, String)>) {
+        let loaded = load(&format!(r#"{{"gestureTrigger": {json}}}"#));
+        (loaded.configuration.trigger, problems(&loaded))
+    }
+
+    #[test]
+    fn no_trigger_in_the_file_is_the_right_button() {
+        assert_eq!(load("{}").configuration.trigger, Trigger::default());
+    }
+
+    #[test]
+    fn presets_without_modifier_keys_are_used() {
+        let (middle, problems) = trigger_of(r#""middleButtonDrag""#);
+        assert_eq!(middle.button(), TriggerButton::Middle);
+        assert!(problems.is_empty());
+        let (secondary, problems) = trigger_of(r#""secondaryButtonDrag""#);
+        assert_eq!(secondary, Trigger::default());
+        assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn button_numbers_zero_to_four_are_accepted() {
+        let expected = [
+            (1, TriggerButton::Right),
+            (2, TriggerButton::Middle),
+            (3, TriggerButton::X1),
+            (4, TriggerButton::X2),
+        ];
+        for (number, button) in expected {
+            let (trigger, problems) = trigger_of(&format!(r#"{{"button": {number}}}"#));
+            assert_eq!(trigger.button(), button, "{number}");
+            assert!(problems.is_empty(), "{number}");
+        }
+    }
+
+    #[test]
+    fn left_button_without_a_modifier_key_is_refused_with_a_reason() {
+        let (trigger, problems) = trigger_of(r#"{"button": 0}"#);
+
+        assert_eq!(trigger, Trigger::default());
+        assert_eq!(
+            problems,
+            [(
+                "gestureTrigger".to_owned(),
+                "the left button needs a modifier key".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn button_numbers_from_five_to_thirty_one_are_refused_with_a_reason() {
+        let (trigger, problems) = trigger_of(r#"{"button": 5}"#);
+
+        assert_eq!(trigger, Trigger::default());
+        assert_eq!(
+            problems,
+            [(
+                "gestureTrigger".to_owned(),
+                "this button is not supported".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn unknown_button_numbers_are_refused() {
+        let (trigger, problems) = trigger_of(r#"{"button": 40}"#);
+
+        assert_eq!(trigger, Trigger::default());
+        assert_eq!(problems[0].1, "unknown button number");
+    }
+
+    #[test]
+    fn key_triggers_and_modifier_only_triggers_are_refused() {
+        assert_eq!(
+            trigger_of(r#"{"key": 105, "label": "F13"}"#).1[0].1,
+            "key triggers are not supported"
+        );
+        assert_eq!(
+            trigger_of(r#"{"modifiers": ["control"]}"#).1[0].1,
+            "gestureTrigger needs a button number"
+        );
+    }
+
+    #[test]
+    fn unknown_preset_and_unknown_modifier_are_refused() {
+        assert_eq!(
+            trigger_of(r#""fingerDrag""#).1[0].1,
+            "unknown trigger preset"
+        );
+        assert_eq!(
+            trigger_of(r#"{"button": 1, "modifiers": ["hyper"]}"#).1[0].1,
+            "unknown modifier key"
+        );
+    }
+
+    #[test]
+    fn a_trigger_with_modifier_keys_is_reported_and_the_right_button_is_used() {
+        let (trigger, problems) = trigger_of(r#"{"button": 2, "modifiers": ["option"]}"#);
+
+        assert_eq!(trigger, Trigger::default());
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].1.contains("not supported yet"));
+    }
+
+    #[test]
+    fn modifier_preset_is_reported_and_the_right_button_is_used() {
+        let (trigger, problems) = trigger_of(r#""optionPrimaryButtonDrag""#);
+
+        assert_eq!(trigger, Trigger::default());
+        assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn a_trigger_of_the_wrong_type_is_reported_and_the_right_button_is_used() {
+        let (trigger, problems) = trigger_of("42");
+
+        assert_eq!(trigger, Trigger::default());
+        assert_eq!(
+            problems[0].1,
+            "gestureTrigger is neither a preset nor an object"
+        );
     }
 }

@@ -9,7 +9,7 @@ use crate::load_report::describe;
 use crate::profile::{decode_gesture, decode_shortcut, trim, wrong_type};
 use crate::{
     ActionBindings, BoundAction, CustomAction, Gesture, GestureAction, Problem, ProfileErrorReason,
-    SystemFunction,
+    SystemFunction, Trigger, TriggerButton, TriggerModifiers,
 };
 
 const FILE: &str = "settings.json";
@@ -42,6 +42,8 @@ pub(crate) struct Settings {
     pub(crate) gestures_enabled: bool,
     /// The app-specific changes, in file order. A bundle identifier occurs once.
     pub(crate) app_profiles: Vec<AppEntry>,
+    /// The mouse button that starts a gesture.
+    pub(crate) trigger: Trigger,
 }
 
 impl Default for Settings {
@@ -53,6 +55,7 @@ impl Default for Settings {
             direction_tolerance: DIRECTION_TOLERANCE.2,
             gestures_enabled: true,
             app_profiles: Vec::new(),
+            trigger: Trigger::default(),
         }
     }
 }
@@ -122,6 +125,7 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
         direction_tolerance(top.get("directionTolerance"), &mut problems);
     settings.gestures_enabled = gestures_enabled(top.get("gesturesEnabled"), &mut problems);
     settings.app_profiles = app_profiles(top.get("appProfiles"), &shortcuts, &mut problems);
+    settings.trigger = gesture_trigger(top.get("gestureTrigger"), &mut problems);
     Ok((settings, problems))
 }
 
@@ -405,6 +409,92 @@ fn gestures_enabled(value: Option<&Value>, problems: &mut Vec<Problem>) -> bool 
             true
         }
     }
+}
+
+/// `gestureTrigger`: a preset name or an object with `button` and `modifiers`. A trigger that
+/// cannot be used, or that needs modifier keys, which are not supported yet, is reported and gives
+/// the right button.
+fn gesture_trigger(value: Option<&Value>, problems: &mut Vec<Problem>) -> Trigger {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Trigger::default();
+    };
+    match decode_trigger(value) {
+        Ok(trigger) if trigger.modifiers().is_empty() => trigger,
+        Ok(_) => {
+            let reason =
+                "modifier keys of the trigger are not supported yet, the right button is used";
+            problems.push(Problem::new(FILE, "gestureTrigger", reason));
+            Trigger::default()
+        }
+        Err(reason) => {
+            problems.push(Problem::new(FILE, "gestureTrigger", reason));
+            Trigger::default()
+        }
+    }
+}
+
+/// The trigger that a `gestureTrigger` value names. The error is the reason for the report.
+fn decode_trigger(value: &Value) -> std::result::Result<Trigger, &'static str> {
+    if let Some(name) = value.as_str() {
+        let none = TriggerModifiers::default();
+        let option = TriggerModifiers { alt: true, ..none };
+        let control = TriggerModifiers {
+            control: true,
+            ..none
+        };
+        let shift = TriggerModifiers {
+            shift: true,
+            ..none
+        };
+        return match name {
+            "secondaryButtonDrag" => Ok(Trigger::default()),
+            "middleButtonDrag" => trigger_with(TriggerButton::Middle, none),
+            "optionPrimaryButtonDrag" => trigger_with(TriggerButton::Left, option),
+            "controlPrimaryButtonDrag" => trigger_with(TriggerButton::Left, control),
+            "shiftPrimaryButtonDrag" => trigger_with(TriggerButton::Left, shift),
+            _ => Err("unknown trigger preset"),
+        };
+    }
+    let Some(fields) = value.as_object() else {
+        return Err("gestureTrigger is neither a preset nor an object");
+    };
+    if fields.contains_key("key") {
+        return Err("key triggers are not supported");
+    }
+    let Some(number) = fields.get("button").and_then(Value::as_i64) else {
+        return Err("gestureTrigger needs a button number");
+    };
+    let button = match number {
+        0 => TriggerButton::Left,
+        1 => TriggerButton::Right,
+        2 => TriggerButton::Middle,
+        3 => TriggerButton::X1,
+        4 => TriggerButton::X2,
+        5..=31 => return Err("this button is not supported"),
+        _ => return Err("unknown button number"),
+    };
+    let mut modifiers = TriggerModifiers::default();
+    for name in fields
+        .get("modifiers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        match name.as_str() {
+            Some("control" | "command") => modifiers.control = true,
+            Some("option") => modifiers.alt = true,
+            Some("shift") => modifiers.shift = true,
+            _ => return Err("unknown modifier key"),
+        }
+    }
+    trigger_with(button, modifiers)
+}
+
+fn trigger_with(
+    button: TriggerButton,
+    modifiers: TriggerModifiers,
+) -> std::result::Result<Trigger, &'static str> {
+    Trigger::new(button, modifiers).ok_or("the left button needs a modifier key")
 }
 
 /// The entries of `appProfiles`. A repeated bundle identifier, ignoring case, keeps the first
