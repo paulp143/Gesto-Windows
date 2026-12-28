@@ -49,12 +49,11 @@ pub struct HeldModifiers {
 /// A modifier that is needed and already held is neither pressed nor released, because Windows
 /// would otherwise consider it released while it is still held.
 pub fn plan(keys: &KeyCombination, held: HeldModifiers) -> Option<Vec<KeyStroke>> {
-    let modifiers = keys.modifiers();
-    let control = modifiers.command || modifiers.control;
-    let is_printable = matches!(keys.key(), ShortcutKey::Character(_));
-    if is_printable && control && modifiers.option {
+    if !keys.is_sendable() {
         return None;
     }
+    let modifiers = keys.modifiers();
+    let control = modifiers.command || modifiers.control;
     if held.windows
         || (held.control && !control)
         || (held.shift && !modifiers.shift)

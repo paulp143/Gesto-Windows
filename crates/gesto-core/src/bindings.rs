@@ -36,6 +36,16 @@ impl ActionBindings {
         actions.extend(overrides.actions.clone());
         Self { actions }
     }
+    /// A copy that keeps only the bindings for which `keep` returns `true`.
+    pub fn retaining(&self, keep: impl Fn(&Gesture, &BoundAction) -> bool) -> ActionBindings {
+        let actions = self
+            .actions
+            .iter()
+            .filter(|(gesture, action)| keep(gesture, action))
+            .map(|(gesture, action)| (gesture.clone(), action.clone()))
+            .collect();
+        Self { actions }
+    }
 }
 
 #[cfg(test)]
@@ -145,5 +155,42 @@ mod tests {
         assert_eq!(merged.iter().count(), 1);
         assert_eq!(merged.get(&Gesture::new([])), None);
         assert_eq!(merged.get(&Gesture::new([Left])), None);
+    }
+
+    #[test]
+    fn retaining_keeps_only_matching_gestures() {
+        let bindings = ActionBindings::new([
+            (Gesture::new([Down]), built_in(GestureAction::Undo)),
+            (Gesture::new([Up]), built_in(GestureAction::Redo)),
+        ]);
+
+        let kept = bindings.retaining(|gesture, _| *gesture == Gesture::new([Up]));
+
+        assert_eq!(kept.iter().count(), 1);
+        assert_eq!(kept.get(&Gesture::new([Down])), None);
+        assert_eq!(
+            kept.get(&Gesture::new([Up])),
+            Some(&built_in(GestureAction::Redo))
+        );
+    }
+
+    #[test]
+    fn retaining_filters_by_action() {
+        let bindings = ActionBindings::new([
+            (Gesture::new([Down]), built_in(GestureAction::Undo)),
+            (Gesture::new([Up]), reload()),
+        ]);
+
+        let kept = bindings.retaining(|_, action| matches!(action, BoundAction::Custom(_)));
+
+        assert_eq!(kept.iter().count(), 1);
+        assert_eq!(kept.get(&Gesture::new([Up])), Some(&reload()));
+    }
+
+    #[test]
+    fn retaining_nothing_gives_empty_bindings() {
+        let bindings = gesto_reference_bindings();
+
+        assert_eq!(bindings.retaining(|_, _| false).iter().count(), 0);
     }
 }
