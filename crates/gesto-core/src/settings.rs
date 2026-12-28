@@ -412,20 +412,13 @@ fn gestures_enabled(value: Option<&Value>, problems: &mut Vec<Problem>) -> bool 
 }
 
 /// `gestureTrigger`: a preset name or an object with `button` and `modifiers`. A trigger that
-/// cannot be used, or that needs modifier keys, which are not supported yet, is reported and gives
-/// the right button.
+/// cannot be used is reported and gives the right button.
 fn gesture_trigger(value: Option<&Value>, problems: &mut Vec<Problem>) -> Trigger {
     let Some(value) = value.filter(|value| !value.is_null()) else {
         return Trigger::default();
     };
     match decode_trigger(value) {
-        Ok(trigger) if trigger.modifiers().is_empty() => trigger,
-        Ok(_) => {
-            let reason =
-                "modifier keys of the trigger are not supported yet, the right button is used";
-            problems.push(Problem::new(FILE, "gestureTrigger", reason));
-            Trigger::default()
-        }
+        Ok(trigger) => trigger,
         Err(reason) => {
             problems.push(Problem::new(FILE, "gestureTrigger", reason));
             Trigger::default()

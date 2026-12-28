@@ -21,10 +21,21 @@ use crate::daemon::INPUT;
 use gesto_core::TriggerButton;
 
 use crate::input_queue::{InputQueue, MouseEvent, Verdict};
+use crate::modifiers::HeldModifiers;
 
 /// Decides about one mouse message. Injected events always pass, which rules out loops with the
 /// clicks Gesto replays itself.
 pub fn on_mouse(queue: &InputQueue, message: u32, info: &MSLLHOOKSTRUCT) -> Verdict {
+    on_mouse_with(queue, message, info, crate::keyboard::held_modifiers)
+}
+
+/// [`on_mouse`] with the modifier keys that are held given by `held`.
+pub fn on_mouse_with(
+    queue: &InputQueue,
+    message: u32,
+    info: &MSLLHOOKSTRUCT,
+    held: impl FnOnce() -> HeldModifiers,
+) -> Verdict {
     if info.flags & LLMHF_INJECTED != 0 {
         return Verdict::Pass;
     }
@@ -51,7 +62,7 @@ pub fn on_mouse(queue: &InputQueue, message: u32, info: &MSLLHOOKSTRUCT) -> Verd
         }
         _ => return Verdict::Pass,
     };
-    queue.offer(event, info.pt.x, info.pt.y)
+    queue.offer(event, info.pt.x, info.pt.y, held)
 }
 
 /// Tells the hook thread to remove the hook and end.
@@ -180,6 +191,7 @@ mod tests {
 
     use super::*;
     use crate::input_queue::{Phase, RawEvent};
+    use gesto_core::TriggerModifiers;
 
     fn at(x: i32, y: i32) -> MSLLHOOKSTRUCT {
         MSLLHOOKSTRUCT {
@@ -228,6 +240,7 @@ mod tests {
             expected.map(|(phase, x, y)| RawEvent {
                 phase,
                 button: TriggerButton::Right,
+                modifiers: TriggerModifiers::default(),
                 x,
                 y,
             })
@@ -362,5 +375,34 @@ mod tests {
         assert_eq!(on_mouse(&queue, WM_XBUTTONUP, &first), Verdict::Swallow);
         assert_eq!(on_mouse(&queue, WM_XBUTTONDOWN, &second), Verdict::Pass);
         assert_eq!(on_mouse(&queue, WM_XBUTTONUP, &second), Verdict::Pass);
+    }
+
+    #[test]
+    fn a_press_with_the_trigger_modifier_is_swallowed_only_when_exactly_those_keys_are_held() {
+        let queue = attached_queue();
+        let alt = gesto_core::TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+        queue.set_trigger(gesto_core::Trigger::new(TriggerButton::Left, alt).unwrap());
+        let info = at(0, 0);
+        let only_alt = HeldModifiers {
+            alt: true,
+            ..HeldModifiers::default()
+        };
+
+        assert_eq!(
+            on_mouse_with(&queue, WM_LBUTTONDOWN, &info, || only_alt),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            on_mouse_with(&queue, WM_LBUTTONUP, &info, || only_alt),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            on_mouse_with(&queue, WM_LBUTTONDOWN, &info, HeldModifiers::default),
+            Verdict::Pass
+        );
     }
 }

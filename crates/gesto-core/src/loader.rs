@@ -1573,17 +1573,18 @@ mod tests {
     fn a_trigger_with_modifier_keys_is_reported_and_the_right_button_is_used() {
         let (trigger, problems) = trigger_of(r#"{"button": 2, "modifiers": ["option"]}"#);
 
-        assert_eq!(trigger, Trigger::default());
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].1.contains("not supported yet"));
+        assert_eq!(trigger.button(), TriggerButton::Middle);
+        assert!(trigger.modifiers().alt);
+        assert!(problems.is_empty());
     }
 
     #[test]
     fn modifier_preset_is_reported_and_the_right_button_is_used() {
         let (trigger, problems) = trigger_of(r#""optionPrimaryButtonDrag""#);
 
-        assert_eq!(trigger, Trigger::default());
-        assert_eq!(problems.len(), 1);
+        assert_eq!(trigger.button(), TriggerButton::Left);
+        assert!(trigger.modifiers().alt);
+        assert!(problems.is_empty());
     }
 
     #[test]

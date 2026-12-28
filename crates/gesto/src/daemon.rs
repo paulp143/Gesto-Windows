@@ -283,8 +283,16 @@ impl Platform for Win32Platform {
         foreground::foreground_app()
     }
 
-    fn send_shortcut(&mut self, keys: &KeyCombination) -> std::result::Result<(), PlatformError> {
-        keyboard::send(keys, TriggerModifiers::default()).map_err(|_| PlatformError)
+    fn send_shortcut(
+        &mut self,
+        keys: &KeyCombination,
+        trigger: TriggerModifiers,
+    ) -> std::result::Result<(), PlatformError> {
+        keyboard::send(keys, trigger).map_err(|_| PlatformError)
+    }
+
+    fn mask_menu(&mut self) {
+        keyboard::mask_menu();
     }
 
     fn replay_click(
@@ -319,6 +327,7 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
             at,
             scale: display::scale_at(x, y),
             button: event.button,
+            modifiers: event.modifiers,
         },
         Phase::Move => PointerEvent::Move { at },
         Phase::Up => PointerEvent::Up { at },

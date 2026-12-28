@@ -153,8 +153,21 @@ integer from 5 to 80, the default is 20. Values outside the range are clamped.
 ```
 
 The left button needs a modifier key to start a gesture, because a plain left click would delay every
-click. Modifier keys in the trigger, and the presets that have them, are reported and not used yet,
-so the right button applies. Buttons 5 to 31 and key triggers are reported too.
+click. A trigger can hold modifier keys, which are written as `"modifiers"` with the names `"control"`
+(or `"command"`), `"shift"` and `"option"` (alt on Windows):
+
+```json
+{ "gestureTrigger": { "button": 0, "modifiers": ["control"] } }
+```
+
+The trigger starts a gesture only while exactly these keys are held. Another held key, even the
+Windows key, lets the press pass to the app. Buttons 5 to 31 and key triggers are reported and not
+used, and the right button applies in that case.
+
+**Alt as a modifier:** Gesto sends a shortcut with the trigger keys released, and it keeps the menu bar
+closed. In classic programs and in Explorer this works. Modern apps, such as the new Windows editor,
+may still show their key hints in the menu bar. Control and shift are the safer choice for a trigger
+modifier.
 
 A stroke that is open when the trigger changes ends with its old button. The new button applies from
 the next press on.

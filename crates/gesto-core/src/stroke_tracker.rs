@@ -1,4 +1,7 @@
-use crate::{Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration, TriggerButton};
+use crate::{
+    Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration, TriggerButton,
+    TriggerModifiers,
+};
 
 /// One event of the stroke button or the pointer, in physical screen coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,6 +15,8 @@ pub enum PointerEvent {
         scale: f64,
         /// The button that was pressed. A click is repeated with it.
         button: TriggerButton,
+        /// The modifier keys that were held with the button.
+        modifiers: TriggerModifiers,
     },
     /// The pointer moved.
     Move {
@@ -87,7 +92,9 @@ impl StrokeTracker {
     /// Feeds the next event. Points with non-finite coordinates are ignored.
     pub fn handle(&mut self, event: PointerEvent) -> StrokeOutcome {
         match event {
-            PointerEvent::Down { at, scale, button } => {
+            PointerEvent::Down {
+                at, scale, button, ..
+            } => {
                 self.begin(at, scale, button);
                 StrokeOutcome::Pending
             }
@@ -204,6 +211,7 @@ mod tests {
             at: point(x, y),
             scale,
             button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         }
     }
 

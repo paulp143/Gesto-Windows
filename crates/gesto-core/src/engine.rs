@@ -1,6 +1,7 @@
 use crate::{
     BoundAction, Gesture, GesturePoint, KeyCombination, PointerEvent, ProfileCatalog,
-    RecognizerConfiguration, StrokeOutcome, StrokeTracker, TriggerButton, windows_shortcut,
+    RecognizerConfiguration, StrokeOutcome, StrokeTracker, TriggerButton, TriggerModifiers,
+    windows_shortcut,
 };
 
 /// What the engine runs with: the bindings of every app and the recognizer.
@@ -22,8 +23,12 @@ pub trait Platform {
     /// cannot be determined.
     fn foreground_app(&mut self) -> Option<String>;
 
-    /// Sends a shortcut to the frontmost app.
-    fn send_shortcut(&mut self, keys: &KeyCombination) -> Result<(), PlatformError>;
+    /// Sends a shortcut to the frontmost app, while the modifier keys of the trigger are held.
+    fn send_shortcut(
+        &mut self,
+        keys: &KeyCombination,
+        trigger: TriggerModifiers,
+    ) -> Result<(), PlatformError>;
 
     /// Repeats the click of `button` that was held back until the stroke was over.
     fn replay_click(
@@ -31,6 +36,10 @@ pub trait Platform {
         button: TriggerButton,
         at: GesturePoint,
     ) -> Result<(), PlatformError>;
+
+    /// Keeps the menu bar of the frontmost app closed after a stroke that held Alt. Only the
+    /// platform knows how to do that.
+    fn mask_menu(&mut self);
 
     /// Extends the trail to `to`, or begins it at `start`. Must not block.
     fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint);
@@ -65,6 +74,8 @@ pub struct Engine<P> {
     /// Set by `configure`, taken at the next press, so that a stroke ends with the settings it
     /// began with.
     pending: Option<EngineConfiguration>,
+    /// The modifier keys held with the press of the current stroke.
+    stroke_modifiers: TriggerModifiers,
 }
 
 impl<P: Platform> Engine<P> {
@@ -75,6 +86,7 @@ impl<P: Platform> Engine<P> {
             catalog: configuration.catalog,
             platform,
             pending: None,
+            stroke_modifiers: TriggerModifiers::default(),
         }
     }
 
@@ -96,6 +108,12 @@ impl<P: Platform> Engine<P> {
             PointerEvent::Move { at } => Some(at),
             _ => None,
         };
+        if let PointerEvent::Down { modifiers, .. } = event {
+            self.stroke_modifiers = modifiers;
+            if modifiers.alt {
+                self.platform.mask_menu();
+            }
+        }
         // Every other event ends a visible trail, which must be gone before anything else happens.
         if moved_to.is_none() && self.tracker.trail_start().is_some() {
             self.platform.hide_trail();
@@ -106,7 +124,7 @@ impl<P: Platform> Engine<P> {
         {
             self.platform.draw_trail(start, to);
         }
-        match stroke {
+        let result = match stroke {
             StrokeOutcome::Pending => Outcome::Pending,
             StrokeOutcome::Discarded => Outcome::Discarded,
             StrokeOutcome::Click { at, button } => outcome(
@@ -114,7 +132,17 @@ impl<P: Platform> Engine<P> {
                 Outcome::ClickReplayed,
             ),
             StrokeOutcome::Recognized(gesture) => self.perform(&gesture),
+        };
+        // A stroke without a shortcut must not open the menu bar when Alt is released.
+        if self.stroke_modifiers.alt
+            && matches!(
+                result,
+                Outcome::ClickReplayed | Outcome::Discarded | Outcome::Unbound
+            )
+        {
+            self.platform.mask_menu();
         }
+        result
     }
 
     fn perform(&mut self, gesture: &Gesture) -> Outcome {
@@ -129,7 +157,13 @@ impl<P: Platform> Engine<P> {
             Some(BoundAction::System(_) | BoundAction::ActivateApp(_)) | None => None,
         };
         match keys {
-            Some(keys) => outcome(self.platform.send_shortcut(keys), Outcome::Performed),
+            Some(keys) => {
+                let trigger = self.stroke_modifiers;
+                outcome(
+                    self.platform.send_shortcut(keys, trigger),
+                    Outcome::Performed,
+                )
+            }
             None => Outcome::Unbound,
         }
     }
@@ -178,6 +212,7 @@ mod tests {
                 at: START,
                 scale: 1.0,
                 button: TriggerButton::Right,
+                modifiers: TriggerModifiers::default(),
             });
             engine.handle(PointerEvent::Move { at: end });
             engine.handle(PointerEvent::Up { at: end })
@@ -192,6 +227,7 @@ mod tests {
         ForegroundApp,
         Send(KeyCombination),
         Click(TriggerButton, GesturePoint),
+        MaskMenu,
     }
 
     #[derive(Default)]
@@ -223,8 +259,16 @@ mod tests {
             self.app.map(str::to_owned)
         }
 
-        fn send_shortcut(&mut self, keys: &KeyCombination) -> Result<(), PlatformError> {
+        fn send_shortcut(
+            &mut self,
+            keys: &KeyCombination,
+            _trigger: TriggerModifiers,
+        ) -> Result<(), PlatformError> {
             self.record(Call::Send(keys.clone()))
+        }
+
+        fn mask_menu(&mut self) {
+            self.calls.push(Call::MaskMenu);
         }
 
         fn replay_click(
@@ -264,7 +308,8 @@ mod tests {
             engine.handle(PointerEvent::Down {
                 at,
                 scale: 1.0,
-                button: TriggerButton::Right
+                button: TriggerButton::Right,
+                modifiers: TriggerModifiers::default()
             }),
             Outcome::Pending
         );
@@ -298,6 +343,11 @@ mod tests {
         at: START,
         scale: 1.0,
         button: TriggerButton::Right,
+        modifiers: TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: false,
+        },
     };
 
     #[test]
@@ -492,6 +542,7 @@ mod tests {
             at: START,
             scale: 1.0,
             button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         });
 
         assert_eq!(engine.handle(PointerEvent::Cancel), Outcome::Discarded);
@@ -534,6 +585,7 @@ mod tests {
             at: START,
             scale: 1.0,
             button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         });
         engine.handle(PointerEvent::Move { at: left });
         engine.configure(EngineConfiguration {
@@ -558,6 +610,7 @@ mod tests {
             at: START,
             scale: 1.0,
             button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         });
         engine.handle(PointerEvent::Move { at: end });
         engine.configure(EngineConfiguration {
@@ -574,6 +627,7 @@ mod tests {
             at: START,
             scale: 1.0,
             button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         });
         engine.handle(PointerEvent::Move { at: end });
         assert_eq!(
@@ -593,5 +647,33 @@ mod tests {
         engine.configure(bundled_configuration());
 
         assert_eq!(draw(&mut engine, &[Left]), Outcome::Performed);
+    }
+
+    #[test]
+    fn alt_trigger_masks_the_menu_on_the_press_and_after_a_stroke_without_shortcut() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        let alt = TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: alt,
+        });
+        engine.handle(PointerEvent::Up { at: START });
+
+        assert_eq!(
+            platform.calls,
+            [
+                Call::MaskMenu,
+                Call::Click(TriggerButton::Right, START),
+                Call::MaskMenu,
+            ]
+        );
     }
 }

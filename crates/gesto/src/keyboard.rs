@@ -187,6 +187,17 @@ fn virtual_key(key: ShortcutKey) -> Option<(VIRTUAL_KEY, bool)> {
     Some(key)
 }
 
+/// Presses and releases the mask key, which keeps Windows from opening the menu bar when Alt is
+/// released after a stroke.
+pub fn mask_menu() {
+    let layout = foreground_layout();
+    let inputs: Vec<INPUT> = mask()
+        .into_iter()
+        .map(|stroke| keyboard_input(stroke, layout))
+        .collect();
+    send_input(&inputs);
+}
+
 /// Sends a shortcut to the foreground window, while the trigger keys are held as described in [`plan`]. Fails if [`plan`] refuses it or Windows does not
 /// accept every event. Windows does not report that a window with administrator rights ignored it.
 pub fn send(keys: &KeyCombination, trigger: TriggerModifiers) -> Result<()> {
@@ -215,7 +226,8 @@ pub fn send(keys: &KeyCombination, trigger: TriggerModifiers) -> Result<()> {
     Err(error)
 }
 
-fn held_modifiers() -> HeldModifiers {
+/// The modifier keys that are down right now.
+pub fn held_modifiers() -> HeldModifiers {
     HeldModifiers {
         control: is_held(VK_CONTROL),
         shift: is_held(VK_SHIFT),

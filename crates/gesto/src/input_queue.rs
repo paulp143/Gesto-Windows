@@ -4,7 +4,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicUsize, Ordering};
 use std::thread::Thread;
 
-use gesto_core::{Trigger, TriggerButton};
+use gesto_core::{Trigger, TriggerButton, TriggerModifiers};
+
+use crate::modifiers::HeldModifiers;
 
 /// Number of events the ring holds.
 const CAPACITY: usize = 1024;
@@ -29,6 +31,8 @@ pub struct RawEvent {
     pub phase: Phase,
     /// The button of the press. The other phases carry the button of their stroke.
     pub button: TriggerButton,
+    /// The modifier keys held with the press. The other phases carry none.
+    pub modifiers: TriggerModifiers,
     /// Horizontal position in pixels.
     pub x: i32,
     /// Vertical position in pixels.
@@ -77,9 +81,37 @@ fn button_of(bit: u8) -> TriggerButton {
     }
 }
 
+/// Whether exactly the modifier keys of the trigger are held. A trigger without modifier keys
+/// accepts every press without reading the keys, and a further key, even the Windows key, lets the
+/// press pass.
+fn modifiers_are_held(trigger: TriggerModifiers, held: impl FnOnce() -> HeldModifiers) -> bool {
+    if trigger.is_empty() {
+        return true;
+    }
+    let held = held();
+    !held.windows
+        && held.control == trigger.control
+        && held.shift == trigger.shift
+        && held.alt == trigger.alt
+}
+
+/// The bits of the modifier keys in the masks of the queue.
+fn modifier_bits(modifiers: TriggerModifiers) -> u8 {
+    u8::from(modifiers.control) | u8::from(modifiers.shift) << 1 | u8::from(modifiers.alt) << 2
+}
+
+fn modifiers_of(bits: u8) -> TriggerModifiers {
+    TriggerModifiers {
+        control: bits & 1 != 0,
+        shift: bits & 2 != 0,
+        alt: bits & 4 != 0,
+    }
+}
+
 struct Slot {
     phase: AtomicU8,
     button: AtomicU8,
+    modifiers: AtomicU8,
     x: AtomicI32,
     y: AtomicI32,
 }
@@ -89,6 +121,7 @@ impl Slot {
         Self {
             phase: AtomicU8::new(0),
             button: AtomicU8::new(0),
+            modifiers: AtomicU8::new(0),
             x: AtomicI32::new(0),
             y: AtomicI32::new(0),
         }
@@ -103,6 +136,8 @@ impl Slot {
         };
         self.phase.store(phase, Ordering::Relaxed);
         self.button.store(bit(event.button), Ordering::Relaxed);
+        self.modifiers
+            .store(modifier_bits(event.modifiers), Ordering::Relaxed);
         self.x.store(event.x, Ordering::Relaxed);
         self.y.store(event.y, Ordering::Relaxed);
     }
@@ -117,6 +152,7 @@ impl Slot {
         RawEvent {
             phase,
             button: button_of(self.button.load(Ordering::Relaxed)),
+            modifiers: modifiers_of(self.modifiers.load(Ordering::Relaxed)),
             x: self.x.load(Ordering::Relaxed),
             y: self.y.load(Ordering::Relaxed),
         }
@@ -146,6 +182,8 @@ pub struct InputQueue {
     damaged: AtomicBool,
     /// The bit of the button that starts strokes. Set from the settings, read by the hook thread.
     trigger: AtomicU8,
+    /// The modifier keys of the trigger, as bits.
+    trigger_modifiers: AtomicU8,
 }
 
 impl Default for InputQueue {
@@ -172,6 +210,7 @@ impl InputQueue {
             damaged: AtomicBool::new(false),
             // The bit of the right button, the trigger until the settings say otherwise.
             trigger: AtomicU8::new(1 << 1),
+            trigger_modifiers: AtomicU8::new(0),
         }
     }
 
@@ -179,6 +218,8 @@ impl InputQueue {
     /// pass. A stroke that is open keeps its button until its release.
     pub fn set_trigger(&self, trigger: Trigger) {
         self.trigger.store(bit(trigger.button()), Ordering::Relaxed);
+        self.trigger_modifiers
+            .store(modifier_bits(trigger.modifiers()), Ordering::Relaxed);
     }
 
     /// Registers the recognition thread, which is woken after every queued event. Until then all
@@ -195,12 +236,21 @@ impl InputQueue {
     /// so that a lost release cannot leave a stale bit behind. A release is swallowed when its
     /// press was, and it ends the stroke only if its button began it. A stroke that lost movement
     /// ends as [`Phase::Cancel`], so it can never trigger a wrong action.
-    pub fn offer(&self, event: MouseEvent, x: i32, y: i32) -> Verdict {
+    ///
+    /// `held` tells which modifier keys are down. It is called only for a press of the trigger
+    /// button, and only if the trigger has modifier keys.
+    pub fn offer(
+        &self,
+        event: MouseEvent,
+        x: i32,
+        y: i32,
+        held: impl FnOnce() -> HeldModifiers,
+    ) -> Verdict {
         let Some(consumer) = self.consumer.get() else {
             return Verdict::Pass;
         };
         match event {
-            MouseEvent::Press(button) => self.press(consumer, button, x, y),
+            MouseEvent::Press(button) => self.press(consumer, button, x, y, held),
             MouseEvent::Move => {
                 if self.owner.load(Ordering::Relaxed) != 0 {
                     if self.has_spare_slot() {
@@ -209,6 +259,7 @@ impl InputQueue {
                             RawEvent {
                                 phase: Phase::Move,
                                 button: button_of(self.owner.load(Ordering::Relaxed)),
+                                modifiers: TriggerModifiers::default(),
                                 x,
                                 y,
                             },
@@ -228,9 +279,20 @@ impl InputQueue {
         self.damaged.store(true, Ordering::Relaxed);
     }
 
-    fn press(&self, consumer: &Thread, button: TriggerButton, x: i32, y: i32) -> Verdict {
+    fn press(
+        &self,
+        consumer: &Thread,
+        button: TriggerButton,
+        x: i32,
+        y: i32,
+        held: impl FnOnce() -> HeldModifiers,
+    ) -> Verdict {
         let bit = bit(button);
-        if bit != self.trigger.load(Ordering::Relaxed) || !self.has_spare_slot() {
+        let modifiers = modifiers_of(self.trigger_modifiers.load(Ordering::Relaxed));
+        let fits = bit == self.trigger.load(Ordering::Relaxed)
+            && self.has_spare_slot()
+            && modifiers_are_held(modifiers, held);
+        if !fits {
             // The ring is full, so the press passes and the stroke of this button is dropped, as it
             // was before. Nothing more is queued for it.
             self.swallowed.fetch_and(!bit, Ordering::Relaxed);
@@ -247,6 +309,7 @@ impl InputQueue {
             RawEvent {
                 phase: Phase::Down,
                 button,
+                modifiers,
                 x,
                 y,
             },
@@ -271,6 +334,7 @@ impl InputQueue {
                 RawEvent {
                     phase,
                     button,
+                    modifiers: TriggerModifiers::default(),
                     x,
                     y,
                 },
@@ -299,6 +363,7 @@ impl InputQueue {
                 RawEvent {
                     phase: Phase::Cancel,
                     button: button_of(owner),
+                    modifiers: TriggerModifiers::default(),
                     x: 0,
                     y: 0,
                 },
@@ -346,10 +411,16 @@ mod tests {
     /// Far longer than any healthy wake-up takes, so only a lost one reaches it.
     const WAKE_TIMEOUT: Duration = Duration::from_secs(20);
 
+    /// No modifier key is held.
+    fn no_keys() -> HeldModifiers {
+        HeldModifiers::default()
+    }
+
     fn event_of(phase: Phase, button: TriggerButton, x: i32, y: i32) -> RawEvent {
         RawEvent {
             phase,
             button,
+            modifiers: TriggerModifiers::default(),
             x,
             y,
         }
@@ -359,6 +430,7 @@ mod tests {
         RawEvent {
             phase,
             button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
             x,
             y,
         }
@@ -367,9 +439,9 @@ mod tests {
     /// Offers the event that a [`RawEvent`] phase stands for, with the right button.
     fn offer(queue: &InputQueue, phase: Phase, x: i32, y: i32) -> Verdict {
         match phase {
-            Phase::Down => queue.offer(MouseEvent::Press(TriggerButton::Right), x, y),
-            Phase::Move => queue.offer(MouseEvent::Move, x, y),
-            Phase::Up => queue.offer(MouseEvent::Release(TriggerButton::Right), x, y),
+            Phase::Down => queue.offer(MouseEvent::Press(TriggerButton::Right), x, y, no_keys),
+            Phase::Move => queue.offer(MouseEvent::Move, x, y, no_keys),
+            Phase::Up => queue.offer(MouseEvent::Release(TriggerButton::Right), x, y, no_keys),
             Phase::Cancel => {
                 queue.damage();
                 Verdict::Pass
@@ -789,11 +861,11 @@ mod tests {
     }
 
     fn press(queue: &InputQueue, button: TriggerButton) -> Verdict {
-        queue.offer(MouseEvent::Press(button), 0, 0)
+        queue.offer(MouseEvent::Press(button), 0, 0, no_keys)
     }
 
     fn release(queue: &InputQueue, button: TriggerButton) -> Verdict {
-        queue.offer(MouseEvent::Release(button), 0, 0)
+        queue.offer(MouseEvent::Release(button), 0, 0, no_keys)
     }
 
     #[test]
@@ -882,7 +954,7 @@ mod tests {
         let queue = attached_queue();
         queue.set_trigger(Trigger::new(TriggerButton::Middle, Default::default()).unwrap());
         press(&queue, TriggerButton::Middle);
-        queue.offer(MouseEvent::Move, 3, 4);
+        queue.offer(MouseEvent::Move, 3, 4, no_keys);
         release(&queue, TriggerButton::Middle);
 
         assert_eq!(
@@ -923,5 +995,89 @@ mod tests {
                 event_of(Phase::Down, TriggerButton::Right, 0, 0),
             ]
         );
+    }
+
+    fn held(control: bool, shift: bool, alt: bool, windows: bool) -> HeldModifiers {
+        HeldModifiers {
+            control,
+            shift,
+            alt,
+            windows,
+        }
+    }
+
+    fn alt_trigger(queue: &InputQueue) {
+        let alt = TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+        queue.set_trigger(Trigger::new(TriggerButton::Left, alt).unwrap());
+    }
+
+    #[test]
+    fn trigger_with_alt_needs_exactly_alt_to_be_held() {
+        let queue = attached_queue();
+        alt_trigger(&queue);
+
+        assert_eq!(
+            queue.offer(MouseEvent::Press(TriggerButton::Left), 0, 0, || held(
+                false, false, true, false
+            )),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            queue.offer(MouseEvent::Press(TriggerButton::Left), 0, 0, || held(
+                false, false, false, false
+            )),
+            Verdict::Pass
+        );
+        assert_eq!(
+            queue.offer(MouseEvent::Press(TriggerButton::Left), 0, 0, || held(
+                false, true, true, false
+            )),
+            Verdict::Pass
+        );
+        assert_eq!(
+            queue.offer(MouseEvent::Press(TriggerButton::Left), 0, 0, || held(
+                false, false, true, true
+            )),
+            Verdict::Pass
+        );
+    }
+
+    #[test]
+    fn the_press_carries_the_trigger_modifiers_and_its_release_still_pairs() {
+        let queue = attached_queue();
+        alt_trigger(&queue);
+        queue.offer(MouseEvent::Press(TriggerButton::Left), 0, 0, || {
+            held(false, false, true, false)
+        });
+        queue.offer(MouseEvent::Release(TriggerButton::Left), 0, 0, no_keys);
+
+        let events = drained(&queue);
+        assert_eq!(events.len(), 2);
+        assert!(events[0].modifiers.alt);
+        assert_eq!(events[1].modifiers, TriggerModifiers::default());
+    }
+
+    #[test]
+    fn a_trigger_without_modifier_keys_does_not_read_them() {
+        let queue = attached_queue();
+        queue.set_trigger(Trigger::default());
+
+        let verdict = queue.offer(MouseEvent::Press(TriggerButton::Right), 0, 0, || {
+            panic!("the keys are read only for a trigger with modifier keys")
+        });
+
+        assert_eq!(verdict, Verdict::Swallow);
+    }
+
+    #[test]
+    fn a_release_without_a_swallowed_press_passes_even_with_a_modifier_trigger() {
+        let queue = attached_queue();
+        alt_trigger(&queue);
+
+        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Pass);
     }
 }
