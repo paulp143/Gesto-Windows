@@ -154,7 +154,7 @@ pub struct Tray {
     settle_at: Option<Instant>,
 }
 
-/// How long the settings folder must be quiet before it is read. Editors write a file in several
+/// How long after the first change the settings folder is read. Editors write a file in several
 /// steps, and a read in the middle would see half of it.
 const SETTLE: Duration = Duration::from_millis(150);
 
@@ -165,7 +165,7 @@ pub enum TrayEvent {
     Command(Command),
     /// The watched folder changed. The caller rearms the watch and asks for [`Tray::settle`].
     FilesChanged,
-    /// The folder has been quiet for [`SETTLE`], since the last [`Tray::settle`].
+    /// [`SETTLE`] has passed since the first change that asked for [`Tray::settle`].
     FilesSettled,
     /// The window was asked to close, so the loop ends.
     Closed,
@@ -239,6 +239,16 @@ impl Tray {
     ) -> Result<TrayEvent> {
         let mut message = MSG::default();
         loop {
+            // Messages are taken before anything else, so that a handle that stays signaled cannot
+            // starve the menu, the icon timer or the events of other processes.
+            // SAFETY: The pointer refers to a live local variable, and the window is not named.
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if message.message == WM_QUIT {
+                    return Ok(TrayEvent::Closed);
+                }
+                // SAFETY: The message was just received.
+                unsafe { DispatchMessageW(&message) };
+            }
             if self.signals.closed.get() {
                 return Ok(TrayEvent::Closed);
             }
@@ -292,15 +302,7 @@ impl Tray {
             if result.0 < WAIT_OBJECT_0.0 + count {
                 return Ok(TrayEvent::FilesChanged);
             }
-            // Messages are waiting: they set the flags above, or quit the loop.
-            // SAFETY: The pointer refers to a live local variable, and the window is not named.
-            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
-                if message.message == WM_QUIT {
-                    return Ok(TrayEvent::Closed);
-                }
-                // SAFETY: The message was just received.
-                unsafe { DispatchMessageW(&message) };
-            }
+            // Messages are waiting: the loop takes them first and then looks at the flags.
         }
     }
 
@@ -316,8 +318,8 @@ impl Tray {
         }
     }
 
-    /// Starts the settle time: the folder is read once it has been quiet for [`SETTLE`]. Changes
-    /// that come in the meantime do not extend it.
+    /// Starts the settle time: the folder is read [`SETTLE`] later. Changes that come in the
+    /// meantime do not extend it.
     pub fn settle(&mut self) {
         if self.settle_at.is_none() {
             self.settle_at = Some(Instant::now() + SETTLE);
@@ -522,6 +524,8 @@ unsafe extern "system" fn window_procedure(
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::CreateEventW;
     use windows::Win32::UI::WindowsAndMessaging::{
         IsWindow, PM_REMOVE, PeekMessageW, SendMessageW, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
     };
@@ -679,5 +683,37 @@ mod tests {
         assert_eq!(event, TrayEvent::FilesSettled);
         assert!(started.elapsed() >= SETTLE / 2);
         assert_eq!(tray.settle_at, None);
+    }
+
+    #[test]
+    fn a_handle_that_stays_signaled_does_not_starve_messages_or_the_settle_time() {
+        // SAFETY: A manual-reset event that starts signaled, closed at the end of the test.
+        let signaled = unsafe { CreateEventW(None, true, true, PCWSTR::null()) }
+            .expect("the event is created");
+        let mut tray = tray();
+        tray.settle();
+        let started = Instant::now();
+
+        loop {
+            match tray.next_event(state, Some(signaled)).expect("an event") {
+                TrayEvent::FilesChanged => {}
+                TrayEvent::FilesSettled => break,
+                other => panic!("unexpected event {other:?}"),
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the settle time never came"
+            );
+        }
+        assert_eq!(tray.settle_at, None);
+        // SAFETY: The window is alive.
+        unsafe { PostMessageW(Some(tray.window), WM_CLOSE, WPARAM(0), LPARAM(0)) }
+            .expect("the message is posted");
+
+        let event = tray.next_event(state, Some(signaled)).expect("an event");
+
+        assert_eq!(event, TrayEvent::Closed);
+        // SAFETY: The event was created above and is closed once.
+        unsafe { CloseHandle(signaled) }.expect("the event is closed");
     }
 }
