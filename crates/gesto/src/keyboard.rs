@@ -34,7 +34,7 @@ pub struct KeyStroke {
 /// sees only the shortcut. Alt is released behind a mask key, which keeps Windows from opening the
 /// menu bar. Afterwards the released keys are pressed again, in reverse order, and the mask follows
 /// again. Windows also releases Control when the right Alt of AltGr is released, so a shortcut with
-/// Control presses it itself after an Alt release.
+/// Control then presses it itself and presses the held Control key again afterwards.
 ///
 /// `None` if [`shortcut_strokes`] refuses the shortcut, or if a held key belongs neither to the
 /// shortcut nor to the trigger.
@@ -69,8 +69,11 @@ pub fn plan(
         released.extend(side_keys(Group::Alt, held));
         released_alt = true;
     }
+    // Releasing the right Alt of AltGr also releases Control in Windows, although the user still
+    // holds it. Only then does the shortcut press Control itself.
+    let altgr = released_alt && held.right_alt && held.control && control_needed;
     let remaining = HeldModifiers {
-        control: held.control && !released_control && !(released_alt && control_needed),
+        control: held.control && !released_control && !altgr,
         shift: held.shift && !released_shift,
         alt: held.alt && !released_alt,
         windows: false,
@@ -84,6 +87,10 @@ pub fn plan(
     }
     strokes.extend(released_strokes(&released, true));
     strokes.extend(shortcut);
+    if altgr && !released_control {
+        // The shortcut released Control again, so the keys the user holds are pressed anew.
+        strokes.extend(released_strokes(&side_keys(Group::Control, held), false));
+    }
     strokes.extend(released_strokes(&released, false));
     if released_alt {
         strokes.extend(mask());
@@ -686,9 +693,13 @@ mod tests {
 
     #[test]
     fn altgr_releases_control_too_so_the_shortcut_presses_it_again() {
+        // AltGr is the right Alt together with a left Control that Windows presses on its own.
         let held = HeldModifiers {
             control: true,
-            ..HELD_ALT
+            left_control: true,
+            alt: true,
+            right_alt: true,
+            ..HeldModifiers::default()
         };
         let copy = VIRTUAL_KEY(u16::from(b'C'));
 
@@ -697,11 +708,43 @@ mod tests {
             Some(vec![
                 mask_down(),
                 mask_up(),
-                up(VK_LMENU),
+                extended(up(VK_RMENU)),
                 down(VK_CONTROL),
                 down(copy),
                 up(copy),
                 up(VK_CONTROL),
+                down(VK_LCONTROL),
+                extended(down(VK_RMENU)),
+                mask_down(),
+                mask_up(),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_left_alt_with_a_held_control_leaves_control_alone() {
+        let held = HeldModifiers {
+            control: true,
+            left_control: true,
+            alt: true,
+            left_alt: true,
+            ..HeldModifiers::default()
+        };
+        let both = TriggerModifiers {
+            control: true,
+            shift: false,
+            alt: true,
+        };
+        let copy = VIRTUAL_KEY(u16::from(b'C'));
+
+        assert_eq!(
+            plan(&character("control", 'c'), held, both),
+            Some(vec![
+                mask_down(),
+                mask_up(),
+                up(VK_LMENU),
+                down(copy),
+                up(copy),
                 down(VK_LMENU),
                 mask_down(),
                 mask_up(),
