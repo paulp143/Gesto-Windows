@@ -26,6 +26,7 @@ mod stroke_tracker;
 mod stroke_trail;
 mod trail_arrow;
 mod trail_planner;
+mod trigger;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
@@ -50,3 +51,4 @@ pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
 pub use trail_arrow::{Heading, TrailArrow};
 pub use trail_planner::{TrailFrame, TrailPlanner};
+pub use trigger::TriggerButton;

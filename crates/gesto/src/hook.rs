@@ -17,7 +17,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Error, Result};
 
 use crate::daemon::INPUT;
-use crate::input_queue::{InputQueue, Phase, RawEvent, Verdict};
+use gesto_core::TriggerButton;
+
+use crate::input_queue::{InputQueue, MouseEvent, Verdict};
 
 /// Decides about one mouse message. Injected events always pass, which rules out loops with the
 /// clicks Gesto replays itself.
@@ -25,17 +27,13 @@ pub fn on_mouse(queue: &InputQueue, message: u32, info: &MSLLHOOKSTRUCT) -> Verd
     if info.flags & LLMHF_INJECTED != 0 {
         return Verdict::Pass;
     }
-    let phase = match message {
-        WM_MOUSEMOVE => Phase::Move,
-        WM_RBUTTONDOWN => Phase::Down,
-        WM_RBUTTONUP => Phase::Up,
+    let event = match message {
+        WM_MOUSEMOVE => MouseEvent::Move,
+        WM_RBUTTONDOWN => MouseEvent::Press(TriggerButton::Right),
+        WM_RBUTTONUP => MouseEvent::Release(TriggerButton::Right),
         _ => return Verdict::Pass,
     };
-    queue.offer(RawEvent {
-        phase,
-        x: info.pt.x,
-        y: info.pt.y,
-    })
+    queue.offer(event, info.pt.x, info.pt.y)
 }
 
 /// Tells the hook thread to remove the hook and end.
@@ -163,6 +161,7 @@ mod tests {
     use windows::core::Owned;
 
     use super::*;
+    use crate::input_queue::{Phase, RawEvent};
 
     fn at(x: i32, y: i32) -> MSLLHOOKSTRUCT {
         MSLLHOOKSTRUCT {

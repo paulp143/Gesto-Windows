@@ -10,8 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 gesto-core = { path = "../gesto-core" }
+
+[target.'cfg(windows)'.dependencies]
 windows = { version = "0.101.0", default-features = false, features = [
     "std",
     "Foundation_Numerics",

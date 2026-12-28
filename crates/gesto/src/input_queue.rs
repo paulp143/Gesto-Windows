@@ -4,6 +4,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicUsize, Ordering};
 use std::thread::Thread;
 
+use gesto_core::TriggerButton;
+
 /// Number of events the ring holds.
 const CAPACITY: usize = 1024;
 
@@ -38,6 +40,28 @@ pub enum Verdict {
     Pass,
     /// The event stops here.
     Swallow,
+}
+
+/// A mouse event as the hook reports it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MouseEvent {
+    /// A button went down.
+    Press(TriggerButton),
+    /// The pointer moved.
+    Move,
+    /// A button came up.
+    Release(TriggerButton),
+}
+
+/// The bit of `button` in the masks of the queue.
+fn bit(button: TriggerButton) -> u8 {
+    1 << match button {
+        TriggerButton::Left => 0,
+        TriggerButton::Right => 1,
+        TriggerButton::Middle => 2,
+        TriggerButton::X1 => 3,
+        TriggerButton::X2 => 4,
+    }
 }
 
 struct Slot {
@@ -95,8 +119,12 @@ pub struct InputQueue {
     head: AtomicUsize,
     /// Index of the next slot to fill. Written only by the hook thread.
     tail: AtomicUsize,
-    /// A swallowed `Down` is waiting for its `Up`. Used only by the hook thread.
-    in_stroke: AtomicBool,
+    /// The buttons whose press was swallowed, as bits. Their releases are swallowed too. Used only
+    /// by the hook thread.
+    swallowed: AtomicU8,
+    /// The button that began the open stroke, as its bit, or 0 without a stroke. Used only by the
+    /// hook thread.
+    owner: AtomicU8,
     /// The current stroke lost movement. Used only by the hook thread.
     damaged: AtomicBool,
 }
@@ -120,7 +148,8 @@ impl InputQueue {
             slots: [const { Slot::new() }; CAPACITY],
             head: AtomicUsize::new(index),
             tail: AtomicUsize::new(index),
-            in_stroke: AtomicBool::new(false),
+            swallowed: AtomicU8::new(0),
+            owner: AtomicU8::new(0),
             damaged: AtomicBool::new(false),
         }
     }
@@ -131,65 +160,112 @@ impl InputQueue {
         let _ = self.consumer.set(consumer);
     }
 
-    /// Decides about an event and queues it if it belongs to a stroke. Only the hook thread may
-    /// call this.
+    /// Decides about a mouse event and queues it if it belongs to a stroke. Only the hook thread
+    /// may call this.
     ///
-    /// Movement always passes. A click passes completely if the ring is too full for it. A stroke
-    /// that lost movement ends as [`Phase::Cancel`], so it can never trigger a wrong action. An
-    /// offered [`Phase::Cancel`] marks the current stroke the same way.
-    pub fn offer(&self, event: RawEvent) -> Verdict {
+    /// Movement always passes. A press is swallowed and begins a stroke if the ring has room for it
+    /// and for the release. Each press sets or clears the bit of its button, also when it passes,
+    /// so that a lost release cannot leave a stale bit behind. A release is swallowed when its
+    /// press was, and it ends the stroke only if its button began it. A stroke that lost movement
+    /// ends as [`Phase::Cancel`], so it can never trigger a wrong action.
+    pub fn offer(&self, event: MouseEvent, x: i32, y: i32) -> Verdict {
         let Some(consumer) = self.consumer.get() else {
             return Verdict::Pass;
         };
-        match event.phase {
-            Phase::Down => {
-                let accepted = self.has_spare_slot();
-                self.in_stroke.store(accepted, Ordering::Relaxed);
-                if !accepted {
-                    return Verdict::Pass;
-                }
-                self.damaged.store(false, Ordering::Relaxed);
-                self.push(consumer, event);
-                Verdict::Swallow
-            }
-            Phase::Move => {
-                if self.in_stroke.load(Ordering::Relaxed) {
+        match event {
+            MouseEvent::Press(button) => self.press(consumer, button, x, y),
+            MouseEvent::Move => {
+                if self.owner.load(Ordering::Relaxed) != 0 {
                     if self.has_spare_slot() {
-                        self.push(consumer, event);
+                        self.push(
+                            consumer,
+                            RawEvent {
+                                phase: Phase::Move,
+                                x,
+                                y,
+                            },
+                        );
                     } else {
-                        self.damaged.store(true, Ordering::Relaxed);
+                        self.damage();
                     }
                 }
                 Verdict::Pass
             }
-            Phase::Up => {
-                if !self.in_stroke.load(Ordering::Relaxed) {
-                    return Verdict::Pass;
-                }
-                self.in_stroke.store(false, Ordering::Relaxed);
-                let phase = if self.damaged.load(Ordering::Relaxed) {
-                    Phase::Cancel
-                } else {
-                    Phase::Up
-                };
-                // Always fits: `Down` and `Move` leave one slot free.
-                self.push(consumer, RawEvent { phase, ..event });
-                Verdict::Swallow
-            }
-            Phase::Cancel => {
-                self.damaged.store(true, Ordering::Relaxed);
-                Verdict::Pass
-            }
+            MouseEvent::Release(button) => self.release(consumer, button, x, y),
         }
     }
 
-    /// Ends an open stroke so that it triggers nothing. Only the hook thread may call this.
+    /// Marks the open stroke as one that lost movement, so that it ends as [`Phase::Cancel`].
+    pub fn damage(&self) {
+        self.damaged.store(true, Ordering::Relaxed);
+    }
+
+    fn press(&self, consumer: &Thread, button: TriggerButton, x: i32, y: i32) -> Verdict {
+        let bit = bit(button);
+        if !self.has_spare_slot() {
+            // The ring is full, so the press passes and the stroke of this button is dropped, as it
+            // was before. Nothing more is queued for it.
+            self.swallowed.fetch_and(!bit, Ordering::Relaxed);
+            if self.owner.load(Ordering::Relaxed) == bit {
+                self.owner.store(0, Ordering::Relaxed);
+            }
+            return Verdict::Pass;
+        }
+        self.swallowed.fetch_or(bit, Ordering::Relaxed);
+        self.owner.store(bit, Ordering::Relaxed);
+        self.damaged.store(false, Ordering::Relaxed);
+        self.push(
+            consumer,
+            RawEvent {
+                phase: Phase::Down,
+                x,
+                y,
+            },
+        );
+        Verdict::Swallow
+    }
+
+    fn release(&self, consumer: &Thread, button: TriggerButton, x: i32, y: i32) -> Verdict {
+        let bit = bit(button);
+        let was_swallowed = self.swallowed.load(Ordering::Relaxed) & bit != 0;
+        self.swallowed.fetch_and(!bit, Ordering::Relaxed);
+        if self.owner.load(Ordering::Relaxed) == bit {
+            self.owner.store(0, Ordering::Relaxed);
+            let phase = if self.damaged.load(Ordering::Relaxed) {
+                Phase::Cancel
+            } else {
+                Phase::Up
+            };
+            // Always fits: `Down` and `Move` leave one slot free.
+            self.push(consumer, RawEvent { phase, x, y });
+            return Verdict::Swallow;
+        }
+        if was_swallowed {
+            Verdict::Swallow
+        } else {
+            Verdict::Pass
+        }
+    }
+
+    /// Ends an open stroke so that it triggers nothing, and forgets every swallowed press. Only
+    /// the hook thread may call this.
     pub fn abort(&self) {
-        // The position of a cancelled stroke does not matter.
-        let at = |phase| RawEvent { phase, x: 0, y: 0 };
-        self.offer(at(Phase::Cancel));
-        // Queues nothing without an open stroke, and otherwise always fits.
-        self.offer(at(Phase::Up));
+        self.swallowed.store(0, Ordering::Relaxed);
+        let owner = self.owner.swap(0, Ordering::Relaxed);
+        if let Some(consumer) = self.consumer.get()
+            && owner != 0
+        {
+            // The slot that was kept for the release is free, because the stroke has not ended.
+            // The position of a cancelled stroke does not matter.
+            self.push(
+                consumer,
+                RawEvent {
+                    phase: Phase::Cancel,
+                    x: 0,
+                    y: 0,
+                },
+            );
+        }
     }
 
     /// Hands all queued events to `handle` in order. Only the recognition thread may call this.
@@ -205,9 +281,12 @@ impl InputQueue {
 
     /// Whether an event fits and still leaves one slot free, which is reserved for the `Up`.
     fn has_spare_slot(&self) -> bool {
+        self.used() <= CAPACITY - 2
+    }
+
+    fn used(&self) -> usize {
         let tail = self.tail.load(Ordering::Relaxed);
-        let used = tail.wrapping_sub(self.head.load(Ordering::Acquire));
-        used <= CAPACITY - 2
+        tail.wrapping_sub(self.head.load(Ordering::Acquire))
     }
 
     /// Queues the event and wakes the recognition thread. The caller has checked that it fits.
@@ -233,6 +312,23 @@ mod tests {
         RawEvent { phase, x, y }
     }
 
+    /// Offers the event that a [`RawEvent`] phase stands for, with the right button.
+    fn offer(queue: &InputQueue, phase: Phase, x: i32, y: i32) -> Verdict {
+        match phase {
+            Phase::Down => queue.offer(MouseEvent::Press(TriggerButton::Right), x, y),
+            Phase::Move => queue.offer(MouseEvent::Move, x, y),
+            Phase::Up => queue.offer(MouseEvent::Release(TriggerButton::Right), x, y),
+            Phase::Cancel => {
+                queue.damage();
+                Verdict::Pass
+            }
+        }
+    }
+
+    fn offer_event(queue: &InputQueue, event: RawEvent) -> Verdict {
+        offer(queue, event.phase, event.x, event.y)
+    }
+
     fn attached_queue() -> InputQueue {
         let queue = InputQueue::new();
         queue.attach(thread::current());
@@ -251,8 +347,8 @@ mod tests {
         let down = event(Phase::Down, -1920, 40);
         let up = event(Phase::Up, i32::MIN, i32::MAX);
 
-        assert_eq!(queue.offer(down), Verdict::Swallow);
-        assert_eq!(queue.offer(up), Verdict::Swallow);
+        assert_eq!(offer_event(&queue, down), Verdict::Swallow);
+        assert_eq!(offer_event(&queue, up), Verdict::Swallow);
 
         assert_eq!(drained(&queue), [down, up]);
         assert_eq!(drained(&queue), []);
@@ -263,7 +359,7 @@ mod tests {
         let queue = InputQueue::new();
 
         for phase in [Phase::Down, Phase::Move, Phase::Up] {
-            assert_eq!(queue.offer(event(phase, 1, 2)), Verdict::Pass);
+            assert_eq!(offer(&queue, phase, 1, 2), Verdict::Pass);
         }
 
         assert_eq!(drained(&queue), []);
@@ -279,9 +375,9 @@ mod tests {
             event(Phase::Up, 3, 0),
         ];
 
-        assert_eq!(queue.offer(event(Phase::Move, -1, 0)), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Move, -1, 0), Verdict::Pass);
         assert_eq!(
-            stroke.map(|event| queue.offer(event)),
+            stroke.map(|event| offer_event(&queue, event)),
             [
                 Verdict::Swallow,
                 Verdict::Pass,
@@ -289,7 +385,7 @@ mod tests {
                 Verdict::Swallow
             ]
         );
-        assert_eq!(queue.offer(event(Phase::Move, 4, 0)), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Move, 4, 0), Verdict::Pass);
 
         assert_eq!(drained(&queue), stroke);
     }
@@ -298,16 +394,16 @@ mod tests {
     fn up_without_down_passes() {
         let queue = attached_queue();
 
-        assert_eq!(queue.offer(event(Phase::Up, 0, 0)), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Up, 0, 0), Verdict::Pass);
 
         assert_eq!(drained(&queue), []);
     }
 
     /// Queues `Down`, then `count` movements.
     fn offer_open_stroke(queue: &InputQueue, count: i32) {
-        assert_eq!(queue.offer(event(Phase::Down, 0, 0)), Verdict::Swallow);
+        assert_eq!(offer(queue, Phase::Down, 0, 0), Verdict::Swallow);
         for x in 1..=count {
-            assert_eq!(queue.offer(event(Phase::Move, x, 0)), Verdict::Pass);
+            assert_eq!(offer(queue, Phase::Move, x, 0), Verdict::Pass);
         }
     }
 
@@ -315,25 +411,25 @@ mod tests {
     fn click_passes_completely_when_only_one_slot_is_free() {
         let queue = attached_queue();
         offer_open_stroke(&queue, 1021);
-        assert_eq!(queue.offer(event(Phase::Up, 0, 0)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Up, 0, 0), Verdict::Swallow);
 
-        assert_eq!(queue.offer(event(Phase::Down, 7, 7)), Verdict::Pass);
-        assert_eq!(queue.offer(event(Phase::Up, 7, 7)), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Down, 7, 7), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Up, 7, 7), Verdict::Pass);
 
         let events = drained(&queue);
         assert_eq!(events.len(), 1023);
         assert_eq!(events.last(), Some(&event(Phase::Up, 0, 0)));
-        assert_eq!(queue.offer(event(Phase::Down, 8, 8)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Down, 8, 8), Verdict::Swallow);
     }
 
     #[test]
     fn click_is_accepted_when_two_slots_are_free() {
         let queue = attached_queue();
         offer_open_stroke(&queue, 1020);
-        assert_eq!(queue.offer(event(Phase::Up, 0, 0)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Up, 0, 0), Verdict::Swallow);
 
-        assert_eq!(queue.offer(event(Phase::Down, 7, 7)), Verdict::Swallow);
-        assert_eq!(queue.offer(event(Phase::Up, 7, 7)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Down, 7, 7), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Up, 7, 7), Verdict::Swallow);
 
         assert_eq!(drained(&queue).len(), 1024);
     }
@@ -343,8 +439,8 @@ mod tests {
         let queue = attached_queue();
         offer_open_stroke(&queue, 1022);
 
-        assert_eq!(queue.offer(event(Phase::Down, 7, 7)), Verdict::Pass);
-        assert_eq!(queue.offer(event(Phase::Up, 7, 7)), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Down, 7, 7), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Up, 7, 7), Verdict::Pass);
 
         let events = drained(&queue);
         assert_eq!(events.len(), 1023);
@@ -356,7 +452,7 @@ mod tests {
         let queue = attached_queue();
         offer_open_stroke(&queue, 1022);
 
-        assert_eq!(queue.offer(event(Phase::Up, 5, 6)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Up, 5, 6), Verdict::Swallow);
 
         let events = drained(&queue);
         assert_eq!(events.len(), 1024);
@@ -368,7 +464,7 @@ mod tests {
         let queue = attached_queue();
         offer_open_stroke(&queue, 1023);
 
-        assert_eq!(queue.offer(event(Phase::Up, 5, 6)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Up, 5, 6), Verdict::Swallow);
 
         let events = drained(&queue);
         assert_eq!(events.len(), 1024);
@@ -382,8 +478,8 @@ mod tests {
         offer_open_stroke(&queue, 1023);
         drained(&queue);
 
-        assert_eq!(queue.offer(event(Phase::Move, 9, 9)), Verdict::Pass);
-        assert_eq!(queue.offer(event(Phase::Up, 5, 6)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Move, 9, 9), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Up, 5, 6), Verdict::Swallow);
 
         assert_eq!(drained(&queue).last(), Some(&event(Phase::Cancel, 5, 6)));
     }
@@ -396,7 +492,7 @@ mod tests {
         let click = [event(Phase::Down, 7, 7), event(Phase::Up, 7, 7)];
 
         assert_eq!(
-            click.map(|event| queue.offer(event)),
+            click.map(|event| offer_event(&queue, event)),
             [Verdict::Swallow, Verdict::Swallow]
         );
 
@@ -408,8 +504,8 @@ mod tests {
         let queue = attached_queue();
         offer_open_stroke(&queue, 0);
 
-        assert_eq!(queue.offer(event(Phase::Cancel, 1, 1)), Verdict::Pass);
-        assert_eq!(queue.offer(event(Phase::Up, 2, 2)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Cancel, 1, 1), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Up, 2, 2), Verdict::Swallow);
 
         assert_eq!(
             drained(&queue),
@@ -437,9 +533,12 @@ mod tests {
         queue.abort();
         drained(&queue);
 
-        assert_eq!(queue.offer(event(Phase::Up, 1, 1)), Verdict::Pass);
+        assert_eq!(offer(&queue, Phase::Up, 1, 1), Verdict::Pass);
         let next = [event(Phase::Down, 2, 2), event(Phase::Up, 3, 3)];
-        assert_eq!(next.map(|event| queue.offer(event)), [Verdict::Swallow; 2]);
+        assert_eq!(
+            next.map(|event| offer_event(&queue, event)),
+            [Verdict::Swallow; 2]
+        );
 
         assert_eq!(drained(&queue), next);
     }
@@ -484,7 +583,7 @@ mod tests {
         ];
 
         assert_eq!(
-            events.map(|event| queue.offer(event)),
+            events.map(|event| offer_event(&queue, event)),
             [Verdict::Swallow; 3]
         );
 
@@ -497,7 +596,7 @@ mod tests {
         queue.attach(thread::current());
         offer_open_stroke(&queue, 1023);
 
-        assert_eq!(queue.offer(event(Phase::Up, 5, 6)), Verdict::Swallow);
+        assert_eq!(offer(&queue, Phase::Up, 5, 6), Verdict::Swallow);
 
         let events = drained(&queue);
         assert_eq!(events.len(), 1024);
@@ -511,7 +610,7 @@ mod tests {
         let other = thread::spawn(|| {});
         queue.attach(other.thread().clone());
 
-        queue.offer(event(Phase::Down, 0, 0));
+        offer(&queue, Phase::Down, 0, 0);
 
         let start = Instant::now();
         thread::park_timeout(WAKE_TIMEOUT);
@@ -545,7 +644,7 @@ mod tests {
         let mut offered = 0;
         for stroke in 0..STROKES {
             for phase in [Phase::Down, Phase::Move, Phase::Move, Phase::Up] {
-                queue.offer(event(phase, offered as i32, -(offered as i32)));
+                offer(&queue, phase, offered as i32, -(offered as i32));
                 offered += 1;
             }
             if (stroke + 1) % STROKES_PER_BURST == 0 {
@@ -598,11 +697,11 @@ mod tests {
 
         let mut accepted = Vec::new();
         for stroke in 0..STROKES {
-            let is_accepted = queue.offer(event(Phase::Down, stroke, 0)) == Verdict::Swallow;
+            let is_accepted = offer(&queue, Phase::Down, stroke, 0) == Verdict::Swallow;
             for step in 1..=MOVES {
-                queue.offer(event(Phase::Move, stroke, step));
+                offer(&queue, Phase::Move, stroke, step);
             }
-            let verdict = queue.offer(event(Phase::Up, stroke, MOVES + 1));
+            let verdict = offer(&queue, Phase::Up, stroke, MOVES + 1);
             assert_eq!(verdict == Verdict::Swallow, is_accepted);
             if is_accepted {
                 accepted.push(stroke);
@@ -635,5 +734,93 @@ mod tests {
             assert_eq!(end.phase, expected, "stroke {stroke} with {moves} moves");
         }
         assert_eq!(events.next(), None);
+    }
+
+    fn press(queue: &InputQueue, button: TriggerButton) -> Verdict {
+        queue.offer(MouseEvent::Press(button), 0, 0)
+    }
+
+    fn release(queue: &InputQueue, button: TriggerButton) -> Verdict {
+        queue.offer(MouseEvent::Release(button), 0, 0)
+    }
+
+    #[test]
+    fn release_without_a_swallowed_press_passes() {
+        let queue = attached_queue();
+
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Pass);
+        assert_eq!(drained(&queue), []);
+    }
+
+    #[test]
+    fn overlapping_buttons_keep_each_press_and_release_together() {
+        let queue = attached_queue();
+
+        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Swallow);
+        // The left release belongs to a press whose stroke the right button has taken over.
+        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Swallow);
+
+        assert_eq!(
+            drained(&queue),
+            [
+                event(Phase::Down, 0, 0),
+                event(Phase::Down, 0, 0),
+                event(Phase::Up, 0, 0)
+            ]
+        );
+    }
+
+    #[test]
+    fn lost_release_is_followed_by_a_press_that_works_again() {
+        let queue = attached_queue();
+        press(&queue, TriggerButton::Left);
+
+        // The release of the first press never arrives.
+        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Swallow);
+
+        assert_eq!(
+            drained(&queue),
+            [
+                event(Phase::Down, 0, 0),
+                event(Phase::Down, 0, 0),
+                event(Phase::Up, 0, 0)
+            ]
+        );
+    }
+
+    #[test]
+    fn press_that_passes_leaves_no_bit_behind_for_its_release() {
+        let queue = attached_queue();
+        offer_open_stroke(&queue, 1022);
+
+        assert_eq!(press(&queue, TriggerButton::Middle), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Pass);
+    }
+
+    #[test]
+    fn abort_forgets_every_swallowed_press_and_the_next_pair_is_swallowed_again() {
+        let queue = attached_queue();
+        press(&queue, TriggerButton::Left);
+        press(&queue, TriggerButton::Right);
+
+        queue.abort();
+
+        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(
+            drained(&queue),
+            [
+                event(Phase::Down, 0, 0),
+                event(Phase::Down, 0, 0),
+                event(Phase::Cancel, 0, 0),
+                event(Phase::Down, 0, 0),
+                event(Phase::Up, 0, 0),
+            ]
+        );
     }
 }
