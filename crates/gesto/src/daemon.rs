@@ -5,8 +5,8 @@ use std::process::ExitCode;
 use std::thread;
 
 use gesto_core::{
-    Engine, EngineConfiguration, GesturePoint, KeyCombination, Platform, PlatformError,
-    PointerEvent, RecognizerConfiguration, bundled_catalog,
+    Configuration, Engine, FileState, Files, GesturePoint, KeyCombination, Loader, Platform,
+    PlatformError, PointerEvent,
 };
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
@@ -18,6 +18,7 @@ use windows::core::{Error, HSTRING, Result, h, w};
 use crate::autostart::Autostart;
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
+use crate::settings_folder::SettingsFolder;
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
 use crate::tray::Tray;
@@ -54,10 +55,11 @@ fn start(language: Language) -> Result<()> {
     // Before the hook is told about recognition: from then on it swallows every right click, so a
     // slow start of the overlay would hold the button up. Without an overlay gestures still work.
     let trail = TrailOverlay::start();
+    let configuration = load_settings();
 
     let recognition = thread::Builder::new()
         .name("recognition".to_owned())
-        .spawn(move || recognize(trail))?;
+        .spawn(move || recognize(trail, configuration))?;
     INPUT.attach(recognition.thread().clone());
     let autostart = Autostart::for_this_program()?;
     // Declared before the tray, so that the icon disappears before the hook is removed.
@@ -111,12 +113,26 @@ fn apply(
     Ok(())
 }
 
-fn recognize(trail: Option<TrailOverlay>) {
-    let configuration = EngineConfiguration {
-        catalog: bundled_catalog(),
-        recognizer: RecognizerConfiguration::default(),
+/// Reads `settings.json` and writes the load report next to it. Without a settings folder the
+/// defaults apply, and Gesto runs as it did before settings existed.
+fn load_settings() -> Configuration {
+    let folder = SettingsFolder::locate().ok();
+    let files = match &folder {
+        Some(folder) => folder.read(),
+        None => Files {
+            settings: FileState::Missing,
+        },
     };
-    let mut engine = Engine::new(configuration, Win32Platform { trail });
+    let (_loader, loaded) = Loader::start(files);
+    if let Some(folder) = &folder {
+        // A report that cannot be written changes nothing else.
+        let _ = folder.write_report(&loaded.report);
+    }
+    loaded.configuration
+}
+
+fn recognize(trail: Option<TrailOverlay>, configuration: Configuration) {
+    let mut engine = Engine::new(configuration.engine, Win32Platform { trail });
     loop {
         // The outcome is dropped: there is no one to tell, and input is never logged.
         INPUT.drain(|event| {

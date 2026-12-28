@@ -1,0 +1,209 @@
+//! The folder with `settings.json` and the load report, `%APPDATA%\Gesto`.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use gesto_core::{FileState, Files, LoadReport};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::core::PWSTR;
+
+use crate::private_file;
+
+/// The file the user edits.
+const SETTINGS_FILE: &str = "settings.json";
+
+/// What the last load found, written next to the settings. Replaced on every write.
+const REPORT_FILE: &str = "load-report.txt";
+
+/// The folder that holds the settings. Its path is fixed by Windows.
+pub struct SettingsFolder {
+    path: PathBuf,
+}
+
+impl SettingsFolder {
+    /// The `Gesto` folder in the roaming application data of the user, created if it is missing.
+    pub fn locate() -> io::Result<Self> {
+        let folder = Self::at(roaming_app_data()?.join("Gesto"));
+        private_file::create_folder(&folder.path)?;
+        Ok(folder)
+    }
+
+    /// The folder at `path`. Nothing is created.
+    pub fn at(path: PathBuf) -> Self {
+        Self { path }
+    }
+
+    /// Reads `settings.json`. A missing file counts as deleted, and a file that cannot be read as
+    /// text is reported as such.
+    pub fn read(&self) -> Files {
+        Files {
+            settings: read_file(&self.path.join(SETTINGS_FILE)),
+        }
+    }
+
+    /// Replaces the load report with `report`.
+    pub fn write_report(&self, report: &LoadReport) -> io::Result<()> {
+        private_file::write(&self.path.join(REPORT_FILE), report.to_string().as_bytes())
+    }
+}
+
+fn read_file(path: &Path) -> FileState {
+    match fs::read(path) {
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => FileState::Text(text),
+            Err(_) => FileState::NotUtf8,
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => FileState::Missing,
+        Err(_) => FileState::Unreadable,
+    }
+}
+
+/// The roaming application data folder of the user, `%APPDATA%`.
+fn roaming_app_data() -> io::Result<PathBuf> {
+    // SAFETY: `FOLDERID_RoamingAppData` is a constant GUID, the flag is a constant, and no token
+    // is passed, which means the current user. The returned string is freed below.
+    let text = unsafe { SHGetKnownFolderPath(&FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, None) }
+        .map_err(io::Error::other)?;
+    // SAFETY: the string is NUL-terminated, and it was allocated by SHGetKnownFolderPath.
+    let path = unsafe { text.to_string() };
+    free(text);
+    path.map(PathBuf::from).map_err(io::Error::other)
+}
+
+fn free(text: PWSTR) {
+    // SAFETY: the string was allocated by SHGetKnownFolderPath with the task allocator, and it is
+    // freed exactly once, by this function.
+    unsafe { CoTaskMemFree(Some(text.0.cast())) };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    use gesto_core::{LoadReport, Problem};
+
+    use super::*;
+
+    /// A folder for one test, removed again when dropped.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "gesto-settings-folder-{name}-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("the temporary folder can be created");
+            Self(path)
+        }
+
+        fn folder(&self) -> SettingsFolder {
+            SettingsFolder::at(self.0.clone())
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn missing_settings_file_is_missing() {
+        let scratch = Scratch::new("missing");
+
+        assert_eq!(scratch.folder().read().settings, FileState::Missing);
+    }
+
+    #[test]
+    fn valid_settings_file_is_read_as_text() {
+        let scratch = Scratch::new("text");
+        fs::write(scratch.0.join(SETTINGS_FILE), "{}").expect("the file is written");
+
+        assert_eq!(
+            scratch.folder().read().settings,
+            FileState::Text("{}".to_owned())
+        );
+    }
+
+    #[test]
+    fn settings_file_that_is_not_utf_8_is_reported_as_such() {
+        let scratch = Scratch::new("not-utf8");
+        fs::write(scratch.0.join(SETTINGS_FILE), [0xFF, 0xFE, 0x00]).expect("the file is written");
+
+        assert_eq!(scratch.folder().read().settings, FileState::NotUtf8);
+    }
+
+    #[test]
+    fn locked_settings_file_is_unreadable() {
+        let scratch = Scratch::new("locked");
+        let file = scratch.0.join(SETTINGS_FILE);
+        fs::write(&file, "{}").expect("the file is written");
+        // Opened without any sharing, so that reading it fails.
+        let _held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .expect("the file is opened");
+
+        assert_eq!(scratch.folder().read().settings, FileState::Unreadable);
+    }
+
+    #[test]
+    fn report_is_written_next_to_the_settings() {
+        let scratch = Scratch::new("report");
+        let report = LoadReport::new(vec![Problem::new(
+            SETTINGS_FILE,
+            "top level",
+            "not a JSON object",
+        )]);
+
+        scratch
+            .folder()
+            .write_report(&report)
+            .expect("the report is written");
+
+        assert_eq!(
+            fs::read_to_string(scratch.0.join(REPORT_FILE)).expect("the report is readable"),
+            report.to_string()
+        );
+    }
+
+    #[test]
+    fn a_new_report_replaces_the_old_one_and_does_not_grow_it() {
+        let scratch = Scratch::new("replace-report");
+        let long = LoadReport::new(vec![
+            Problem::new(SETTINGS_FILE, "globalBindingOverrides[0]", "unknown action"),
+            Problem::new(SETTINGS_FILE, "globalBindingOverrides[1]", "unknown action"),
+        ]);
+        let short = LoadReport::new(vec![Problem::new(
+            SETTINGS_FILE,
+            "top level",
+            "not a JSON object",
+        )]);
+        let folder = scratch.folder();
+        folder
+            .write_report(&long)
+            .expect("the first report is written");
+
+        folder
+            .write_report(&short)
+            .expect("the second report is written");
+
+        assert_eq!(
+            fs::read_to_string(scratch.0.join(REPORT_FILE)).expect("the report is readable"),
+            short.to_string()
+        );
+    }
+
+    #[test]
+    fn roaming_app_data_is_an_existing_absolute_folder() {
+        let path = roaming_app_data().expect("the folder is known");
+
+        assert!(path.is_absolute());
+        assert!(path.is_dir());
+    }
+}

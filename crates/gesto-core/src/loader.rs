@@ -61,11 +61,22 @@ impl Loader {
         Self::default()
     }
 
+    /// The first configuration, from `files`, and the loader that later loads continue from.
+    pub fn start(files: Files) -> (Self, Loaded) {
+        let mut loader = Self::new();
+        let loaded = loader.apply(files);
+        (loader, loaded)
+    }
+
     /// Builds the configuration from `files`. `None` if the input is the same as the last time.
     pub fn load(&mut self, files: Files) -> Option<Loaded> {
         if self.last_files.as_ref() == Some(&files) {
             return None;
         }
+        Some(self.apply(files))
+    }
+
+    fn apply(&mut self, files: Files) -> Loaded {
         let mut problems = Vec::new();
         let settings = match &files.settings {
             FileState::Missing => {
@@ -90,10 +101,10 @@ impl Loader {
             }
         };
         self.last_files = Some(files);
-        Some(Loaded {
+        Loaded {
             configuration: configuration(&settings),
             report: LoadReport::new(problems),
-        })
+        }
     }
 
     /// Reports an unusable file and returns the settings that stay in use.

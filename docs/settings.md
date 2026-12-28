@@ -1,0 +1,91 @@
+# Settings
+
+Gesto for Windows reads its settings from `settings.json` in the Gesto folder:
+
+```
+%APPDATA%\Gesto
+```
+
+The folder is created when Gesto starts. `settings.json` is not created by Gesto, so a missing
+file means the defaults. Gesto never writes `settings.json` itself yet.
+
+Every start, and every later load, writes `load-report.txt` next to it. The report lists what
+Gesto skipped, replaced or ignored, one line per problem, with the file, the place and the reason.
+It never contains values from your file, and it holds at most 200 lines. A new report replaces the
+old one.
+
+## Format
+
+The format is the same as in Gesto for macOS and Linux. Unknown keys are ignored. A field with a
+wrong type, or an entry that cannot be used, takes its default and is reported. The other entries
+still apply.
+
+### Global gestures
+
+`globalBindingOverrides` changes gestures for every app. Each entry names a gesture and exactly
+one of these keys:
+
+| Key | Meaning |
+|---|---|
+| `action` | A built-in action, by name, for example `"copy"`. |
+| `userShortcut` | The id of an entry in `userShortcuts`. |
+| `removed` | `true` removes the gesture's default. |
+| `system` | Reported and ignored: system functions do not run on Windows yet. |
+| `activateApp` | Reported and ignored: bringing apps to the front does not run on Windows yet. |
+
+A gesture is a list of directions, `"up"`, `"down"`, `"left"` or `"right"`. The first valid entry
+of a gesture wins.
+
+```json
+{
+  "globalBindingOverrides": [
+    { "gesture": ["left"], "removed": true },
+    { "gesture": ["up", "right"], "userShortcut": "reload" }
+  ]
+}
+```
+
+### Your shortcuts
+
+`userShortcuts` defines shortcuts with an id and a title. A shortcut uses the key and modifiers
+of a profile file: a key such as `"r"`, `"left"` or `"tab"`, and modifiers such as `"command"`,
+`"control"`, `"option"` or `"shift"`. Windows cannot send punctuation keys. Control together with
+option cannot send a letter or digit, because Windows treats that combination as AltGr. Such a
+shortcut is reported and dropped, and its gesture has no action.
+
+```json
+{
+  "userShortcuts": [
+    {
+      "id": "reload",
+      "title": "Reload",
+      "shortcut": { "key": "r", "modifiers": ["control"] }
+    }
+  ]
+}
+```
+
+### Disabled actions and tolerance
+
+`disabledActions` lists built-in actions that trigger nothing in any app, for example
+`["back", "forward"]`.
+
+`directionTolerance` sets the shortest movement, in pixels, that counts as a direction. It is an
+integer from 5 to 80, the default is 20. Values outside the range are clamped.
+
+```json
+{
+  "disabledActions": ["back"],
+  "directionTolerance": 30
+}
+```
+
+### Pause
+
+`gesturesEnabled` is read, but Gesto does not apply it yet. The pause from the tray menu is not
+saved, and this key will take effect in a later step.
+
+## Changes take effect after a restart
+
+Gesto reads the settings when it starts. Restart Gesto after a change. Reloading while Gesto runs
+comes in a later step.
