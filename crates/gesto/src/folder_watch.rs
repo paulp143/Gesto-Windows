@@ -6,8 +6,9 @@ use std::path::Path;
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
-    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
-    FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
+    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FILE_NOTIFY_CHANGE_SIZE, FindCloseChangeNotification, FindFirstChangeNotificationW,
+    FindNextChangeNotification,
 };
 use windows::core::PCWSTR;
 
@@ -21,8 +22,10 @@ impl FolderWatch {
     /// Watches `folder` and its subfolders. Fails if the folder does not exist.
     pub fn new(folder: &Path) -> io::Result<Self> {
         let name: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
-        let filter =
-            FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
+        let filter = FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_DIR_NAME
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_LAST_WRITE;
         // SAFETY: `name` is a NUL-terminated wide string that lives across the call, and the
         // handle it returns is closed by `Drop`.
         let handle = unsafe { FindFirstChangeNotificationW(PCWSTR(name.as_ptr()), true, filter) }
@@ -162,7 +165,11 @@ mod tests {
         fs::write(&file, "{}").expect("the first change");
         assert!(signaled(&watch, EXPECTED));
         watch.rearm().expect("the watch is armed again");
-        assert!(!signaled(&watch, QUIET));
+        // Writing a file can report a few more changes after the first one, so they are drained
+        // before the watch is expected to be quiet.
+        while signaled(&watch, QUIET) {
+            watch.rearm().expect("the watch is armed again");
+        }
 
         fs::write(&file, r#"{"gesturesEnabled":true}"#).expect("the second change");
 
