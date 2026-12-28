@@ -132,3 +132,49 @@ fn unknown_key_names_are_rejected() {
         assert_eq!(ShortcutKey::from_name(name), None, "{name:?}");
     }
 }
+
+#[test]
+fn punctuation_is_not_sendable() {
+    for key in "-=[]\\;',./`".chars() {
+        let keys =
+            KeyCombination::new(ShortcutKey::Character(key), modifiers(&["control"])).unwrap();
+
+        assert!(!keys.is_sendable(), "{key}");
+    }
+}
+
+#[test]
+fn control_and_option_with_a_printable_key_are_not_sendable() {
+    for names in [
+        &["control", "option"][..],
+        &["command", "option"],
+        &["control", "option", "shift"],
+    ] {
+        for key in ['q', 'e', '7'] {
+            let keys = KeyCombination::new(ShortcutKey::Character(key), modifiers(names)).unwrap();
+
+            assert!(!keys.is_sendable(), "{names:?} {key}");
+        }
+    }
+}
+
+#[test]
+fn control_and_option_with_a_special_key_are_sendable() {
+    let keys = KeyCombination::new(
+        ShortcutKey::Special(SpecialKey::LeftArrow),
+        modifiers(&["control", "option"]),
+    )
+    .unwrap();
+
+    assert!(keys.is_sendable());
+}
+
+#[test]
+fn letters_and_digits_with_one_modifier_are_sendable() {
+    for key in ['a', 'z', '0', '9'] {
+        let keys =
+            KeyCombination::new(ShortcutKey::Character(key), modifiers(&["command"])).unwrap();
+
+        assert!(keys.is_sendable(), "{key}");
+    }
+}

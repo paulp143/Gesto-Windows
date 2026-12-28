@@ -7,11 +7,31 @@ use std::thread;
 
 use gesto::daemon::INPUT;
 use gesto::hook::MouseHook;
-use gesto::input_queue::{Phase, RawEvent, Verdict};
+use gesto::input_queue::{MouseEvent, Phase, Verdict};
+use gesto::modifiers::HeldModifiers;
+use gesto_core::TriggerButton;
 
 /// Only called while no hook is installed, so that this thread stands in for the hook thread.
 fn offer(phase: Phase) -> Verdict {
-    INPUT.offer(RawEvent { phase, x: 0, y: 0 })
+    match phase {
+        Phase::Down => INPUT.offer(
+            MouseEvent::Press(TriggerButton::Right),
+            0,
+            0,
+            HeldModifiers::default,
+        ),
+        Phase::Up => INPUT.offer(
+            MouseEvent::Release(TriggerButton::Right),
+            0,
+            0,
+            HeldModifiers::default,
+        ),
+        Phase::Move => INPUT.offer(MouseEvent::Move, 0, 0, HeldModifiers::default),
+        Phase::Cancel => {
+            INPUT.damage();
+            Verdict::Pass
+        }
+    }
 }
 
 /// What recognition receives, without the movement of a real mouse.

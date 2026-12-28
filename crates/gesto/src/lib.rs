@@ -9,7 +9,11 @@ pub mod daemon;
 #[cfg(windows)]
 pub mod display;
 #[cfg(windows)]
+pub mod folder_watch;
+#[cfg(windows)]
 pub mod foreground;
+#[cfg(windows)]
+pub mod foreground_watch;
 #[cfg(windows)]
 pub mod hook;
 pub mod input_queue;
@@ -17,11 +21,17 @@ pub mod input_queue;
 pub mod keyboard;
 #[cfg(windows)]
 pub mod layered_window;
+pub mod modifiers;
 #[cfg(windows)]
 pub mod mouse;
+pub mod pause;
+#[cfg(windows)]
+pub mod private_file;
 pub mod retry;
 #[cfg(windows)]
 mod send_input;
+#[cfg(windows)]
+pub mod settings_folder;
 #[cfg(windows)]
 pub mod single_instance;
 #[cfg(windows)]

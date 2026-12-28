@@ -1,7 +1,17 @@
 use crate::{
     BoundAction, Gesture, GesturePoint, KeyCombination, PointerEvent, ProfileCatalog,
-    RecognizerConfiguration, StrokeOutcome, StrokeTracker, windows_shortcut,
+    RecognizerConfiguration, StrokeOutcome, StrokeTracker, TriggerButton, TriggerModifiers,
+    windows_shortcut,
 };
+
+/// What the engine runs with: the bindings of every app and the recognizer.
+#[derive(Debug)]
+pub struct EngineConfiguration {
+    /// The bindings of every app.
+    pub catalog: ProfileCatalog,
+    /// How strokes become directions.
+    pub recognizer: RecognizerConfiguration,
+}
 
 /// The platform could not carry out a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,11 +23,23 @@ pub trait Platform {
     /// cannot be determined.
     fn foreground_app(&mut self) -> Option<String>;
 
-    /// Sends a shortcut to the frontmost app.
-    fn send_shortcut(&mut self, keys: &KeyCombination) -> Result<(), PlatformError>;
+    /// Sends a shortcut to the frontmost app, while the modifier keys of the trigger are held.
+    fn send_shortcut(
+        &mut self,
+        keys: &KeyCombination,
+        trigger: TriggerModifiers,
+    ) -> Result<(), PlatformError>;
 
-    /// Repeats the click that was held back until the stroke was over.
-    fn replay_click(&mut self, at: GesturePoint) -> Result<(), PlatformError>;
+    /// Repeats the click of `button` that was held back until the stroke was over.
+    fn replay_click(
+        &mut self,
+        button: TriggerButton,
+        at: GesturePoint,
+    ) -> Result<(), PlatformError>;
+
+    /// Keeps the menu bar of the frontmost app closed after a stroke that held Alt. Only the
+    /// platform knows how to do that.
+    fn mask_menu(&mut self);
 
     /// Extends the trail to `to`, or begins it at `start`. Must not block.
     fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint);
@@ -49,24 +71,49 @@ pub struct Engine<P> {
     tracker: StrokeTracker,
     catalog: ProfileCatalog,
     platform: P,
+    /// Set by `configure`, taken at the next press, so that a stroke ends with the settings it
+    /// began with.
+    pending: Option<EngineConfiguration>,
+    /// The modifier keys held with the press of the current stroke.
+    stroke_modifiers: TriggerModifiers,
 }
 
 impl<P: Platform> Engine<P> {
-    /// Creates an engine with the default recognizer configuration.
-    pub fn new(catalog: ProfileCatalog, platform: P) -> Self {
+    /// Creates an engine that runs with `configuration`.
+    pub fn new(configuration: EngineConfiguration, platform: P) -> Self {
         Self {
-            tracker: StrokeTracker::new(RecognizerConfiguration::default()),
-            catalog,
+            tracker: StrokeTracker::new(configuration.recognizer),
+            catalog: configuration.catalog,
             platform,
+            pending: None,
+            stroke_modifiers: TriggerModifiers::default(),
         }
+    }
+
+    /// Replaces the configuration from the next press on. A stroke in progress ends with the
+    /// configuration it began with. Several calls before the next press leave the last one.
+    pub fn configure(&mut self, configuration: EngineConfiguration) {
+        self.pending = Some(configuration);
     }
 
     /// Feeds the next event and carries out what it completes.
     pub fn handle(&mut self, event: PointerEvent) -> Outcome {
+        if let PointerEvent::Down { .. } = event
+            && let Some(configuration) = self.pending.take()
+        {
+            self.catalog = configuration.catalog;
+            self.tracker.configure(configuration.recognizer);
+        }
         let moved_to = match event {
             PointerEvent::Move { at } => Some(at),
             _ => None,
         };
+        if let PointerEvent::Down { modifiers, .. } = event {
+            self.stroke_modifiers = modifiers;
+            if modifiers.alt {
+                self.platform.mask_menu();
+            }
+        }
         // Every other event ends a visible trail, which must be gone before anything else happens.
         if moved_to.is_none() && self.tracker.trail_start().is_some() {
             self.platform.hide_trail();
@@ -77,14 +124,25 @@ impl<P: Platform> Engine<P> {
         {
             self.platform.draw_trail(start, to);
         }
-        match stroke {
+        let result = match stroke {
             StrokeOutcome::Pending => Outcome::Pending,
             StrokeOutcome::Discarded => Outcome::Discarded,
-            StrokeOutcome::Click { at } => {
-                outcome(self.platform.replay_click(at), Outcome::ClickReplayed)
-            }
+            StrokeOutcome::Click { at, button } => outcome(
+                self.platform.replay_click(button, at),
+                Outcome::ClickReplayed,
+            ),
             StrokeOutcome::Recognized(gesture) => self.perform(&gesture),
+        };
+        // A stroke without a shortcut must not open the menu bar when Alt is released.
+        if self.stroke_modifiers.alt
+            && matches!(
+                result,
+                Outcome::ClickReplayed | Outcome::Discarded | Outcome::Unbound | Outcome::Failed
+            )
+        {
+            self.platform.mask_menu();
         }
+        result
     }
 
     fn perform(&mut self, gesture: &Gesture) -> Outcome {
@@ -99,7 +157,13 @@ impl<P: Platform> Engine<P> {
             Some(BoundAction::System(_) | BoundAction::ActivateApp(_)) | None => None,
         };
         match keys {
-            Some(keys) => outcome(self.platform.send_shortcut(keys), Outcome::Performed),
+            Some(keys) => {
+                let trigger = self.stroke_modifiers;
+                outcome(
+                    self.platform.send_shortcut(keys, trigger),
+                    Outcome::Performed,
+                )
+            }
             None => Outcome::Unbound,
         }
     }
@@ -121,11 +185,49 @@ mod tests {
         SystemFunction, bundled_catalog,
     };
 
+    fn bundled_configuration() -> EngineConfiguration {
+        EngineConfiguration {
+            catalog: bundled_catalog(),
+            recognizer: RecognizerConfiguration::default(),
+        }
+    }
+
+    #[test]
+    fn tolerance_decides_which_short_movement_counts() {
+        let short_stroke = |minimum_segment_length| {
+            let mut platform = FakePlatform::default();
+            let recognizer = RecognizerConfiguration::new(minimum_segment_length, 10.0, 8);
+            let mut engine = Engine::new(
+                EngineConfiguration {
+                    catalog: bundled_catalog(),
+                    recognizer,
+                },
+                &mut platform,
+            );
+            let end = GesturePoint {
+                x: START.x + 10.0,
+                y: START.y,
+            };
+            engine.handle(PointerEvent::Down {
+                at: START,
+                scale: 1.0,
+                button: TriggerButton::Right,
+                modifiers: TriggerModifiers::default(),
+            });
+            engine.handle(PointerEvent::Move { at: end });
+            engine.handle(PointerEvent::Up { at: end })
+        };
+
+        assert_eq!(short_stroke(5.0), Outcome::Performed);
+        assert_ne!(short_stroke(20.0), Outcome::Performed);
+    }
+
     #[derive(Debug, PartialEq)]
     enum Call {
         ForegroundApp,
         Send(KeyCombination),
-        Click(GesturePoint),
+        Click(TriggerButton, GesturePoint),
+        MaskMenu,
     }
 
     #[derive(Default)]
@@ -157,12 +259,24 @@ mod tests {
             self.app.map(str::to_owned)
         }
 
-        fn send_shortcut(&mut self, keys: &KeyCombination) -> Result<(), PlatformError> {
+        fn send_shortcut(
+            &mut self,
+            keys: &KeyCombination,
+            _trigger: TriggerModifiers,
+        ) -> Result<(), PlatformError> {
             self.record(Call::Send(keys.clone()))
         }
 
-        fn replay_click(&mut self, at: GesturePoint) -> Result<(), PlatformError> {
-            self.record(Call::Click(at))
+        fn mask_menu(&mut self) {
+            self.calls.push(Call::MaskMenu);
+        }
+
+        fn replay_click(
+            &mut self,
+            button: TriggerButton,
+            at: GesturePoint,
+        ) -> Result<(), PlatformError> {
+            self.record(Call::Click(button, at))
         }
 
         fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint) {
@@ -191,7 +305,12 @@ mod tests {
     fn draw<P: Platform>(engine: &mut Engine<P>, directions: &[Direction]) -> Outcome {
         let mut at = START;
         assert_eq!(
-            engine.handle(PointerEvent::Down { at, scale: 1.0 }),
+            engine.handle(PointerEvent::Down {
+                at,
+                scale: 1.0,
+                button: TriggerButton::Right,
+                modifiers: TriggerModifiers::default()
+            }),
             Outcome::Pending
         );
         for direction in directions {
@@ -223,12 +342,18 @@ mod tests {
     const DOWN: PointerEvent = PointerEvent::Down {
         at: START,
         scale: 1.0,
+        button: TriggerButton::Right,
+        modifiers: TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: false,
+        },
     };
 
     #[test]
     fn the_trail_starts_where_the_button_was_pressed() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
 
         engine.handle(DOWN);
         engine.handle(moved(510.0, 500.0));
@@ -243,7 +368,7 @@ mod tests {
     #[test]
     fn a_click_shows_and_hides_no_trail() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
 
         engine.handle(DOWN);
         engine.handle(moved(505.0, 500.0));
@@ -258,7 +383,7 @@ mod tests {
         let mut platform = in_app("chrome.exe");
 
         let outcome = draw(
-            &mut Engine::new(bundled_catalog(), &mut platform),
+            &mut Engine::new(bundled_configuration(), &mut platform),
             &[Up, Left],
         );
 
@@ -269,7 +394,7 @@ mod tests {
     #[test]
     fn a_release_outside_the_radius_without_movement_needs_no_trail() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
 
         engine.handle(DOWN);
         engine.handle(PointerEvent::Up {
@@ -283,7 +408,7 @@ mod tests {
     fn cancelling_and_pressing_again_hide_the_trail_once() {
         for event in [PointerEvent::Cancel, DOWN] {
             let mut platform = in_app("notepad.exe");
-            let mut engine = Engine::new(bundled_catalog(), &mut platform);
+            let mut engine = Engine::new(bundled_configuration(), &mut platform);
             engine.handle(DOWN);
             engine.handle(moved(600.0, 500.0));
 
@@ -298,7 +423,7 @@ mod tests {
     #[test]
     fn a_stroke_with_too_many_directions_keeps_its_trail_until_the_end() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
         engine.handle(DOWN);
         for step in 0..10 {
             let x = if step % 2 == 0 { 540.0 } else { 500.0 };
@@ -317,10 +442,13 @@ mod tests {
     fn click_is_replayed_without_looking_at_the_app() {
         let mut platform = in_app("chrome.exe");
 
-        let outcome = draw(&mut Engine::new(bundled_catalog(), &mut platform), &[]);
+        let outcome = draw(
+            &mut Engine::new(bundled_configuration(), &mut platform),
+            &[],
+        );
 
         assert_eq!(outcome, Outcome::ClickReplayed);
-        assert_eq!(platform.calls, [Call::Click(START)]);
+        assert_eq!(platform.calls, [Call::Click(TriggerButton::Right, START)]);
     }
 
     #[test]
@@ -328,7 +456,7 @@ mod tests {
         let mut platform = in_app("chrome.exe");
 
         let outcome = draw(
-            &mut Engine::new(bundled_catalog(), &mut platform),
+            &mut Engine::new(bundled_configuration(), &mut platform),
             &[Up, Left],
         );
 
@@ -351,7 +479,7 @@ mod tests {
             };
 
             let outcome = draw(
-                &mut Engine::new(bundled_catalog(), &mut platform),
+                &mut Engine::new(bundled_configuration(), &mut platform),
                 &[Up, Left],
             );
 
@@ -367,7 +495,10 @@ mod tests {
     fn unbound_gesture_sends_nothing() {
         let mut platform = in_app("notepad.exe");
 
-        let outcome = draw(&mut Engine::new(bundled_catalog(), &mut platform), &[Down]);
+        let outcome = draw(
+            &mut Engine::new(bundled_configuration(), &mut platform),
+            &[Down],
+        );
 
         assert_eq!(outcome, Outcome::Unbound);
         assert_eq!(platform.calls, [Call::ForegroundApp]);
@@ -388,7 +519,13 @@ mod tests {
             let mut platform = in_app("notepad.exe");
 
             let outcome = draw(
-                &mut Engine::new(ProfileCatalog::new(global, []), &mut platform),
+                &mut Engine::new(
+                    EngineConfiguration {
+                        catalog: ProfileCatalog::new(global, []),
+                        recognizer: RecognizerConfiguration::default(),
+                    },
+                    &mut platform,
+                ),
                 &[Down],
             );
 
@@ -400,10 +537,12 @@ mod tests {
     #[test]
     fn cancelled_stroke_does_nothing() {
         let mut platform = in_app("notepad.exe");
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
         engine.handle(PointerEvent::Down {
             at: START,
             scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         });
 
         assert_eq!(engine.handle(PointerEvent::Cancel), Outcome::Discarded);
@@ -416,7 +555,7 @@ mod tests {
         platform.fails = true;
         let undo = || control(ShortcutKey::Character('z'));
 
-        let mut engine = Engine::new(bundled_catalog(), &mut platform);
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
         assert_eq!(draw(&mut engine, &[Up, Left]), Outcome::Failed);
         assert_eq!(draw(&mut engine, &[]), Outcome::Failed);
         engine.platform.fails = false;
@@ -427,10 +566,189 @@ mod tests {
             [
                 Call::ForegroundApp,
                 undo(),
-                Call::Click(START),
+                Call::Click(TriggerButton::Right, START),
                 Call::ForegroundApp,
                 undo()
             ]
         );
+    }
+
+    #[test]
+    fn configuration_changed_mid_stroke_applies_from_the_next_stroke() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        let left = GesturePoint {
+            x: START.x - 100.0,
+            y: START.y,
+        };
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
+        });
+        engine.handle(PointerEvent::Move { at: left });
+        engine.configure(EngineConfiguration {
+            catalog: ProfileCatalog::new(ActionBindings::new([]), []),
+            recognizer: RecognizerConfiguration::default(),
+        });
+
+        let outcome = engine.handle(PointerEvent::Up { at: left });
+        assert_eq!(outcome, Outcome::Performed);
+        assert_eq!(draw(&mut engine, &[Left]), Outcome::Unbound);
+    }
+
+    #[test]
+    fn tolerance_changed_mid_stroke_applies_from_the_next_stroke() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        let end = GesturePoint {
+            x: START.x + 10.0,
+            y: START.y,
+        };
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
+        });
+        engine.handle(PointerEvent::Move { at: end });
+        engine.configure(EngineConfiguration {
+            catalog: bundled_catalog(),
+            recognizer: RecognizerConfiguration::new(5.0, 10.0, 8),
+        });
+
+        // Ten points is inside the old click radius of twenty, so the press is replayed as a click.
+        assert_eq!(
+            engine.handle(PointerEvent::Up { at: end }),
+            Outcome::ClickReplayed
+        );
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
+        });
+        engine.handle(PointerEvent::Move { at: end });
+        assert_eq!(
+            engine.handle(PointerEvent::Up { at: end }),
+            Outcome::Performed
+        );
+    }
+
+    #[test]
+    fn several_configurations_before_a_stroke_leave_the_last_one() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        engine.configure(EngineConfiguration {
+            catalog: ProfileCatalog::new(ActionBindings::new([]), []),
+            recognizer: RecognizerConfiguration::default(),
+        });
+        engine.configure(bundled_configuration());
+
+        assert_eq!(draw(&mut engine, &[Left]), Outcome::Performed);
+    }
+
+    #[test]
+    fn alt_trigger_masks_the_menu_on_the_press_and_after_a_stroke_without_shortcut() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        let alt = TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: alt,
+        });
+        engine.handle(PointerEvent::Up { at: START });
+
+        assert_eq!(
+            platform.calls,
+            [
+                Call::MaskMenu,
+                Call::Click(TriggerButton::Right, START),
+                Call::MaskMenu,
+            ]
+        );
+    }
+
+    /// Draws a stroke with the right button while Alt is the trigger's modifier.
+    fn alt_stroke<P: Platform>(engine: &mut Engine<P>, directions: &[Direction]) -> Outcome {
+        let mut at = START;
+        engine.handle(PointerEvent::Down {
+            at,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers {
+                control: false,
+                shift: false,
+                alt: true,
+            },
+        });
+        for direction in directions {
+            match direction {
+                Up => at.y -= 100.0,
+                Down => at.y += 100.0,
+                Left => at.x -= 100.0,
+                Right => at.x += 100.0,
+            }
+            engine.handle(PointerEvent::Move { at });
+        }
+        engine.handle(PointerEvent::Up { at })
+    }
+
+    fn masks(platform: &FakePlatform) -> usize {
+        platform
+            .calls
+            .iter()
+            .filter(|call| **call == Call::MaskMenu)
+            .count()
+    }
+
+    #[test]
+    fn alt_trigger_masks_again_after_a_gesture_without_action_and_a_failed_one() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        assert_eq!(alt_stroke(&mut engine, &[Down]), Outcome::Unbound);
+        assert_eq!(masks(engine.platform), 2);
+
+        engine.platform.fails = true;
+        assert_eq!(alt_stroke(&mut engine, &[Left]), Outcome::Failed);
+        assert_eq!(masks(engine.platform), 4);
+    }
+
+    #[test]
+    fn alt_trigger_masks_only_on_the_press_when_a_shortcut_was_sent() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+
+        assert_eq!(alt_stroke(&mut engine, &[Left]), Outcome::Performed);
+
+        assert_eq!(masks(engine.platform), 1);
+    }
+
+    #[test]
+    fn alt_trigger_masks_after_a_cancelled_stroke() {
+        let mut platform = FakePlatform::default();
+        let mut engine = Engine::new(bundled_configuration(), &mut platform);
+        engine.handle(PointerEvent::Down {
+            at: START,
+            scale: 1.0,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers {
+                control: false,
+                shift: false,
+                alt: true,
+            },
+        });
+
+        assert_eq!(engine.handle(PointerEvent::Cancel), Outcome::Discarded);
+
+        assert_eq!(masks(engine.platform), 2);
     }
 }

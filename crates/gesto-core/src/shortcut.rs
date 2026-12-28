@@ -172,6 +172,19 @@ impl KeyCombination {
     pub fn modifiers(&self) -> ShortcutModifiers {
         self.modifiers
     }
+
+    /// Whether Windows can send this combination. Punctuation marks are refused, because their
+    /// position depends on the layout. Control and option with a printable key are refused,
+    /// because Windows treats them as AltGr.
+    pub fn is_sendable(&self) -> bool {
+        match self.key {
+            ShortcutKey::Character(character) => {
+                let control = self.modifiers.command || self.modifiers.control;
+                character.is_ascii_alphanumeric() && !(control && self.modifiers.option)
+            }
+            ShortcutKey::Special(_) => true,
+        }
+    }
 }
 
 #[cfg(test)]

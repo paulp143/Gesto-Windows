@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use crate::{ActionBindings, ActionProfile};
+use crate::{ActionBindings, ActionProfile, BoundAction, Gesture, GestureAction};
 
 /// The bindings of every app. Lookups only read, because each profile is laid over the global
 /// bindings when the catalog is created.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProfileCatalog {
     global: ActionBindings,
     /// Global bindings with the profile on top, by lowercase app key.
@@ -19,8 +19,26 @@ impl ProfileCatalog {
         for profile in profiles {
             by_app
                 .entry(profile.bundle_identifier.to_lowercase())
-                .or_insert_with(|| global.overlaid(&profile.bindings));
+                .or_insert_with(|| {
+                    global
+                        .retaining(|gesture, _| !profile.unbound.contains(gesture))
+                        .overlaid(&profile.bindings)
+                });
         }
+        Self { global, by_app }
+    }
+
+    /// The catalog without the bindings of `disabled` built-in actions, in the global bindings and
+    /// in every app's bindings alike. A gesture whose action is disabled triggers nothing, and does
+    /// not fall back to the global binding.
+    pub fn without_actions(self, disabled: &[GestureAction]) -> Self {
+        let keep = |_: &Gesture, action: &BoundAction| !matches!(action, BoundAction::BuiltIn(built_in) if disabled.contains(built_in));
+        let global = self.global.retaining(keep);
+        let by_app = self
+            .by_app
+            .into_iter()
+            .map(|(app, bindings)| (app, bindings.retaining(keep)))
+            .collect();
         Self { global, by_app }
     }
 
@@ -37,6 +55,44 @@ mod tests {
     use super::*;
     use crate::Direction::{self, Down, Left, Up};
     use crate::{BoundAction, Gesture, GestureAction};
+
+    #[test]
+    fn disabled_actions_are_removed_from_global_and_profile_bindings() {
+        let overrides = bindings([(&[Up], GestureAction::Copy)]);
+        let catalog = ProfileCatalog::new(
+            global().overlaid(&bindings([(&[Down], GestureAction::Copy)])),
+            [profile("chrome.exe", overrides)],
+        )
+        .without_actions(&[GestureAction::Copy]);
+
+        assert_eq!(
+            *catalog.bindings_for(None),
+            bindings([(&[Left], GestureAction::Back), (&[Up], GestureAction::Undo)])
+        );
+        assert_eq!(
+            *catalog.bindings_for(Some("chrome.exe")),
+            bindings([(&[Left], GestureAction::Back)])
+        );
+    }
+
+    #[test]
+    fn a_disabled_action_does_not_fall_back_to_the_global_gesture() {
+        let catalog = ProfileCatalog::new(
+            global(),
+            [profile(
+                "chrome.exe",
+                bindings([(&[Left], GestureAction::Copy)]),
+            )],
+        )
+        .without_actions(&[GestureAction::Copy]);
+
+        assert_eq!(
+            catalog
+                .bindings_for(Some("chrome.exe"))
+                .get(&Gesture::new([Left])),
+            None
+        );
+    }
 
     fn bindings<const N: usize>(entries: [(&[Direction], GestureAction); N]) -> ActionBindings {
         ActionBindings::new(entries.map(|(directions, action)| {
@@ -57,6 +113,7 @@ mod tests {
             bindings,
             templates: ActionBindings::new([]),
             menu: None,
+            unbound: Vec::new(),
         }
     }
 
@@ -108,6 +165,26 @@ mod tests {
         );
 
         assert_eq!(*catalog.bindings_for(Some("code.exe")), expected);
+    }
+
+    #[test]
+    fn unbound_gesture_loses_the_global_binding_in_that_app() {
+        let mut unbound = profile("chrome.exe", ActionBindings::new([]));
+        unbound.unbound = vec![Gesture::new([Left])];
+        let catalog = ProfileCatalog::new(global(), [unbound]);
+
+        assert_eq!(
+            catalog
+                .bindings_for(Some("chrome.exe"))
+                .get(&Gesture::new([Left])),
+            None
+        );
+        assert!(
+            catalog
+                .bindings_for(None)
+                .get(&Gesture::new([Left]))
+                .is_some()
+        );
     }
 
     #[test]

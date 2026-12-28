@@ -1,4 +1,7 @@
-use crate::{Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration};
+use crate::{
+    Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration, TriggerButton,
+    TriggerModifiers,
+};
 
 /// One event of the stroke button or the pointer, in physical screen coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -10,6 +13,10 @@ pub enum PointerEvent {
         /// Display scale at this position, 1.0 for 100 %. It applies to the whole stroke. A value
         /// that is not finite or not positive counts as 1.0.
         scale: f64,
+        /// The button that was pressed. A click is repeated with it.
+        button: TriggerButton,
+        /// The modifier keys that were held with the button.
+        modifiers: TriggerModifiers,
     },
     /// The pointer moved.
     Move {
@@ -34,6 +41,8 @@ pub enum StrokeOutcome {
     Click {
         /// Where the button was pressed.
         at: GesturePoint,
+        /// The button that was pressed.
+        button: TriggerButton,
     },
     /// The stroke is complete.
     Recognized(Gesture),
@@ -56,6 +65,7 @@ pub struct StrokeTracker {
 #[derive(Debug)]
 struct Stroke {
     start: GesturePoint,
+    button: TriggerButton,
     left_click_radius: bool,
 }
 
@@ -71,11 +81,21 @@ impl StrokeTracker {
         }
     }
 
+    /// Uses `configuration` from the next stroke on. Call it between strokes only: a stroke in
+    /// progress keeps the configuration it began with.
+    pub fn configure(&mut self, configuration: RecognizerConfiguration) {
+        self.configuration = configuration;
+        self.scaled = configuration;
+        self.recognizer = GestureRecognizer::new(configuration);
+    }
+
     /// Feeds the next event. Points with non-finite coordinates are ignored.
     pub fn handle(&mut self, event: PointerEvent) -> StrokeOutcome {
         match event {
-            PointerEvent::Down { at, scale } => {
-                self.begin(at, scale);
+            PointerEvent::Down {
+                at, scale, button, ..
+            } => {
+                self.begin(at, scale, button);
                 StrokeOutcome::Pending
             }
             PointerEvent::Move { at } => {
@@ -100,7 +120,7 @@ impl StrokeTracker {
     }
 
     /// Drops an unfinished stroke and starts a new one at `at`.
-    fn begin(&mut self, at: GesturePoint, scale: f64) {
+    fn begin(&mut self, at: GesturePoint, scale: f64, button: TriggerButton) {
         self.stroke = None;
         if !is_finite(at) {
             return;
@@ -115,6 +135,7 @@ impl StrokeTracker {
         self.recognizer.append(at);
         self.stroke = Some(Stroke {
             start: at,
+            button,
             left_click_radius: false,
         });
     }
@@ -138,7 +159,10 @@ impl StrokeTracker {
             return StrokeOutcome::Pending;
         };
         if !stroke.left_click_radius {
-            return StrokeOutcome::Click { at: stroke.start };
+            return StrokeOutcome::Click {
+                at: stroke.start,
+                button: stroke.button,
+            };
         }
         let gesture = self.recognizer.finish();
         if gesture.is_empty() {
@@ -186,6 +210,8 @@ mod tests {
         PointerEvent::Down {
             at: point(x, y),
             scale,
+            button: TriggerButton::Right,
+            modifiers: TriggerModifiers::default(),
         }
     }
 
@@ -219,7 +245,10 @@ mod tests {
     }
 
     fn click(x: f64, y: f64) -> StrokeOutcome {
-        StrokeOutcome::Click { at: point(x, y) }
+        StrokeOutcome::Click {
+            at: point(x, y),
+            button: TriggerButton::Right,
+        }
     }
 
     #[test]

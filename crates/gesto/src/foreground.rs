@@ -1,6 +1,6 @@
 //! Finds out which app is in the foreground.
 
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -14,7 +14,11 @@ const PATH_CAPACITY: usize = 1024;
 /// `None` if any step fails, for example because there is no foreground window.
 pub fn foreground_app() -> Option<String> {
     // SAFETY: Has no preconditions.
-    let window = unsafe { GetForegroundWindow() };
+    app_of(unsafe { GetForegroundWindow() })
+}
+
+/// The key of the app that owns `window`. `None` if the window does not exist or any step fails.
+pub fn app_of(window: HWND) -> Option<String> {
     let mut process_id = 0;
     // SAFETY: The pointer refers to a live local variable. An invalid window yields 0.
     let thread_id = unsafe { GetWindowThreadProcessId(window, Some(&mut process_id)) };

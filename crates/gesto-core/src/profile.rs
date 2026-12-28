@@ -22,6 +22,8 @@ pub struct ActionProfile {
     /// Function menu of the app. `None` if the file has no usable menu, empty if it switches the
     /// menu off.
     pub menu: Option<Vec<FunctionMenuEntry>>,
+    /// Gestures that have no action in this app, although the global bindings give them one.
+    pub unbound: Vec<Gesture>,
 }
 
 /// Result of decoding one profile file.
@@ -201,6 +203,7 @@ fn decode_file(json: &str) -> Result<DecodedProfile, ProfileErrorReason> {
             bindings: ActionBindings::new(active),
             templates: ActionBindings::new(templates),
             menu,
+            unbound: Vec::new(),
         }),
         errors,
     })
@@ -229,7 +232,7 @@ fn decode_entry(entry: &Value) -> Result<Entry, ProfileErrorReason> {
     })
 }
 
-fn decode_gesture(value: Option<&Value>) -> Result<Gesture, ProfileErrorReason> {
+pub(crate) fn decode_gesture(value: Option<&Value>) -> Result<Gesture, ProfileErrorReason> {
     use ProfileErrorReason as Reason;
 
     let value = value.ok_or(Reason::MissingField("gesture"))?;

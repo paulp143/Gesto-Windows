@@ -1,25 +1,34 @@
 //! Starts the background process: the hook on a thread of its own, recognition on another one, and
 //! the tray icon with its menu on the main thread.
 
+use std::io;
 use std::process::ExitCode;
+use std::sync::mpsc;
 use std::thread;
 
 use gesto_core::{
-    Engine, GesturePoint, KeyCombination, Platform, PlatformError, PointerEvent, bundled_catalog,
+    Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
+    Loader, Platform, PlatformError, PointerEvent, TriggerButton, TriggerModifiers,
 };
+use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{Error, HSTRING, Result, h, w};
+use windows::core::{Error, HRESULT, HSTRING, Result, h, w};
 
 use crate::autostart::Autostart;
+use crate::folder_watch::FolderWatch;
+use crate::foreground_watch::ForegroundWatch;
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
+use crate::pause::PauseState;
+use crate::retry::Retry;
+use crate::settings_folder::SettingsFolder;
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
-use crate::tray::Tray;
+use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
 use crate::{display, foreground, keyboard, mouse};
 
@@ -53,35 +62,201 @@ fn start(language: Language) -> Result<()> {
     // Before the hook is told about recognition: from then on it swallows every right click, so a
     // slow start of the overlay would hold the button up. Without an overlay gestures still work.
     let trail = TrailOverlay::start();
+    // The folder is watched before it is read, so that a change in between is not lost.
+    let folder = SettingsFolder::locate().ok();
+    let mut watch = folder
+        .as_ref()
+        .and_then(|folder| FolderWatch::new(folder.path()).ok());
+    let files = read_files(folder.as_ref());
+    let unreadable_at_start = files.has_unreadable();
+    let (mut loader, loaded) = Loader::start(files);
+    write_report(folder.as_ref(), &loaded.report);
+    let gestures_enabled = loaded.configuration.gestures_enabled;
+    INPUT.set_trigger(loaded.configuration.trigger);
+    let mut foreground = ForegroundWatch::new();
+    foreground.set_excluded(loaded.configuration.excluded_apps.clone());
+    let mut pause = PauseState::new(gestures_enabled);
+    let (updates, configurations) = mpsc::channel();
 
     let recognition = thread::Builder::new()
         .name("recognition".to_owned())
-        .spawn(move || recognize(trail))?;
+        .spawn(move || recognize(trail, loaded.configuration.engine, configurations))?;
+    let recognition_thread = recognition.thread().clone();
     INPUT.attach(recognition.thread().clone());
     let autostart = Autostart::for_this_program()?;
+    // A paused file starts without the hook, so that the right button behaves as before Gesto.
+    let mut hook = if gestures_enabled {
+        Some(MouseHook::install()?)
+    } else {
+        None
+    };
     // Declared before the tray, so that the icon disappears before the hook is removed.
-    let mut hook = Some(MouseHook::install()?);
-    let Ok(mut tray) = Tray::new(language) else {
+    let Ok(mut tray) = Tray::new(language, hook.is_some()) else {
         // Without an icon gestures still work, and only the system ends the process.
         loop {
             thread::park();
         }
     };
 
+    // A file that was locked at login is read again soon.
+    let mut attempts = 0;
+    if unreadable_at_start {
+        tray.settle();
+        attempts = 1;
+    }
+
     // It ends when the user quits, the window is closed or no more messages can be received.
-    while let Ok(Some(command)) = tray.next_command(|| MenuState {
-        active: hook.is_some(),
-        autostart: autostart.is_enabled(),
-    }) {
-        if command == Command::Quit {
-            break;
+    while let Ok(event) = tray.next_event(
+        || MenuState {
+            active: hook.is_some(),
+            autostart: autostart.is_enabled(),
+        },
+        watch.as_ref().map(FolderWatch::handle),
+    ) {
+        match event {
+            TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
+            TrayEvent::Command(Command::OpenSettingsFolder) => {
+                // The watch is set up again, because the folder may have been deleted.
+                restore_watch(folder.as_ref(), &mut watch, &mut tray);
+                let opened = match folder.as_ref() {
+                    Some(folder) => folder.open().map_err(win32_error),
+                    None => Err(Error::from_hresult(E_FAIL)),
+                };
+                if let Err(error) = opened {
+                    report(Failure::OpenFolder, &error, language);
+                }
+            }
+            TrayEvent::Command(command) => {
+                let pausing = matches!(command, Command::Pause | Command::Resume);
+                match apply(command, &mut hook, &autostart) {
+                    Err((failure, error)) => report(failure, &error, language),
+                    Ok(()) if pausing => {
+                        // The pause lasts for this session in any case. A save that fails is
+                        // reported, and the file keeps its old value.
+                        if watch.is_none()
+                            || folder
+                                .as_ref()
+                                .is_some_and(|folder| !folder.path().is_dir())
+                        {
+                            restore_watch(folder.as_ref(), &mut watch, &mut tray);
+                        }
+                        let saved = save_pause(folder.as_ref(), &loader, hook.is_some());
+                        if let Err(error) = saved {
+                            report(Failure::SavePause, &error, language);
+                        }
+                    }
+                    Ok(()) => {}
+                }
+                tray.set_active(hook.is_some());
+            }
+            TrayEvent::FilesChanged => {
+                // A watch that cannot be armed is dropped, so that it cannot signal forever.
+                if watch.as_ref().is_some_and(|watch| watch.rearm().is_err()) {
+                    watch = None;
+                }
+                tray.settle();
+            }
+            TrayEvent::FilesSettled => {
+                if watch.is_none() {
+                    watch = folder
+                        .as_ref()
+                        .and_then(|folder| FolderWatch::new(folder.path()).ok());
+                }
+                let files = read_files(folder.as_ref());
+                let unreadable = files.has_unreadable();
+                if let Some(loaded) = loader.load(files) {
+                    write_report(folder.as_ref(), &loaded.report);
+                    INPUT.set_trigger(loaded.configuration.trigger);
+                    foreground.set_excluded(loaded.configuration.excluded_apps.clone());
+                    // A changed value of gesturesEnabled changes the running state, an unchanged
+                    // one does not, so a pause that could not be saved stays in effect.
+                    if let Some(enabled) = pause.loaded(loaded.configuration.gestures_enabled) {
+                        match (enabled, hook.is_some()) {
+                            (true, false) => match MouseHook::install() {
+                                Ok(installed) => hook = Some(installed),
+                                Err(error) => report(Failure::Resume, &error, language),
+                            },
+                            (false, true) => hook = None,
+                            _ => {}
+                        }
+                        tray.set_active(hook.is_some());
+                    }
+                    // The engine takes it at the next press. A closed channel means the
+                    // recognition thread has ended, and then nothing needs the configuration.
+                    if updates.send(loaded.configuration.engine).is_ok() {
+                        recognition_thread.unpark();
+                    }
+                }
+                // A file that cannot be read yet is tried again a few times.
+                attempts = if unreadable && attempts < Retry::LIMIT {
+                    tray.settle();
+                    attempts + 1
+                } else {
+                    0
+                };
+            }
         }
-        if let Err((failure, error)) = apply(command, &mut hook, &autostart) {
-            report(failure, &error, language);
-        }
-        tray.set_active(hook.is_some());
     }
     Ok(())
+}
+
+/// Makes sure the settings folder exists and is watched, and reads it again. Gesto's own write of
+/// the pause and opening the folder both need this.
+fn restore_watch(
+    folder: Option<&SettingsFolder>,
+    watch: &mut Option<FolderWatch>,
+    tray: &mut Tray,
+) {
+    let Some(folder) = folder else {
+        return;
+    };
+    drop(watch.take());
+    // A folder that cannot be made shows up as a failure of what the caller does next.
+    let _ = folder.create();
+    *watch = FolderWatch::new(folder.path()).ok();
+    tray.settle();
+}
+
+/// The settings files as they are now. Without a settings folder, the defaults apply.
+fn read_files(folder: Option<&SettingsFolder>) -> Files {
+    match folder {
+        Some(folder) => folder.read(),
+        None => Files {
+            settings: FileState::Missing,
+            profiles: Vec::new(),
+        },
+    }
+}
+
+/// Writes `gesturesEnabled` for the running state `enabled`, into the file as it is now. Without
+/// a readable settings file there is nothing to write over.
+fn save_pause(folder: Option<&SettingsFolder>, loader: &Loader, enabled: bool) -> Result<()> {
+    let not_saved = || Error::from_hresult(E_FAIL);
+    let folder = folder.ok_or_else(not_saved)?;
+    let files = folder.read();
+    let rewrite = loader
+        .rewrite(&files.settings, enabled)
+        .ok_or_else(not_saved)?;
+    folder.save(&rewrite).map_err(win32_error)
+}
+
+/// The Windows error of an I/O error that came from a Windows call, or a generic failure. The
+/// code is wrapped the way the `HRESULT_FROM_WIN32` macro does it.
+fn win32_error(error: io::Error) -> Error {
+    match error.raw_os_error() {
+        Some(code) if code > 0 => {
+            const FACILITY_WIN32: i32 = 0x8007_0000_u32 as i32;
+            Error::from_hresult(HRESULT(FACILITY_WIN32 | (code & 0xFFFF)))
+        }
+        _ => Error::from_hresult(E_FAIL),
+    }
+}
+
+/// Writes the load report. A report that cannot be written changes nothing else.
+fn write_report(folder: Option<&SettingsFolder>, report: &LoadReport) {
+    if let Some(folder) = folder {
+        let _ = folder.write_report(report);
+    }
 }
 
 /// Carries out a command of the menu. Quitting is up to the caller.
@@ -105,14 +280,23 @@ fn apply(
         Command::DisableAutostart => autostart
             .disable()
             .map_err(|error| (Failure::Autostart, error))?,
-        Command::Quit => {}
+        Command::Quit | Command::OpenSettingsFolder => {}
     }
     Ok(())
 }
 
-fn recognize(trail: Option<TrailOverlay>) {
-    let mut engine = Engine::new(bundled_catalog(), Win32Platform { trail });
+/// Recognition runs on its own thread. New configurations come in through `updates` and take
+/// effect at the next press.
+fn recognize(
+    trail: Option<TrailOverlay>,
+    configuration: EngineConfiguration,
+    updates: mpsc::Receiver<EngineConfiguration>,
+) {
+    let mut engine = Engine::new(configuration, Win32Platform { trail });
     loop {
+        for configuration in updates.try_iter() {
+            engine.configure(configuration);
+        }
         // The outcome is dropped: there is no one to tell, and input is never logged.
         INPUT.drain(|event| {
             engine.handle(pointer_event(event));
@@ -130,12 +314,24 @@ impl Platform for Win32Platform {
         foreground::foreground_app()
     }
 
-    fn send_shortcut(&mut self, keys: &KeyCombination) -> std::result::Result<(), PlatformError> {
-        keyboard::send(keys).map_err(|_| PlatformError)
+    fn send_shortcut(
+        &mut self,
+        keys: &KeyCombination,
+        trigger: TriggerModifiers,
+    ) -> std::result::Result<(), PlatformError> {
+        keyboard::send(keys, trigger).map_err(|_| PlatformError)
     }
 
-    fn replay_click(&mut self, at: GesturePoint) -> std::result::Result<(), PlatformError> {
-        mouse::replay_right_click(at.x as i32, at.y as i32).map_err(|_| PlatformError)
+    fn mask_menu(&mut self) {
+        keyboard::mask_menu();
+    }
+
+    fn replay_click(
+        &mut self,
+        button: TriggerButton,
+        at: GesturePoint,
+    ) -> std::result::Result<(), PlatformError> {
+        mouse::replay_click(button, at.x as i32, at.y as i32).map_err(|_| PlatformError)
     }
 
     fn draw_trail(&mut self, start: GesturePoint, to: GesturePoint) {
@@ -161,6 +357,8 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
         Phase::Down => PointerEvent::Down {
             at,
             scale: display::scale_at(x, y),
+            button: event.button,
+            modifiers: event.modifiers,
         },
         Phase::Move => PointerEvent::Move { at },
         Phase::Up => PointerEvent::Up { at },

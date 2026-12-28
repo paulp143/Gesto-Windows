@@ -12,30 +12,57 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, HHOOK, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE,
     PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_APP,
-    WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 use windows::core::{Error, Result};
 
 use crate::daemon::INPUT;
-use crate::input_queue::{InputQueue, Phase, RawEvent, Verdict};
+use gesto_core::TriggerButton;
+
+use crate::input_queue::{InputQueue, MouseEvent, Verdict};
+use crate::modifiers::HeldModifiers;
 
 /// Decides about one mouse message. Injected events always pass, which rules out loops with the
 /// clicks Gesto replays itself.
 pub fn on_mouse(queue: &InputQueue, message: u32, info: &MSLLHOOKSTRUCT) -> Verdict {
+    on_mouse_with(queue, message, info, crate::keyboard::held_modifiers)
+}
+
+/// [`on_mouse`] with the modifier keys that are held given by `held`.
+pub fn on_mouse_with(
+    queue: &InputQueue,
+    message: u32,
+    info: &MSLLHOOKSTRUCT,
+    held: impl FnOnce() -> HeldModifiers,
+) -> Verdict {
     if info.flags & LLMHF_INJECTED != 0 {
         return Verdict::Pass;
     }
-    let phase = match message {
-        WM_MOUSEMOVE => Phase::Move,
-        WM_RBUTTONDOWN => Phase::Down,
-        WM_RBUTTONUP => Phase::Up,
+    let event = match message {
+        WM_MOUSEMOVE => MouseEvent::Move,
+        WM_LBUTTONDOWN => MouseEvent::Press(TriggerButton::Left),
+        WM_LBUTTONUP => MouseEvent::Release(TriggerButton::Left),
+        WM_RBUTTONDOWN => MouseEvent::Press(TriggerButton::Right),
+        WM_RBUTTONUP => MouseEvent::Release(TriggerButton::Right),
+        WM_MBUTTONDOWN => MouseEvent::Press(TriggerButton::Middle),
+        WM_MBUTTONUP => MouseEvent::Release(TriggerButton::Middle),
+        WM_XBUTTONDOWN | WM_XBUTTONUP => {
+            // The side button is in the high word of `mouseData`: 1 for the first, 2 for the second.
+            let button = match (info.mouseData >> 16) & 0xFFFF {
+                1 => TriggerButton::X1,
+                2 => TriggerButton::X2,
+                _ => return Verdict::Pass,
+            };
+            if message == WM_XBUTTONDOWN {
+                MouseEvent::Press(button)
+            } else {
+                MouseEvent::Release(button)
+            }
+        }
         _ => return Verdict::Pass,
     };
-    queue.offer(RawEvent {
-        phase,
-        x: info.pt.x,
-        y: info.pt.y,
-    })
+    queue.offer(event, info.pt.x, info.pt.y, held)
 }
 
 /// Tells the hook thread to remove the hook and end.
@@ -163,6 +190,8 @@ mod tests {
     use windows::core::Owned;
 
     use super::*;
+    use crate::input_queue::{Phase, RawEvent};
+    use gesto_core::TriggerModifiers;
 
     fn at(x: i32, y: i32) -> MSLLHOOKSTRUCT {
         MSLLHOOKSTRUCT {
@@ -208,7 +237,13 @@ mod tests {
         ];
         assert_eq!(
             drained(&queue),
-            expected.map(|(phase, x, y)| RawEvent { phase, x, y })
+            expected.map(|(phase, x, y)| RawEvent {
+                phase,
+                button: TriggerButton::Right,
+                modifiers: TriggerModifiers::default(),
+                x,
+                y,
+            })
         );
     }
 
@@ -321,5 +356,78 @@ mod tests {
         durations.sort_unstable();
         let p99 = durations[EVENTS * 99 / 100];
         assert!(p99 < Duration::from_millis(1), "p99 is {p99:?}");
+    }
+
+    #[test]
+    fn a_press_that_reads_the_held_keys_stays_below_one_millisecond() {
+        const EVENTS: usize = 10_000;
+
+        let queue = attached_queue();
+        let alt = gesto_core::TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+        queue.set_trigger(gesto_core::Trigger::new(TriggerButton::Left, alt).unwrap());
+        // No key is held, so every press passes after the keys have been read.
+        let mut durations: Vec<Duration> = (0..EVENTS)
+            .map(|_| {
+                let start = Instant::now();
+                on_mouse(&queue, WM_LBUTTONDOWN, &at(0, 0));
+                start.elapsed()
+            })
+            .collect();
+
+        durations.sort_unstable();
+        let p99 = durations[EVENTS * 99 / 100];
+        assert!(p99 < Duration::from_millis(1), "p99 is {p99:?}");
+    }
+
+    #[test]
+    fn side_buttons_are_read_from_mouse_data_and_swallowed_only_as_the_trigger() {
+        let queue = attached_queue();
+        queue.set_trigger(gesto_core::Trigger::new(TriggerButton::X1, Default::default()).unwrap());
+        let first = MSLLHOOKSTRUCT {
+            mouseData: 1 << 16,
+            ..at(0, 0)
+        };
+        let second = MSLLHOOKSTRUCT {
+            mouseData: 2 << 16,
+            ..at(0, 0)
+        };
+
+        assert_eq!(on_mouse(&queue, WM_XBUTTONDOWN, &first), Verdict::Swallow);
+        assert_eq!(on_mouse(&queue, WM_XBUTTONUP, &first), Verdict::Swallow);
+        assert_eq!(on_mouse(&queue, WM_XBUTTONDOWN, &second), Verdict::Pass);
+        assert_eq!(on_mouse(&queue, WM_XBUTTONUP, &second), Verdict::Pass);
+    }
+
+    #[test]
+    fn a_press_with_the_trigger_modifier_is_swallowed_only_when_exactly_those_keys_are_held() {
+        let queue = attached_queue();
+        let alt = gesto_core::TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+        queue.set_trigger(gesto_core::Trigger::new(TriggerButton::Left, alt).unwrap());
+        let info = at(0, 0);
+        let only_alt = HeldModifiers {
+            alt: true,
+            ..HeldModifiers::default()
+        };
+
+        assert_eq!(
+            on_mouse_with(&queue, WM_LBUTTONDOWN, &info, || only_alt),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            on_mouse_with(&queue, WM_LBUTTONUP, &info, || only_alt),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            on_mouse_with(&queue, WM_LBUTTONDOWN, &info, HeldModifiers::default),
+            Verdict::Pass
+        );
     }
 }
