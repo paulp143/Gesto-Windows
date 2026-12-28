@@ -69,6 +69,7 @@ fn start(language: Language) -> Result<()> {
     let (mut loader, loaded) = Loader::start(read_files(folder.as_ref()));
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
+    INPUT.set_trigger(loaded.configuration.trigger);
     let mut pause = PauseState::new(gestures_enabled);
     let (updates, configurations) = mpsc::channel();
 
@@ -152,6 +153,7 @@ fn start(language: Language) -> Result<()> {
                 let unreadable = files.settings == FileState::Unreadable;
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
+                    INPUT.set_trigger(loaded.configuration.trigger);
                     // A changed value of gesturesEnabled changes the running state, an unchanged
                     // one does not, so a pause that could not be saved stays in effect.
                     if let Some(enabled) = pause.loaded(loaded.configuration.gestures_enabled) {

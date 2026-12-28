@@ -138,6 +138,27 @@ integer from 5 to 80, the default is 20. Values outside the range are clamped.
 }
 ```
 
+### Trigger
+
+`gestureTrigger` chooses the mouse button that starts a gesture. The default is the right button.
+
+| Value | Button |
+|---|---|
+| `"secondaryButtonDrag"` | Right (the default) |
+| `"middleButtonDrag"` | Middle |
+| `{"button": 0}` to `{"button": 4}` | Left, right, middle, first side button, second side button |
+
+```json
+{ "gestureTrigger": { "button": 2 } }
+```
+
+The left button needs a modifier key to start a gesture, because a plain left click would delay every
+click. Modifier keys in the trigger, and the presets that have them, are reported and not used yet,
+so the right button applies. Buttons 5 to 31 and key triggers are reported too.
+
+A stroke that is open when the trigger changes ends with its old button. The new button applies from
+the next press on.
+
 ### Pause
 
 `gesturesEnabled` is `false` to pause gestures. The pause from the tray menu writes this key, so

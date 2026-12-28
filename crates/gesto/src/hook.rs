@@ -12,7 +12,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, HHOOK, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE,
     PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_APP,
-    WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 use windows::core::{Error, Result};
 
@@ -29,8 +30,25 @@ pub fn on_mouse(queue: &InputQueue, message: u32, info: &MSLLHOOKSTRUCT) -> Verd
     }
     let event = match message {
         WM_MOUSEMOVE => MouseEvent::Move,
+        WM_LBUTTONDOWN => MouseEvent::Press(TriggerButton::Left),
+        WM_LBUTTONUP => MouseEvent::Release(TriggerButton::Left),
         WM_RBUTTONDOWN => MouseEvent::Press(TriggerButton::Right),
         WM_RBUTTONUP => MouseEvent::Release(TriggerButton::Right),
+        WM_MBUTTONDOWN => MouseEvent::Press(TriggerButton::Middle),
+        WM_MBUTTONUP => MouseEvent::Release(TriggerButton::Middle),
+        WM_XBUTTONDOWN | WM_XBUTTONUP => {
+            // The side button is in the high word of `mouseData`: 1 for the first, 2 for the second.
+            let button = match (info.mouseData >> 16) & 0xFFFF {
+                1 => TriggerButton::X1,
+                2 => TriggerButton::X2,
+                _ => return Verdict::Pass,
+            };
+            if message == WM_XBUTTONDOWN {
+                MouseEvent::Press(button)
+            } else {
+                MouseEvent::Release(button)
+            }
+        }
         _ => return Verdict::Pass,
     };
     queue.offer(event, info.pt.x, info.pt.y)
@@ -325,5 +343,24 @@ mod tests {
         durations.sort_unstable();
         let p99 = durations[EVENTS * 99 / 100];
         assert!(p99 < Duration::from_millis(1), "p99 is {p99:?}");
+    }
+
+    #[test]
+    fn side_buttons_are_read_from_mouse_data_and_swallowed_only_as_the_trigger() {
+        let queue = attached_queue();
+        queue.set_trigger(gesto_core::Trigger::new(TriggerButton::X1, Default::default()).unwrap());
+        let first = MSLLHOOKSTRUCT {
+            mouseData: 1 << 16,
+            ..at(0, 0)
+        };
+        let second = MSLLHOOKSTRUCT {
+            mouseData: 2 << 16,
+            ..at(0, 0)
+        };
+
+        assert_eq!(on_mouse(&queue, WM_XBUTTONDOWN, &first), Verdict::Swallow);
+        assert_eq!(on_mouse(&queue, WM_XBUTTONUP, &first), Verdict::Swallow);
+        assert_eq!(on_mouse(&queue, WM_XBUTTONDOWN, &second), Verdict::Pass);
+        assert_eq!(on_mouse(&queue, WM_XBUTTONUP, &second), Verdict::Pass);
     }
 }

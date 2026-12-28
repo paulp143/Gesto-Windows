@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicUsize, Ordering};
 use std::thread::Thread;
 
-use gesto_core::TriggerButton;
+use gesto_core::{Trigger, TriggerButton};
 
 /// Number of events the ring holds.
 const CAPACITY: usize = 1024;
@@ -144,6 +144,8 @@ pub struct InputQueue {
     owner: AtomicU8,
     /// The current stroke lost movement. Used only by the hook thread.
     damaged: AtomicBool,
+    /// The bit of the button that starts strokes. Set from the settings, read by the hook thread.
+    trigger: AtomicU8,
 }
 
 impl Default for InputQueue {
@@ -168,7 +170,15 @@ impl InputQueue {
             swallowed: AtomicU8::new(0),
             owner: AtomicU8::new(0),
             damaged: AtomicBool::new(false),
+            // The bit of the right button, the trigger until the settings say otherwise.
+            trigger: AtomicU8::new(1 << 1),
         }
+    }
+
+    /// Makes the button of `trigger` the one that starts strokes. Presses of other buttons always
+    /// pass. A stroke that is open keeps its button until its release.
+    pub fn set_trigger(&self, trigger: Trigger) {
+        self.trigger.store(bit(trigger.button()), Ordering::Relaxed);
     }
 
     /// Registers the recognition thread, which is woken after every queued event. Until then all
@@ -220,7 +230,7 @@ impl InputQueue {
 
     fn press(&self, consumer: &Thread, button: TriggerButton, x: i32, y: i32) -> Verdict {
         let bit = bit(button);
-        if !self.has_spare_slot() {
+        if bit != self.trigger.load(Ordering::Relaxed) || !self.has_spare_slot() {
             // The ring is full, so the press passes and the stroke of this button is dropped, as it
             // was before. Nothing more is queued for it.
             self.swallowed.fetch_and(!bit, Ordering::Relaxed);
@@ -797,19 +807,19 @@ mod tests {
     #[test]
     fn overlapping_buttons_keep_each_press_and_release_together() {
         let queue = attached_queue();
+        queue.set_trigger(Trigger::new(TriggerButton::Middle, Default::default()).unwrap());
 
-        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Swallow);
-        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Swallow);
-        // The left release belongs to a press whose stroke the right button has taken over.
-        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Swallow);
-        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Swallow);
+        assert_eq!(press(&queue, TriggerButton::Middle), Verdict::Swallow);
+        // The right button is not the trigger, so its press and release pass untouched.
+        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Swallow);
 
         assert_eq!(
             drained(&queue),
             [
-                event_of(Phase::Down, TriggerButton::Left, 0, 0),
-                event_of(Phase::Down, TriggerButton::Right, 0, 0),
-                event_of(Phase::Up, TriggerButton::Right, 0, 0),
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Up, TriggerButton::Middle, 0, 0),
             ]
         );
     }
@@ -817,18 +827,19 @@ mod tests {
     #[test]
     fn lost_release_is_followed_by_a_press_that_works_again() {
         let queue = attached_queue();
-        press(&queue, TriggerButton::Left);
+        queue.set_trigger(Trigger::new(TriggerButton::Middle, Default::default()).unwrap());
+        press(&queue, TriggerButton::Middle);
 
         // The release of the first press never arrives.
-        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Swallow);
-        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(press(&queue, TriggerButton::Middle), Verdict::Swallow);
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Swallow);
 
         assert_eq!(
             drained(&queue),
             [
-                event_of(Phase::Down, TriggerButton::Left, 0, 0),
-                event_of(Phase::Down, TriggerButton::Left, 0, 0),
-                event_of(Phase::Up, TriggerButton::Left, 0, 0),
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Up, TriggerButton::Middle, 0, 0),
             ]
         );
     }
@@ -845,23 +856,23 @@ mod tests {
     #[test]
     fn abort_forgets_every_swallowed_press_and_the_next_pair_is_swallowed_again() {
         let queue = attached_queue();
-        press(&queue, TriggerButton::Left);
+        queue.set_trigger(Trigger::new(TriggerButton::Middle, Default::default()).unwrap());
+        press(&queue, TriggerButton::Middle);
         press(&queue, TriggerButton::Right);
 
         queue.abort();
 
-        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Pass);
         assert_eq!(release(&queue, TriggerButton::Right), Verdict::Pass);
-        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Swallow);
-        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Swallow);
+        assert_eq!(press(&queue, TriggerButton::Middle), Verdict::Swallow);
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Swallow);
         assert_eq!(
             drained(&queue),
             [
-                event_of(Phase::Down, TriggerButton::Left, 0, 0),
-                event_of(Phase::Down, TriggerButton::Right, 0, 0),
-                event_of(Phase::Cancel, TriggerButton::Right, 0, 0),
-                event_of(Phase::Down, TriggerButton::Left, 0, 0),
-                event_of(Phase::Up, TriggerButton::Left, 0, 0),
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Cancel, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Up, TriggerButton::Middle, 0, 0),
             ]
         );
     }
@@ -869,6 +880,7 @@ mod tests {
     #[test]
     fn the_button_of_a_press_survives_the_ring() {
         let queue = attached_queue();
+        queue.set_trigger(Trigger::new(TriggerButton::Middle, Default::default()).unwrap());
         press(&queue, TriggerButton::Middle);
         queue.offer(MouseEvent::Move, 3, 4);
         release(&queue, TriggerButton::Middle);
@@ -879,6 +891,36 @@ mod tests {
                 event_of(Phase::Down, TriggerButton::Middle, 0, 0),
                 event_of(Phase::Move, TriggerButton::Middle, 3, 4),
                 event_of(Phase::Up, TriggerButton::Middle, 0, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn other_buttons_pass_while_the_trigger_is_the_right_button() {
+        let queue = attached_queue();
+
+        assert_eq!(press(&queue, TriggerButton::Left), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Left), Verdict::Pass);
+        assert_eq!(drained(&queue), []);
+    }
+
+    #[test]
+    fn changed_trigger_keeps_an_open_stroke_with_its_old_button() {
+        let queue = attached_queue();
+        queue.set_trigger(Trigger::new(TriggerButton::Middle, Default::default()).unwrap());
+        assert_eq!(press(&queue, TriggerButton::Middle), Verdict::Swallow);
+
+        queue.set_trigger(Trigger::default());
+
+        assert_eq!(release(&queue, TriggerButton::Middle), Verdict::Swallow);
+        assert_eq!(press(&queue, TriggerButton::Middle), Verdict::Pass);
+        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Swallow);
+        assert_eq!(
+            drained(&queue),
+            [
+                event_of(Phase::Down, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Up, TriggerButton::Middle, 0, 0),
+                event_of(Phase::Down, TriggerButton::Right, 0, 0),
             ]
         );
     }

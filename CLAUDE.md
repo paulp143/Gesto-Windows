@@ -6,7 +6,7 @@ Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der 
 
 ## Priorität
 
-1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: rechte Taste runter und hoch verschlucken, das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread. Die Spur zeichnet ein eigener Overlay-Thread, auf den der Hook nie wartet.
+1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: die Taste des Auslösers runter und hoch verschlucken (Standard rechts, einstellbar), das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Gelesen werden alle Maustasten, die Seitentasten über `mouseData`. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread. Die Spur zeichnet ein eigener Overlay-Thread, auf den der Hook nie wartet.
 2. Bei jeder Entscheidung zuerst prüfen, ob sie Performance kostet. Keine unnötigen Timer, keine Polling-Schleifen, wenn Events reichen.
 3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben.
 
