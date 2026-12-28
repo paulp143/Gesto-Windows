@@ -44,6 +44,8 @@ pub(crate) struct Settings {
     pub(crate) app_profiles: Vec<AppEntry>,
     /// The mouse button that starts a gesture.
     pub(crate) trigger: Trigger,
+    /// The bundle identifiers, in lower case, of the apps in which gestures are off.
+    pub(crate) excluded_apps: Vec<String>,
 }
 
 impl Default for Settings {
@@ -56,6 +58,7 @@ impl Default for Settings {
             gestures_enabled: true,
             app_profiles: Vec::new(),
             trigger: Trigger::default(),
+            excluded_apps: Vec::new(),
         }
     }
 }
@@ -126,6 +129,7 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
     settings.gestures_enabled = gestures_enabled(top.get("gesturesEnabled"), &mut problems);
     settings.app_profiles = app_profiles(top.get("appProfiles"), &shortcuts, &mut problems);
     settings.trigger = gesture_trigger(top.get("gestureTrigger"), &mut problems);
+    settings.excluded_apps = excluded_apps(top.get("disabledApps"), &mut problems);
     Ok((settings, problems))
 }
 
@@ -488,6 +492,52 @@ fn trigger_with(
     modifiers: TriggerModifiers,
 ) -> std::result::Result<Trigger, &'static str> {
     Trigger::new(button, modifiers).ok_or("the left button needs a modifier key")
+}
+
+/// The apps of `disabledApps`, in lower case. An entry with `"paused": true` is kept in the file
+/// but does not exclude its app. Among the entries of an app, the first one counts, paused or not.
+fn excluded_apps(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<String> {
+    let Some(items) = array_field(value, "disabledApps", problems) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut apps = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let place = format!("disabledApps[{index}]");
+        match decode_excluded_app(item) {
+            Err(fault) => problems.push(Problem::new(FILE, place, fault.text())),
+            Ok((app, _)) if !seen.insert(app.clone()) => problems.push(Problem::new(
+                FILE,
+                place,
+                "bundle identifier is repeated, the first entry is kept",
+            )),
+            Ok((_, true)) => {}
+            Ok((app, false)) => apps.push(app),
+        }
+    }
+    apps
+}
+
+/// The lower-case bundle identifier of an entry of `disabledApps`, and whether it is paused.
+fn decode_excluded_app(item: &Value) -> Result<(String, bool), Fault> {
+    let fields = item
+        .as_object()
+        .ok_or(Fault::Setting("entry is not an object"))?;
+    let bundle_identifier = text_field(fields, "bundleIdentifier")?;
+    if bundle_identifier.is_empty() {
+        return Err(Fault::Setting("bundle identifier is blank"));
+    }
+    if bundle_identifier.chars().any(char::is_control) {
+        return Err(Fault::Setting(
+            "bundle identifier contains control characters",
+        ));
+    }
+    let paused = match fields.get("paused") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(paused)) => *paused,
+        Some(_) => return Err(Fault::Profile(wrong_type("paused", "a boolean"))),
+    };
+    Ok((bundle_identifier.to_lowercase(), paused))
 }
 
 /// The entries of `appProfiles`. A repeated bundle identifier, ignoring case, keeps the first

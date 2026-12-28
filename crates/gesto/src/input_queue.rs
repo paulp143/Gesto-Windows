@@ -184,6 +184,9 @@ pub struct InputQueue {
     trigger: AtomicU8,
     /// The modifier keys of the trigger, as bits.
     trigger_modifiers: AtomicU8,
+    /// Presses pass while this is set, because the app in front has gestures switched off. Set by
+    /// the foreground watch.
+    blocked: AtomicBool,
 }
 
 impl Default for InputQueue {
@@ -211,6 +214,7 @@ impl InputQueue {
             // The bit of the right button, the trigger until the settings say otherwise.
             trigger: AtomicU8::new(1 << 1),
             trigger_modifiers: AtomicU8::new(0),
+            blocked: AtomicBool::new(false),
         }
     }
 
@@ -220,6 +224,12 @@ impl InputQueue {
         self.trigger.store(bit(trigger.button()), Ordering::Relaxed);
         self.trigger_modifiers
             .store(modifier_bits(trigger.modifiers()), Ordering::Relaxed);
+    }
+
+    /// Lets every press pass while `blocked` is set. A stroke that is open still ends with its
+    /// release, so a pair of press and release stays together. Only the hook thread may call this.
+    pub fn set_blocked(&self, blocked: bool) {
+        self.blocked.store(blocked, Ordering::Relaxed);
     }
 
     /// Registers the recognition thread, which is woken after every queued event. Until then all
@@ -291,6 +301,7 @@ impl InputQueue {
         let modifiers = modifiers_of(self.trigger_modifiers.load(Ordering::Relaxed));
         let fits = bit == self.trigger.load(Ordering::Relaxed)
             && self.has_spare_slot()
+            && !self.blocked.load(Ordering::Relaxed)
             && modifiers_are_held(modifiers, held);
         if !fits {
             // The ring is full, so the press passes and the stroke of this button is dropped, as it
@@ -1079,5 +1090,50 @@ mod tests {
         alt_trigger(&queue);
 
         assert_eq!(release(&queue, TriggerButton::Left), Verdict::Pass);
+    }
+
+    #[test]
+    fn blocked_presses_pass_and_their_release_too() {
+        let queue = attached_queue();
+        queue.set_blocked(true);
+
+        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(drained(&queue), []);
+    }
+
+    #[test]
+    fn unblocking_swallows_presses_again() {
+        let queue = attached_queue();
+        queue.set_blocked(true);
+        press(&queue, TriggerButton::Right);
+        queue.set_blocked(false);
+
+        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Swallow);
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Swallow);
+    }
+
+    #[test]
+    fn blocking_mid_stroke_keeps_the_pair_together() {
+        let queue = attached_queue();
+        press(&queue, TriggerButton::Right);
+
+        queue.set_blocked(true);
+
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Swallow);
+        assert_eq!(
+            drained(&queue),
+            [event(Phase::Down, 0, 0), event(Phase::Up, 0, 0)]
+        );
+    }
+
+    #[test]
+    fn a_blocked_press_passes_even_when_its_earlier_release_was_lost() {
+        let queue = attached_queue();
+        press(&queue, TriggerButton::Right);
+        queue.set_blocked(true);
+
+        assert_eq!(press(&queue, TriggerButton::Right), Verdict::Pass);
+        assert_eq!(release(&queue, TriggerButton::Right), Verdict::Pass);
     }
 }
