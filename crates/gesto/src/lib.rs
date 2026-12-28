@@ -21,6 +21,7 @@ pub mod keyboard;
 pub mod layered_window;
 #[cfg(windows)]
 pub mod mouse;
+pub mod pause;
 #[cfg(windows)]
 pub mod private_file;
 pub mod retry;

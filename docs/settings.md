@@ -137,8 +137,10 @@ integer from 5 to 80, the default is 20. Values outside the range are clamped.
 
 ### Pause
 
-`gesturesEnabled` is read, but Gesto does not apply it yet. The pause from the tray menu is not
-saved, and this key will take effect in a later step.
+`gesturesEnabled` is `false` to pause gestures. The pause from the tray menu writes this key, so
+the pause survives a restart. A change of the key in the file takes effect at once, and an
+unchanged key does not undo a pause that could not be saved. If the file cannot be written, Gesto
+shows a message, and the pause lasts until Gesto quits.
 
 ## Changes take effect at once
 

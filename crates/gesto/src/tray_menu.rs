@@ -117,6 +117,8 @@ pub enum Failure {
     Resume,
     /// Starting at login could not be turned on or off.
     Autostart,
+    /// The pause could not be saved. It still holds until Gesto quits.
+    SavePause,
 }
 
 /// The message for a failure with the Windows error `code`.
@@ -133,6 +135,10 @@ pub fn failure_text(failure: Failure, code: i32, language: Language) -> String {
         Failure::Autostart => language.pick(
             "Der Anmeldestart konnte nicht geändert werden",
             "Launching at login could not be changed",
+        ),
+        Failure::SavePause => language.pick(
+            "Die Pause konnte nicht gespeichert werden und gilt nur bis zum Beenden",
+            "The pause could not be saved and lasts only until Gesto quits",
         ),
     };
     let error = language.pick("Fehler", "error");
@@ -230,6 +236,20 @@ mod tests {
         assert_eq!(tooltip(false, Language::German), "Gesten pausiert");
         assert_eq!(tooltip(true, Language::English), "Gestures active");
         assert_eq!(tooltip(false, Language::English), "Gestures paused");
+    }
+
+    #[test]
+    fn a_pause_that_is_not_saved_is_reported_in_both_languages() {
+        let code = 0x8007_0005_u32 as i32;
+
+        assert_eq!(
+            failure_text(Failure::SavePause, code, Language::German),
+            "Die Pause konnte nicht gespeichert werden und gilt nur bis zum Beenden (Fehler 0x80070005)."
+        );
+        assert_eq!(
+            failure_text(Failure::SavePause, code, Language::English),
+            "The pause could not be saved and lasts only until Gesto quits (error 0x80070005)."
+        );
     }
 
     #[test]

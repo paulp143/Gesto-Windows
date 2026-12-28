@@ -175,7 +175,7 @@ impl Tray {
     /// Creates the window and shows the icon for active gestures. An icon that cannot be shown is
     /// no error: [`next_command`](Self::next_command) tries again every 3 s, up to 10 times, and
     /// whenever there is a new taskbar.
-    pub fn new(language: Language) -> Result<Self> {
+    pub fn new(language: Language, active: bool) -> Result<Self> {
         register_class()?;
         // SAFETY: The name is zero-terminated.
         let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -220,7 +220,7 @@ impl Tray {
         let mut tray = Self {
             window,
             language,
-            active: true,
+            active,
             icon: None,
             retry: Retry::default(),
             signals,
@@ -529,7 +529,7 @@ mod tests {
     use super::*;
 
     fn tray() -> Tray {
-        Tray::new(Language::English).expect("the window is created")
+        Tray::new(Language::English, true).expect("the window is created")
     }
 
     fn state() -> MenuState {

@@ -1,6 +1,7 @@
 //! Starts the background process: the hook on a thread of its own, recognition on another one, and
 //! the tray icon with its menu on the main thread.
 
+use std::io;
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
@@ -9,17 +10,19 @@ use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
     Loader, Platform, PlatformError, PointerEvent,
 };
+use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{Error, HSTRING, Result, h, w};
+use windows::core::{Error, HRESULT, HSTRING, Result, h, w};
 
 use crate::autostart::Autostart;
 use crate::folder_watch::FolderWatch;
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
+use crate::pause::PauseState;
 use crate::retry::Retry;
 use crate::settings_folder::SettingsFolder;
 use crate::single_instance::SingleInstance;
@@ -65,6 +68,8 @@ fn start(language: Language) -> Result<()> {
         .and_then(|folder| FolderWatch::new(folder.path()).ok());
     let (mut loader, loaded) = Loader::start(read_files(folder.as_ref()));
     write_report(folder.as_ref(), &loaded.report);
+    let gestures_enabled = loaded.configuration.gestures_enabled;
+    let mut pause = PauseState::new(gestures_enabled);
     let (updates, configurations) = mpsc::channel();
 
     let recognition = thread::Builder::new()
@@ -73,9 +78,14 @@ fn start(language: Language) -> Result<()> {
     let recognition_thread = recognition.thread().clone();
     INPUT.attach(recognition.thread().clone());
     let autostart = Autostart::for_this_program()?;
+    // A paused file starts without the hook, so that the right button behaves as before Gesto.
+    let mut hook = if gestures_enabled {
+        Some(MouseHook::install()?)
+    } else {
+        None
+    };
     // Declared before the tray, so that the icon disappears before the hook is removed.
-    let mut hook = Some(MouseHook::install()?);
-    let Ok(mut tray) = Tray::new(language) else {
+    let Ok(mut tray) = Tray::new(language, hook.is_some()) else {
         // Without an icon gestures still work, and only the system ends the process.
         loop {
             thread::park();
@@ -94,8 +104,18 @@ fn start(language: Language) -> Result<()> {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
             TrayEvent::Command(command) => {
-                if let Err((failure, error)) = apply(command, &mut hook, &autostart) {
-                    report(failure, &error, language);
+                let pausing = matches!(command, Command::Pause | Command::Resume);
+                match apply(command, &mut hook, &autostart) {
+                    Err((failure, error)) => report(failure, &error, language),
+                    Ok(()) if pausing => {
+                        // The pause lasts for this session in any case. A save that fails is
+                        // reported, and the file keeps its old value.
+                        let saved = save_pause(folder.as_ref(), &loader, hook.is_some());
+                        if let Err(error) = saved {
+                            report(Failure::SavePause, &error, language);
+                        }
+                    }
+                    Ok(()) => {}
                 }
                 tray.set_active(hook.is_some());
             }
@@ -116,6 +136,19 @@ fn start(language: Language) -> Result<()> {
                 let unreadable = files.settings == FileState::Unreadable;
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
+                    // A changed value of gesturesEnabled changes the running state, an unchanged
+                    // one does not, so a pause that could not be saved stays in effect.
+                    if let Some(enabled) = pause.loaded(loaded.configuration.gestures_enabled) {
+                        match (enabled, hook.is_some()) {
+                            (true, false) => match MouseHook::install() {
+                                Ok(installed) => hook = Some(installed),
+                                Err(error) => report(Failure::Resume, &error, language),
+                            },
+                            (false, true) => hook = None,
+                            _ => {}
+                        }
+                        tray.set_active(hook.is_some());
+                    }
                     // The engine takes it at the next press. A closed channel means the
                     // recognition thread has ended, and then nothing needs the configuration.
                     if updates.send(loaded.configuration.engine).is_ok() {
@@ -143,6 +176,30 @@ fn read_files(folder: Option<&SettingsFolder>) -> Files {
             settings: FileState::Missing,
             profiles: Vec::new(),
         },
+    }
+}
+
+/// Writes `gesturesEnabled` for the running state `enabled`, into the file as it is now. Without
+/// a readable settings file there is nothing to write over.
+fn save_pause(folder: Option<&SettingsFolder>, loader: &Loader, enabled: bool) -> Result<()> {
+    let not_saved = || Error::from_hresult(E_FAIL);
+    let folder = folder.ok_or_else(not_saved)?;
+    let files = folder.read();
+    let rewrite = loader
+        .rewrite(&files.settings, enabled)
+        .ok_or_else(not_saved)?;
+    folder.save(&rewrite).map_err(win32_error)
+}
+
+/// The Windows error of an I/O error that came from a Windows call, or a generic failure. The
+/// code is wrapped the way the `HRESULT_FROM_WIN32` macro does it.
+fn win32_error(error: io::Error) -> Error {
+    match error.raw_os_error() {
+        Some(code) if code > 0 => {
+            const FACILITY_WIN32: i32 = 0x8007_0000_u32 as i32;
+            Error::from_hresult(HRESULT(FACILITY_WIN32 | (code & 0xFFFF)))
+        }
+        _ => Error::from_hresult(E_FAIL),
     }
 }
 
