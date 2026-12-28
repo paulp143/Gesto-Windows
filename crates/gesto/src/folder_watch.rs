@@ -177,6 +177,31 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_folder_does_not_signal_forever_and_can_be_watched_again() {
+        let scratch = Scratch::new("deleted");
+        let folder = scratch.0.join("Gesto");
+        fs::create_dir(&folder).expect("the folder is created");
+        let watch = FolderWatch::new(&folder).expect("the folder is watched");
+
+        fs::remove_dir_all(&folder).expect("the folder is deleted");
+        let mut quiet_or_broken = false;
+        for _ in 0..20 {
+            if !signaled(&watch, QUIET) || watch.rearm().is_err() {
+                quiet_or_broken = true;
+                break;
+            }
+        }
+        assert!(quiet_or_broken, "a deleted folder must not signal forever");
+        drop(watch);
+        fs::create_dir(&folder).expect("the folder is created again");
+        let watch = FolderWatch::new(&folder).expect("the new folder is watched");
+
+        fs::write(folder.join("settings.json"), "{}").expect("the file is written");
+
+        assert!(signaled(&watch, EXPECTED));
+    }
+
+    #[test]
     fn a_folder_that_does_not_exist_cannot_be_watched() {
         let scratch = Scratch::new("missing");
 

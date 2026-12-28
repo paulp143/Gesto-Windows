@@ -140,6 +140,16 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_list_lifts_a_block_and_does_not_block() {
+        let mut watch = ForegroundWatch::new();
+        INPUT.set_blocked(true);
+
+        watch.set_excluded(Vec::new());
+
+        assert!(!INPUT.is_blocked());
+    }
+
+    #[test]
     fn removing_the_hook_reports_it_once() {
         let mut watch = ForegroundWatch::new();
         watch.set_excluded(vec!["game.exe".to_owned()]);

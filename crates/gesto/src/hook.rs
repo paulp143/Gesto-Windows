@@ -359,6 +359,31 @@ mod tests {
     }
 
     #[test]
+    fn a_press_that_reads_the_held_keys_stays_below_one_millisecond() {
+        const EVENTS: usize = 10_000;
+
+        let queue = attached_queue();
+        let alt = gesto_core::TriggerModifiers {
+            control: false,
+            shift: false,
+            alt: true,
+        };
+        queue.set_trigger(gesto_core::Trigger::new(TriggerButton::Left, alt).unwrap());
+        // No key is held, so every press passes after the keys have been read.
+        let mut durations: Vec<Duration> = (0..EVENTS)
+            .map(|_| {
+                let start = Instant::now();
+                on_mouse(&queue, WM_LBUTTONDOWN, &at(0, 0));
+                start.elapsed()
+            })
+            .collect();
+
+        durations.sort_unstable();
+        let p99 = durations[EVENTS * 99 / 100];
+        assert!(p99 < Duration::from_millis(1), "p99 is {p99:?}");
+    }
+
+    #[test]
     fn side_buttons_are_read_from_mouse_data_and_swallowed_only_as_the_trigger() {
         let queue = attached_queue();
         queue.set_trigger(gesto_core::Trigger::new(TriggerButton::X1, Default::default()).unwrap());

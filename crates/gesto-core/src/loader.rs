@@ -1541,6 +1541,26 @@ mod tests {
     }
 
     #[test]
+    fn modifier_presets_use_the_left_button_with_their_key() {
+        for (preset, control, shift, alt) in [
+            ("controlPrimaryButtonDrag", true, false, false),
+            ("shiftPrimaryButtonDrag", false, true, false),
+            ("optionPrimaryButtonDrag", false, false, true),
+        ] {
+            let (trigger, problems) = trigger_of(&format!("\"{preset}\""));
+
+            assert_eq!(trigger.button(), TriggerButton::Left, "{preset}");
+            let modifiers = trigger.modifiers();
+            assert_eq!(
+                (modifiers.control, modifiers.shift, modifiers.alt),
+                (control, shift, alt),
+                "{preset}"
+            );
+            assert!(problems.is_empty(), "{preset}");
+        }
+    }
+
+    #[test]
     fn button_numbers_zero_to_four_are_accepted() {
         let expected = [
             (1, TriggerButton::Right),

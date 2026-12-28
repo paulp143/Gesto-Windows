@@ -226,6 +226,11 @@ impl InputQueue {
             .store(modifier_bits(trigger.modifiers()), Ordering::Relaxed);
     }
 
+    /// Whether presses pass because the app in front is excluded.
+    pub fn is_blocked(&self) -> bool {
+        self.blocked.load(Ordering::Relaxed)
+    }
+
     /// Lets every press pass while `blocked` is set. A stroke that is open still ends with its
     /// release, so a pair of press and release stays together. Only the hook thread may call this.
     pub fn set_blocked(&self, blocked: bool) {
