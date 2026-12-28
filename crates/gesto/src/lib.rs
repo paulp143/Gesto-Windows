@@ -19,6 +19,8 @@ pub mod keyboard;
 pub mod layered_window;
 #[cfg(windows)]
 pub mod mouse;
+#[cfg(windows)]
+pub mod private_file;
 pub mod retry;
 #[cfg(windows)]
 mod send_input;
