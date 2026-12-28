@@ -85,6 +85,13 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **`taskkill` bei offenem Menü:** `taskkill` ohne `/F` schließt dann nur das Menü. Erst ein zweiter Aufruf beendet Gesto. Das betrifft auch den Installer (Issue #30).
 - **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen einschließlich der Anführungszeichen. Der Installer (Issue #30) muss genau das schreiben, sonst gilt der Eintrag als fremd.
 - **Autostart mit fremdem Administratorkonto:** Den Autostart nicht aus einer Instanz einschalten, die mit den Zugangsdaten eines anderen Kontos als Administrator gestartet wurde. Der Eintrag landet sonst in dessen Konto. Das ist aus dem Code abgeleitet.
+- **Alt als Auslöser:** Die Maske `0xE8` hält das Menü geschlossen, in klassischen Programmen und im Explorer. Im neuen Windows-Editor bleiben die Tastenhinweise der Menüleiste offen. Das ist akzeptiert (Phase 5, Task 13).
+- **Store-Apps:** Sie können als `applicationframehost.exe` erscheinen. Ausnahmen für eine solche App greifen dann nicht, sie muss unter diesem Namen eingetragen werden.
+- **Ausnahmen beim Wechsel:** Der erste Druck auf eine ausgenommene App kurz nach dem Wechsel zählt noch für die App davor.
+- **Einstellungen beim Speichern:** Eine Änderung, die genau zwischen Lesen und Schreiben gespeichert wird, geht verloren. Die nächste Änderung wird übernommen.
+- **Zusatztaste:** Sie kann in einem sehr kurzen Zeitfenster hängen bleiben, bis man sie antippt. Das ist aus dem Code abgeleitet.
+- **AltGr:** Beim Loslassen von AltGr löst Windows auch Strg. Ein Kürzel mit Strg drückt Strg deshalb nach dem Loslassen neu.
+
 
 ## Datenschutz
 
