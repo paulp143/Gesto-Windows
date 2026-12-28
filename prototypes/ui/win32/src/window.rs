@@ -31,11 +31,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW,
     MoveWindow, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
     SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
-    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MEASUREITEM, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETFONT,
-    WM_SETTINGCHANGE, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CHILD, WS_OVERLAPPEDWINDOW,
-    WS_VISIBLE, WS_VSCROLL,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY,
+    WM_PAINT, WM_SETFONT, WM_SETTINGCHANGE, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CHILD,
+    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWLP_USERDATA, HCURSOR, IDC_ARROW, LoadCursorW, WNDPROC,
@@ -953,6 +953,7 @@ unsafe extern "system" fn main_proc(
             if let Some(state) = state_of(window) {
                 state.window = window;
                 state.dpi = window_dpi(window, state.dpi);
+                set_dark_title_bar(window, state.dark);
                 state.build();
             }
             LRESULT(0)
@@ -1027,6 +1028,11 @@ unsafe extern "system" fn main_proc(
             unsafe { SetBkMode(hdc, TRANSPARENT) };
             LRESULT(state.theme.background.0 as isize)
         }
+        // The area below the last row of a list box, which would be white in dark mode.
+        WM_CTLCOLORLISTBOX => match state_of(window) {
+            Some(state) => LRESULT(state.theme.control.0 as isize),
+            None => LRESULT(0),
+        },
         WM_MEASUREITEM => {
             // SAFETY: for WM_MEASUREITEM the parameter points at the struct of the call.
             let measure = unsafe { &mut *(lparam.0 as *mut MEASUREITEMSTRUCT) };

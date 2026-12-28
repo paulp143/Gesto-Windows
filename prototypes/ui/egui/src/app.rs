@@ -27,6 +27,8 @@ pub fn run(language: Language) -> eframe::Result {
         wgpu_options: wgpu_options(),
         persist_window: false,
         system_font_fallback: false,
+        // Otherwise Ctrl+C, Ctrl+X and Ctrl+V arrive as clipboard events and cannot be recorded.
+        clipboard_shortcuts: false,
         ..Default::default()
     };
     eframe::run_native(
