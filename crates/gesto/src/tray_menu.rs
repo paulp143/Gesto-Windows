@@ -46,6 +46,8 @@ pub enum Command {
     Pause,
     /// Recognize gestures again.
     Resume,
+    /// Open the settings folder in Explorer.
+    OpenSettingsFolder,
     /// Start Gesto at login.
     EnableAutostart,
     /// No longer start Gesto at login.
@@ -66,7 +68,7 @@ pub struct MenuItem {
 }
 
 /// The entries from top to bottom.
-pub fn menu(state: MenuState, language: Language) -> [MenuItem; 3] {
+pub fn menu(state: MenuState, language: Language) -> [MenuItem; 4] {
     let (pause_text, pause_command) = if state.active {
         let text = language.pick("Gesten pausieren", "Pause Gestures");
         (text, Command::Pause)
@@ -86,6 +88,11 @@ pub fn menu(state: MenuState, language: Language) -> [MenuItem; 3] {
     };
     [
         item(pause_text, false, pause_command),
+        item(
+            language.pick("Einstellungsordner öffnen", "Open Settings Folder"),
+            false,
+            Command::OpenSettingsFolder,
+        ),
         item(
             language.pick("Bei Anmeldung starten", "Launch at login"),
             state.autostart,
@@ -119,6 +126,8 @@ pub enum Failure {
     Autostart,
     /// The pause could not be saved. It still holds until Gesto quits.
     SavePause,
+    /// The settings folder could not be opened.
+    OpenFolder,
 }
 
 /// The message for a failure with the Windows error `code`.
@@ -135,6 +144,10 @@ pub fn failure_text(failure: Failure, code: i32, language: Language) -> String {
         Failure::Autostart => language.pick(
             "Der Anmeldestart konnte nicht geändert werden",
             "Launching at login could not be changed",
+        ),
+        Failure::OpenFolder => language.pick(
+            "Der Einstellungsordner konnte nicht geöffnet werden",
+            "The settings folder could not be opened",
         ),
         Failure::SavePause => language.pick(
             "Die Pause konnte nicht gespeichert werden und gilt nur bis zum Beenden",
@@ -153,7 +166,7 @@ mod tests {
         active: bool,
         autostart: bool,
         language: Language,
-    ) -> [(&'static str, bool, Command); 3] {
+    ) -> [(&'static str, bool, Command); 4] {
         menu(MenuState { active, autostart }, language)
             .map(|item| (item.text, item.checked, item.command))
     }
@@ -188,6 +201,11 @@ mod tests {
             entries(true, false, Language::German),
             [
                 ("Gesten pausieren", false, Command::Pause),
+                (
+                    "Einstellungsordner öffnen",
+                    false,
+                    Command::OpenSettingsFolder
+                ),
                 ("Bei Anmeldung starten", false, Command::EnableAutostart),
                 ("Gesto beenden", false, Command::Quit),
             ]
@@ -200,6 +218,11 @@ mod tests {
             entries(false, false, Language::German),
             [
                 ("Gesten fortsetzen", false, Command::Resume),
+                (
+                    "Einstellungsordner öffnen",
+                    false,
+                    Command::OpenSettingsFolder
+                ),
                 ("Bei Anmeldung starten", false, Command::EnableAutostart),
                 ("Gesto beenden", false, Command::Quit),
             ]
@@ -212,6 +235,7 @@ mod tests {
             entries(true, true, Language::English),
             [
                 ("Pause Gestures", false, Command::Pause),
+                ("Open Settings Folder", false, Command::OpenSettingsFolder),
                 ("Launch at login", true, Command::DisableAutostart),
                 ("Quit Gesto", false, Command::Quit),
             ]
@@ -224,6 +248,7 @@ mod tests {
             entries(false, true, Language::English),
             [
                 ("Resume Gestures", false, Command::Resume),
+                ("Open Settings Folder", false, Command::OpenSettingsFolder),
                 ("Launch at login", true, Command::DisableAutostart),
                 ("Quit Gesto", false, Command::Quit),
             ]
@@ -236,6 +261,20 @@ mod tests {
         assert_eq!(tooltip(false, Language::German), "Gesten pausiert");
         assert_eq!(tooltip(true, Language::English), "Gestures active");
         assert_eq!(tooltip(false, Language::English), "Gestures paused");
+    }
+
+    #[test]
+    fn a_settings_folder_that_cannot_be_opened_is_reported_in_both_languages() {
+        let code = 0x8007_0002_u32 as i32;
+
+        assert_eq!(
+            failure_text(Failure::OpenFolder, code, Language::German),
+            "Der Einstellungsordner konnte nicht geöffnet werden (Fehler 0x80070002)."
+        );
+        assert_eq!(
+            failure_text(Failure::OpenFolder, code, Language::English),
+            "The settings folder could not be opened (error 0x80070002)."
+        );
     }
 
     #[test]

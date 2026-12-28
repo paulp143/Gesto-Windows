@@ -5,9 +5,19 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use gesto_core::{FileState, Files, LoadReport, Rewrite};
+use std::os::windows::ffi::OsStrExt;
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-use windows::core::PWSTR;
+
+use windows::Win32::UI::Shell::{
+    FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{PCWSTR, PWSTR, w};
+
+/// The UTF-16 text of `path`, NUL-terminated.
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
 
 use crate::private_file;
 
@@ -39,6 +49,30 @@ impl SettingsFolder {
     /// The folder at `path`. Nothing is created.
     pub fn at(path: PathBuf) -> Self {
         Self { path }
+    }
+
+    /// Opens the folder in Explorer. It is created first if it has been deleted.
+    pub fn open(&self) -> io::Result<()> {
+        private_file::create_folder(&self.path)?;
+        let folder = wide(&self.path);
+        // SAFETY: `folder` and the verb are NUL-terminated wide strings that live across the call,
+        // and the other arguments are optional and not used.
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                PCWSTR(folder.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // Windows returns a value above 32 when the folder was opened.
+        if result.0 as isize > 32 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 
     /// The folder itself.

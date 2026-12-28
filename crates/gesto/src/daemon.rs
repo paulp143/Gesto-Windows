@@ -103,6 +103,22 @@ fn start(language: Language) -> Result<()> {
     ) {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
+            TrayEvent::Command(Command::OpenSettingsFolder) => {
+                // The watch is dropped first, so that it is set up again for the folder that the
+                // open may have created.
+                drop(watch.take());
+                let opened = match folder.as_ref() {
+                    Some(folder) => folder.open().map_err(win32_error),
+                    None => Err(Error::from_hresult(E_FAIL)),
+                };
+                if let Err(error) = opened {
+                    report(Failure::OpenFolder, &error, language);
+                }
+                watch = folder
+                    .as_ref()
+                    .and_then(|folder| FolderWatch::new(folder.path()).ok());
+                tray.settle();
+            }
             TrayEvent::Command(command) => {
                 let pausing = matches!(command, Command::Pause | Command::Resume);
                 match apply(command, &mut hook, &autostart) {
@@ -231,7 +247,7 @@ fn apply(
         Command::DisableAutostart => autostart
             .disable()
             .map_err(|error| (Failure::Autostart, error))?,
-        Command::Quit => {}
+        Command::Quit | Command::OpenSettingsFolder => {}
     }
     Ok(())
 }

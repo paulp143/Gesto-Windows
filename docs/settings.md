@@ -37,6 +37,9 @@ matter.
 
 Only files ending in `.json` are read, and subfolders are ignored.
 
+The tray menu has an entry **Open Settings Folder**, which opens the Gesto folder in Explorer. The
+folder is created again if you deleted it.
+
 ## Format
 
 The format is the same as in Gesto for macOS and Linux. Unknown keys are ignored. A field with a
