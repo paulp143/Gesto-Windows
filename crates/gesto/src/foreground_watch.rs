@@ -43,6 +43,11 @@ impl ForegroundWatch {
         if self.hook.is_none() {
             self.hook = install();
         }
+        if self.hook.is_none() {
+            // Without the hook no later change would lift a block, so there is none.
+            INPUT.set_blocked(false);
+            return;
+        }
         // SAFETY: Has no preconditions.
         check(unsafe { GetForegroundWindow() });
     }
