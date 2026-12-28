@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 4 (Tray, Autostart, Einzelinstanz), nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 5 (Einstellungen, Profile, Auslöser und Ausnahmen), VM-Prüfung offen, nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -86,6 +86,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen einschließlich der Anführungszeichen. Der Installer (Issue #30) muss genau das schreiben, sonst gilt der Eintrag als fremd.
 - **Autostart mit fremdem Administratorkonto:** Den Autostart nicht aus einer Instanz einschalten, die mit den Zugangsdaten eines anderen Kontos als Administrator gestartet wurde. Der Eintrag landet sonst in dessen Konto. Das ist aus dem Code abgeleitet.
 - **Alt als Auslöser:** Die Maske `0xE8` hält das Menü geschlossen, in klassischen Programmen und im Explorer. Im neuen Windows-Editor bleiben die Tastenhinweise der Menüleiste offen. Das ist akzeptiert (Phase 5, Task 13).
+- **Strg beim Klick:** Wer Strg vor der Maustaste loslässt, macht aus Strg+Klick einen einfachen Klick.
 - **Store-Apps:** Sie können als `applicationframehost.exe` erscheinen. Ausnahmen für eine solche App greifen dann nicht, sie muss unter diesem Namen eingetragen werden.
 - **Ausnahmen beim Wechsel:** Der erste Druck auf eine ausgenommene App kurz nach dem Wechsel zählt noch für die App davor.
 - **Einstellungen beim Speichern:** Eine Änderung, die genau zwischen Lesen und Schreiben gespeichert wird, geht verloren. Die nächste Änderung wird übernommen.
