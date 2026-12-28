@@ -13,6 +13,8 @@ pub mod folder_watch;
 #[cfg(windows)]
 pub mod foreground;
 #[cfg(windows)]
+pub mod foreground_watch;
+#[cfg(windows)]
 pub mod hook;
 pub mod input_queue;
 #[cfg(windows)]

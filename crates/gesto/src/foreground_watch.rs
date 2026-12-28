@@ -1,0 +1,146 @@
+//! Tells the input queue whether the app in front has gestures switched off.
+
+use std::cell::RefCell;
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+};
+
+use crate::daemon::INPUT;
+use crate::foreground;
+
+thread_local! {
+    /// The apps in which gestures are off, by key. Thread-local, because the callback receives no
+    /// user data. The callback runs on the thread that installed the hook.
+    static EXCLUDED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Watches the app in front while some apps are excluded. Only then is a hook installed.
+#[derive(Debug, Default)]
+pub struct ForegroundWatch {
+    hook: Option<HWINEVENTHOOK>,
+}
+
+impl ForegroundWatch {
+    /// A watch that has no hook.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the excluded apps, by key, and checks the app in front at once. An empty list removes
+    /// the hook and lifts the block. If the hook cannot be installed, gestures stay on, which is the
+    /// same as an app that is not excluded.
+    pub fn set_excluded(&mut self, excluded: Vec<String>) {
+        let empty = excluded.is_empty();
+        EXCLUDED.with(|list| *list.borrow_mut() = excluded);
+        if empty {
+            self.remove();
+            INPUT.set_blocked(false);
+            return;
+        }
+        if self.hook.is_none() {
+            self.hook = install();
+        }
+        // SAFETY: Has no preconditions.
+        check(unsafe { GetForegroundWindow() });
+    }
+
+    /// Whether the hook is installed.
+    pub fn is_installed(&self) -> bool {
+        self.hook.is_some()
+    }
+
+    /// Removes the hook, and tells whether there was one.
+    fn remove(&mut self) -> bool {
+        match self.hook.take() {
+            Some(hook) => {
+                // SAFETY: The hook was installed by `install` and is removed only here.
+                let _ = unsafe { UnhookWinEvent(hook) };
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+impl Drop for ForegroundWatch {
+    fn drop(&mut self) {
+        self.remove();
+        INPUT.set_blocked(false);
+    }
+}
+
+/// Installs the hook for foreground changes that happen outside this process.
+fn install() -> Option<HWINEVENTHOOK> {
+    // SAFETY: The callback is a plain function that lives for the whole program, and no process
+    // or thread filter is passed.
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(on_foreground),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        )
+    };
+    (!hook.is_invalid()).then_some(hook)
+}
+
+/// Runs for every change of the foreground window, with the window that became the foreground.
+unsafe extern "system" fn on_foreground(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    window: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    check(window);
+}
+
+/// Blocks the input queue if the app of `window` is excluded. An app that cannot be found is not.
+fn check(window: HWND) {
+    let excluded = foreground::app_of(window)
+        .is_some_and(|app| EXCLUDED.with(|list| list.borrow().contains(&app)));
+    INPUT.set_blocked(excluded);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_list_installs_no_hook() {
+        let mut watch = ForegroundWatch::new();
+
+        watch.set_excluded(Vec::new());
+
+        assert!(!watch.is_installed());
+    }
+
+    #[test]
+    fn an_excluded_app_installs_the_hook_and_clearing_the_list_removes_it() {
+        let mut watch = ForegroundWatch::new();
+
+        watch.set_excluded(vec!["game.exe".to_owned()]);
+        assert!(watch.is_installed());
+
+        watch.set_excluded(Vec::new());
+        assert!(!watch.is_installed());
+    }
+
+    #[test]
+    fn removing_the_hook_reports_it_once() {
+        let mut watch = ForegroundWatch::new();
+        watch.set_excluded(vec!["game.exe".to_owned()]);
+
+        assert!(watch.remove());
+        assert!(!watch.remove());
+        assert!(!watch.is_installed());
+    }
+}

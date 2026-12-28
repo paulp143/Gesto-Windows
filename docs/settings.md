@@ -123,6 +123,29 @@ Set `"isEnabled": false` to switch off an app's profile, so the app uses the glo
 `"deleted": true` does the same. Both have no effect on an app that has no profile file, except
 that `deleted` leaves no profile for it. A second entry for the same app is reported and ignored.
 
+### Excluded apps
+
+`disabledApps` lists apps in which gestures are off. The right button, or the trigger you chose,
+then behaves as if Gesto were not running: presses and releases go to the app unchanged. Gesto
+follows the app in front, so switching apps with Alt+Tab takes effect at once.
+
+```json
+{
+  "disabledApps": [
+    { "bundleIdentifier": "game.exe", "name": "Game" },
+    { "bundleIdentifier": "tool.exe", "paused": true }
+  ]
+}
+```
+
+`bundleIdentifier` is the `.exe` file name, and case does not matter. `name` is optional. An entry with
+`"paused": true` stays in the file but does not exclude its app. The first entry of an app counts, and a
+repeated one is reported.
+
+Limits: an app that is in front while Gesto has no window of its own, such as an app running with
+administrator rights, may not be recognized, and then gestures stay on. The first press in an excluded
+app that comes right after switching may still count for the app before it.
+
 ### Disabled actions and tolerance
 
 `disabledActions` lists built-in actions that trigger nothing in any app, for example

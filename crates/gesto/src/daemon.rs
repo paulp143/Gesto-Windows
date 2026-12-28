@@ -20,6 +20,7 @@ use windows::core::{Error, HRESULT, HSTRING, Result, h, w};
 
 use crate::autostart::Autostart;
 use crate::folder_watch::FolderWatch;
+use crate::foreground_watch::ForegroundWatch;
 use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::pause::PauseState;
@@ -70,6 +71,8 @@ fn start(language: Language) -> Result<()> {
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
     INPUT.set_trigger(loaded.configuration.trigger);
+    let mut foreground = ForegroundWatch::new();
+    foreground.set_excluded(loaded.configuration.excluded_apps.clone());
     let mut pause = PauseState::new(gestures_enabled);
     let (updates, configurations) = mpsc::channel();
 
@@ -154,6 +157,7 @@ fn start(language: Language) -> Result<()> {
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
                     INPUT.set_trigger(loaded.configuration.trigger);
+                    foreground.set_excluded(loaded.configuration.excluded_apps.clone());
                     // A changed value of gesturesEnabled changes the running state, an unchanged
                     // one does not, so a pause that could not be saved stays in effect.
                     if let Some(enabled) = pause.loaded(loaded.configuration.gestures_enabled) {
