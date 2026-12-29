@@ -23,7 +23,7 @@ impl Ready {
     /// What this version can save.
     pub const NOW: Self = Self {
         trigger: true,
-        autostart: false,
+        autostart: true,
         gestures: false,
         shortcuts: false,
         blocked: false,

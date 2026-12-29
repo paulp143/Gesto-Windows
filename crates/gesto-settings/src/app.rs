@@ -10,10 +10,11 @@ use eframe::egui::{
 };
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
+use gesto::autostart::Autostart;
 use gesto::open_programs::{Program, open_programs};
 use gesto::settings_folder::SettingsFolder;
 use gesto::settings_watch::SettingsWatch;
-use gesto::tray_menu::Language;
+use gesto::tray_menu::{Failure, Language, failure_text};
 use gesto_core::{SettingsChange, SettingsView};
 
 use crate::panes::appearance::AppearancePane;
@@ -160,6 +161,8 @@ struct App {
     changed: Arc<AtomicBool>,
     /// When to read a file again that could not be read.
     retry_at: Option<Instant>,
+    /// Whether Gesto starts at login, as last read from Windows.
+    autostart: bool,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
     /// Shown above the page until the user closes it.
@@ -189,6 +192,8 @@ impl App {
             watch,
             changed,
             retry_at: None,
+            // Read before the first page is drawn, together with the files.
+            autostart: false,
             requests: Vec::new(),
             outcome: None,
             error: None,
@@ -227,8 +232,7 @@ impl App {
             language: self.language,
             palette,
             view: self.store.view(),
-            // Read from Windows once it can be changed here.
-            autostart: false,
+            autostart: self.autostart,
             ready: Ready::NOW,
             programs: &self.programs,
             requests: &mut self.requests,
@@ -281,8 +285,9 @@ impl App {
                         self.outcome = Some(result);
                     }
                 }
-                // Neither can be asked for while its part is greyed out.
-                Request::Autostart(_) | Request::ChooseExecutable => {}
+                Request::Autostart(enabled) => self.set_autostart(enabled),
+                // Cannot be asked for while its part is greyed out.
+                Request::ChooseExecutable => {}
             }
             ctx.request_repaint();
         }
@@ -317,6 +322,7 @@ impl App {
                 self.watch = None;
             }
             self.keep_watching(ctx);
+            self.autostart = starts_at_login();
         }
         if let Some(at) = self.retry_at {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
@@ -329,6 +335,30 @@ impl App {
             self.watch = watch_settings(&self.store, &self.changed, ctx);
         }
     }
+
+    /// Changes the entry that starts Gesto at login, and shows what holds afterwards.
+    fn set_autostart(&mut self, enabled: bool) {
+        let result = Autostart::for_gesto().and_then(|entry| {
+            if enabled {
+                entry.enable()
+            } else {
+                entry.disable()
+            }
+        });
+        self.error = match result {
+            Ok(()) => None,
+            Err(error) => {
+                let code = error.code().0;
+                Some(failure_text(Failure::Autostart, code, self.language))
+            }
+        };
+        self.autostart = starts_at_login();
+    }
+}
+
+/// Whether Windows starts the Gesto in the folder of this program at login.
+fn starts_at_login() -> bool {
+    Autostart::for_gesto().is_ok_and(|entry| entry.is_enabled())
 }
 
 /// Wakes the window when the settings change outside of it. `None` if the folder is gone.

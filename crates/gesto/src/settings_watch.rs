@@ -1,5 +1,5 @@
-//! Tells the settings window that the settings changed outside of it: through the tray, an editor
-//! or another program. It waits for Windows to report a change and never polls.
+//! Tells the settings window that something it shows changed outside of it: the settings files or
+//! the entry that starts Gesto at login. It waits for Windows to report a change and never polls.
 
 use std::io;
 use std::path::PathBuf;
@@ -8,8 +8,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use windows::Win32::Foundation::WAIT_OBJECT_0;
-use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
+use crate::autostart::AutostartWatch;
 use crate::folder_watch::FolderWatch;
 
 /// How long to wait after the first change, because saving a file reports several of them.
@@ -38,7 +39,8 @@ impl SettingsWatch {
                     }
                 };
                 let _ = started.send(Ok(()));
-                report_changes(&watch, &changed);
+                // Without it only a change made at the tray meanwhile is shown late.
+                report_changes(&watch, AutostartWatch::new().ok(), &changed);
             })?;
         outcome.recv().map_err(io::Error::other)??;
         Ok(Self { thread })
@@ -50,16 +52,24 @@ impl SettingsWatch {
     }
 }
 
-/// Returns once the watch is broken.
-fn report_changes(watch: &FolderWatch, changed: &impl Fn()) {
+/// Returns once the folder can no longer be watched.
+fn report_changes(folder: &FolderWatch, mut login: Option<AutostartWatch>, changed: &impl Fn()) {
     loop {
-        // SAFETY: The handle is open for as long as `watch` lives.
-        if unsafe { WaitForSingleObject(watch.handle(), INFINITE) } != WAIT_OBJECT_0 {
+        let mut handles = vec![folder.handle()];
+        handles.extend(login.as_ref().map(AutostartWatch::handle));
+        // SAFETY: The handles are open for as long as `folder` and `login` live.
+        let woken = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+        let by_folder = woken == WAIT_OBJECT_0;
+        let by_login = login.is_some() && woken.0 == WAIT_OBJECT_0.0 + 1;
+        if !by_folder && !by_login {
             return;
         }
         thread::sleep(SETTLE);
         // Armed before the report, so that a change during the reading is seen as well.
-        let is_armed = watch.rearm().is_ok();
+        let is_armed = by_login || folder.rearm().is_ok();
+        if by_login && login.as_ref().is_some_and(|login| login.rearm().is_err()) {
+            login = None;
+        }
         changed();
         if !is_armed {
             return;
