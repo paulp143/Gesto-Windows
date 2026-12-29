@@ -1,10 +1,11 @@
 //! Changes of the settings that the settings window asks for.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::json_text::{JsonText, Step};
 use crate::{
     ActionChoice, BoundAction, Gesture, GestureAction, KeyCombination, TrailColor, Trigger,
+    TriggerButton,
 };
 
 /// Where a gesture applies.
@@ -181,8 +182,10 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
         SettingsChange::GesturesEnabled(enabled) => {
             json.set(&[Step::Key("gesturesEnabled")], &Value::Bool(*enabled));
         }
-        SettingsChange::Trigger(_)
-        | SettingsChange::Bind { .. }
+        SettingsChange::Trigger(trigger) => {
+            json.set(&[Step::Key("gestureTrigger")], &trigger_value(*trigger));
+        }
+        SettingsChange::Bind { .. }
         | SettingsChange::Unbind { .. }
         | SettingsChange::ActionEnabled { .. }
         | SettingsChange::AddShortcut { .. }
@@ -204,9 +207,47 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
     Ok(json.into_text())
 }
 
+/// How `gestureTrigger` names a trigger: by its preset if Gesto has one, else by the number of
+/// the button and the names of the keys.
+fn trigger_value(trigger: Trigger) -> Value {
+    let held = trigger.modifiers();
+    let preset = match (trigger.button(), held.control, held.shift, held.alt) {
+        (TriggerButton::Right, false, false, false) => Some("secondaryButtonDrag"),
+        (TriggerButton::Middle, false, false, false) => Some("middleButtonDrag"),
+        (TriggerButton::Left, false, false, true) => Some("optionPrimaryButtonDrag"),
+        (TriggerButton::Left, true, false, false) => Some("controlPrimaryButtonDrag"),
+        (TriggerButton::Left, false, true, false) => Some("shiftPrimaryButtonDrag"),
+        _ => None,
+    };
+    if let Some(preset) = preset {
+        return Value::from(preset);
+    }
+    let button = match trigger.button() {
+        TriggerButton::Left => 0,
+        TriggerButton::Right => 1,
+        TriggerButton::Middle => 2,
+        TriggerButton::X1 => 3,
+        TriggerButton::X2 => 4,
+    };
+    let modifiers: Vec<&str> = [
+        (held.control, "control"),
+        (held.shift, "shift"),
+        (held.alt, "option"),
+    ]
+    .into_iter()
+    .filter_map(|(is_held, name)| is_held.then_some(name))
+    .collect();
+    if modifiers.is_empty() {
+        json!({ "button": button })
+    } else {
+        json!({ "button": button, "modifiers": modifiers })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{FileState, Files, Loader, TriggerButton, TriggerModifiers};
 
     #[test]
     fn unchanged_value_gives_the_same_text() {
@@ -234,6 +275,77 @@ mod tests {
         assert_eq!(
             apply("{}", &SettingsChange::TrailWidth(5)),
             Err(Refusal::NotAvailable)
+        );
+    }
+
+    /// The trigger that Gesto runs with after loading `text`.
+    fn loaded_trigger(text: &str) -> Trigger {
+        let files = Files {
+            settings: FileState::Text(text.to_owned()),
+            profiles: Vec::new(),
+        };
+        let (_, loaded) = Loader::start(files);
+        assert!(loaded.report.problems().is_empty(), "{text}");
+        loaded.configuration.trigger
+    }
+
+    #[test]
+    fn every_trigger_is_loaded_as_it_was_chosen() {
+        let buttons = [
+            TriggerButton::Left,
+            TriggerButton::Right,
+            TriggerButton::Middle,
+            TriggerButton::X1,
+            TriggerButton::X2,
+        ];
+        let mut checked = 0;
+        for button in buttons {
+            for held in 0..8 {
+                let modifiers = TriggerModifiers {
+                    control: held & 1 != 0,
+                    shift: held & 2 != 0,
+                    alt: held & 4 != 0,
+                };
+                let Some(trigger) = Trigger::new(button, modifiers) else {
+                    continue;
+                };
+                let text = apply("{}", &SettingsChange::Trigger(trigger))
+                    .expect("the trigger is accepted");
+                assert_eq!(loaded_trigger(&text), trigger, "{text}");
+                checked += 1;
+            }
+        }
+        // Every combination but the plain left button.
+        assert_eq!(checked, 39);
+    }
+
+    #[test]
+    fn trigger_is_written_as_gesto_writes_it() {
+        let written = |button, modifiers| {
+            let trigger = Trigger::new(button, modifiers).expect("a valid trigger");
+            apply("{}", &SettingsChange::Trigger(trigger)).expect("the trigger is accepted")
+        };
+        let none = TriggerModifiers::default();
+        let shift = TriggerModifiers {
+            shift: true,
+            ..none
+        };
+
+        assert_eq!(
+            written(TriggerButton::Right, none),
+            "{\"gestureTrigger\": \"secondaryButtonDrag\"}"
+        );
+        assert_eq!(
+            written(TriggerButton::Left, shift),
+            "{\"gestureTrigger\": \"shiftPrimaryButtonDrag\"}"
+        );
+        assert_eq!(
+            written(TriggerButton::X1, none),
+            "{\"gestureTrigger\": {\"button\":3}}"
+        );
+        assert_eq!(
+            written(TriggerButton::Right, shift),
+            "{\"gestureTrigger\": {\"button\":1,\"modifiers\":[\"shift\"]}}"
         );
     }
 }

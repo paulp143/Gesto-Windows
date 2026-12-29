@@ -22,7 +22,7 @@ pub struct Ready {
 impl Ready {
     /// What this version can save.
     pub const NOW: Self = Self {
-        trigger: false,
+        trigger: true,
         autostart: false,
         gestures: false,
         shortcuts: false,
