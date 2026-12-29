@@ -11,6 +11,8 @@ pub(crate) enum Step<'a> {
     /// The member of an object with this name. Of repeated names the last one counts, as it does
     /// for `serde_json`.
     Key(&'a str),
+    /// The item of an array at this position.
+    Index(usize),
 }
 
 /// The text of a JSON file with an object on top. A byte order mark is part of the text.
@@ -33,24 +35,104 @@ impl JsonText {
 
     /// Sets the value at `path`, which has at least one step. What is missing on the way is
     /// created, and a value on the way that is not an object is replaced by one. A new member goes
-    /// first in its object.
+    /// first in its object. An item that does not exist changes nothing.
     pub(crate) fn set(&mut self, path: &[Step<'_>], value: &Value) {
         let mut span = self.root();
         for (depth, step) in path.iter().enumerate() {
-            let Step::Key(name) = *step;
-            if self.text.as_bytes().get(span.start) != Some(&b'{') {
-                self.replace(span, &nested(&path[depth..], value));
-                return;
-            }
-            match member(&self.text, &span, name) {
-                Some(found) => span = found,
-                None => {
-                    self.insert_first(&span, name, &nested(&path[depth + 1..], value));
-                    return;
+            match *step {
+                Step::Key(name) => {
+                    if self.text.as_bytes().get(span.start) != Some(&b'{') {
+                        self.replace(span, &nested(&path[depth..], value));
+                        return;
+                    }
+                    match member(&self.text, &span, name) {
+                        Some(found) => span = found,
+                        None => {
+                            self.insert_first(&span, name, &nested(&path[depth + 1..], value));
+                            return;
+                        }
+                    }
                 }
+                Step::Index(index) => match items(&self.text, &span).into_iter().nth(index) {
+                    Some(found) => span = found,
+                    None => return,
+                },
             }
         }
         self.replace(span, &value.to_string());
+    }
+
+    /// Removes the member or the item at `path` with its comma. Repeated members all go. What
+    /// does not exist changes nothing.
+    pub(crate) fn remove(&mut self, path: &[Step<'_>]) {
+        let Some((last, parent)) = path.split_last() else {
+            return;
+        };
+        loop {
+            let Some(container) = self.find(parent) else {
+                return;
+            };
+            let (spans, found) = match *last {
+                Step::Key(name) => {
+                    let members = members(&self.text, &container);
+                    let found = members.iter().position(|member| member.name == name);
+                    let spans: Vec<Range<usize>> = members
+                        .into_iter()
+                        .map(|member| member.start..member.value.end)
+                        .collect();
+                    (spans, found)
+                }
+                Step::Index(index) => {
+                    let spans = items(&self.text, &container);
+                    let found = (index < spans.len()).then_some(index);
+                    (spans, found)
+                }
+            };
+            let Some(found) = found else {
+                return;
+            };
+            let cut = match (spans.get(found + 1), found.checked_sub(1)) {
+                (Some(next), _) => spans[found].start..next.start,
+                (None, Some(previous)) => spans[previous].end..spans[found].end,
+                (None, None) => spans[found].clone(),
+            };
+            self.replace(cut, "");
+            if matches!(last, Step::Index(_)) {
+                return;
+            }
+        }
+    }
+
+    /// Adds `value` at the end of the array at `path`, on a line of its own if the first item has
+    /// one. Anything but an array there is replaced by one.
+    pub(crate) fn push(&mut self, path: &[Step<'_>], value: &Value) {
+        let array = self
+            .find(path)
+            .filter(|span| self.text.as_bytes().get(span.start) == Some(&b'['));
+        let Some(array) = array else {
+            self.set(path, &Value::Array(vec![value.clone()]));
+            return;
+        };
+        let items = items(&self.text, &array);
+        match (items.first(), items.last()) {
+            (Some(first), Some(last)) => {
+                let lead = self
+                    .text
+                    .get(array.start + 1..first.start)
+                    .unwrap_or_default();
+                let item = format!(",{lead}{value}");
+                self.text.insert_str(last.end, &item);
+            }
+            _ => self.replace(array, &format!("[{value}]")),
+        }
+    }
+
+    /// Where the value at `path` stands, `None` if there is none.
+    fn find(&self, path: &[Step<'_>]) -> Option<Range<usize>> {
+        path.iter().try_fold(self.root(), |span, step| match *step {
+            Step::Key(name) => member(&self.text, &span, name),
+            Step::Index(index) => items(&self.text, &span).into_iter().nth(index),
+        })
     }
 
     /// The complete text.
@@ -95,13 +177,18 @@ impl JsonText {
 struct Member {
     /// The name with its escapes resolved.
     name: String,
+    /// Where the name begins, at its opening quote.
+    start: usize,
     /// Where the value stands.
     value: Range<usize>,
 }
 
-/// The members of the object at `object`, in file order.
+/// The members of the object at `object`, in file order. Any other value has none.
 fn members(text: &str, object: &Range<usize>) -> Vec<Member> {
     let mut found = Vec::new();
+    if text.as_bytes().get(object.start) != Some(&b'{') {
+        return found;
+    }
     let mut at = object.start + 1;
     loop {
         at = skip_space(text, at);
@@ -109,6 +196,7 @@ fn members(text: &str, object: &Range<usize>) -> Vec<Member> {
         if text.as_bytes().get(at) != Some(&b'"') {
             return found;
         }
+        let name_start = at;
         let name_end = string_end(text, at);
         let name = text
             .get(at..name_end)
@@ -119,8 +207,30 @@ fn members(text: &str, object: &Range<usize>) -> Vec<Member> {
         let end = value_end(text, start);
         found.push(Member {
             name,
+            start: name_start,
             value: start..end,
         });
+        at = skip_space(text, end);
+        if text.as_bytes().get(at) == Some(&b',') {
+            at += 1;
+        }
+    }
+}
+
+/// The items of the array at `array`. Any other value has none.
+fn items(text: &str, array: &Range<usize>) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    if text.as_bytes().get(array.start) != Some(&b'[') {
+        return found;
+    }
+    let mut at = array.start + 1;
+    loop {
+        at = skip_space(text, at);
+        if matches!(text.as_bytes().get(at), None | Some(b']')) {
+            return found;
+        }
+        let end = value_end(text, at);
+        found.push(at..end);
         at = skip_space(text, end);
         if text.as_bytes().get(at) == Some(&b',') {
             at += 1;
@@ -192,12 +302,14 @@ fn value_end(text: &str, start: usize) -> usize {
     }
 }
 
-/// `value` inside the objects that `path` names, as JSON text.
+/// `value` inside the objects and arrays that `path` names, as JSON text.
 fn nested(path: &[Step<'_>], value: &Value) -> String {
-    path.iter().rev().fold(value.to_string(), |inner, step| {
-        let Step::Key(name) = *step;
-        format!("{{{}: {inner}}}", quoted(name))
-    })
+    path.iter()
+        .rev()
+        .fold(value.to_string(), |inner, step| match *step {
+            Step::Key(name) => format!("{{{}: {inner}}}", quoted(name)),
+            Step::Index(_) => format!("[{inner}]"),
+        })
 }
 
 /// `text` as a JSON string.
@@ -298,5 +410,82 @@ mod tests {
             set("{\"look\": null}", &["look", "width"], json!(7)),
             "{\"look\": {\"width\": 7}}"
         );
+    }
+
+    fn removed(text: &str, path: &[Step<'_>]) -> String {
+        let mut json = JsonText::parse(text).expect("the text is a JSON object");
+        json.remove(path);
+        json.into_text()
+    }
+
+    fn pushed(text: &str, path: &[Step<'_>], value: Value) -> String {
+        let mut json = JsonText::parse(text).expect("the text is a JSON object");
+        json.push(path, &value);
+        json.into_text()
+    }
+
+    #[test]
+    fn items_are_removed_with_one_comma() {
+        let text = "{\"a\": [1, \"],\", [3]]}";
+        let item = |index| [Step::Key("a"), Step::Index(index)];
+
+        assert_eq!(removed(text, &item(0)), "{\"a\": [\"],\", [3]]}");
+        assert_eq!(removed(text, &item(1)), "{\"a\": [1, [3]]}");
+        assert_eq!(removed(text, &item(2)), "{\"a\": [1, \"],\"]}");
+        assert_eq!(removed("{\"a\": [ 1 ]}", &item(0)), "{\"a\": [  ]}");
+    }
+
+    #[test]
+    fn members_are_removed_with_every_repetition() {
+        assert_eq!(
+            removed("{\"a\": 1, \"b\": 2, \"a\": 3}", &[Step::Key("a")]),
+            "{\"b\": 2}"
+        );
+        assert_eq!(removed("{\"a\": 1}", &[Step::Key("a")]), "{}");
+    }
+
+    #[test]
+    fn removing_what_is_missing_changes_nothing() {
+        let text = "{\"a\": [1]}";
+
+        for path in [
+            vec![Step::Key("b")],
+            vec![Step::Key("a"), Step::Index(1)],
+            vec![Step::Key("a"), Step::Key("x")],
+            vec![Step::Key("b"), Step::Index(0)],
+        ] {
+            assert_eq!(removed(text, &path), text, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn pushed_item_takes_over_the_line_break() {
+        let path = [Step::Key("a")];
+
+        assert_eq!(pushed("{\"a\": [1]}", &path, json!(2)), "{\"a\": [1,2]}");
+        assert_eq!(
+            pushed("{\"a\": [\r\n    1\r\n  ]}", &path, json!(2)),
+            "{\"a\": [\r\n    1,\r\n    2\r\n  ]}"
+        );
+        assert_eq!(pushed("{\"a\": [ ]}", &path, json!(2)), "{\"a\": [2]}");
+    }
+
+    #[test]
+    fn pushing_into_what_is_no_array_starts_one() {
+        let path = [Step::Key("a")];
+
+        assert_eq!(pushed("{}", &path, json!(2)), "{\"a\": [2]}");
+        assert_eq!(pushed("{\"a\": null}", &path, json!(2)), "{\"a\": [2]}");
+        assert_eq!(pushed("{\"a\": 5}", &path, json!(2)), "{\"a\": [2]}");
+    }
+
+    #[test]
+    fn value_inside_an_item_is_set() {
+        let mut json = JsonText::parse("{\"a\": [{\"b\": 1}, {\"b\": 2}]}").expect("an object");
+
+        json.set(&[Step::Key("a"), Step::Index(1), Step::Key("b")], &json!(7));
+        json.set(&[Step::Key("a"), Step::Index(5), Step::Key("b")], &json!(9));
+
+        assert_eq!(json.into_text(), "{\"a\": [{\"b\": 1}, {\"b\": 7}]}");
     }
 }

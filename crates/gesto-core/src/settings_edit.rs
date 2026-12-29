@@ -1,11 +1,16 @@
 //! Changes of the settings that the settings window asks for.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use crate::binding_layers::{Layered, layered, shortcut_titled};
 use crate::json_text::{JsonText, Step};
+use crate::settings::{
+    ACTION_KEYS, GestureEntry, Position, Settings, ShortcutEntry, decode_settings,
+};
 use crate::{
-    ActionChoice, BoundAction, Gesture, GestureAction, KeyCombination, TrailColor, Trigger,
-    TriggerButton,
+    ActionBindings, ActionChoice, ActionProfile, BoundAction, Gesture, GestureAction,
+    KeyCombination, RecognizerConfiguration, TrailColor, Trigger, TriggerButton, start_set,
+    windows_shortcut,
 };
 
 /// Where a gesture applies.
@@ -185,9 +190,14 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
         SettingsChange::Trigger(trigger) => {
             json.set(&[Step::Key("gestureTrigger")], &trigger_value(*trigger));
         }
-        SettingsChange::Bind { .. }
-        | SettingsChange::Unbind { .. }
-        | SettingsChange::ActionEnabled { .. }
+        SettingsChange::Bind {
+            scope,
+            replaces,
+            gesture,
+            action,
+        } => return bind(text, scope, replaces.as_ref(), gesture, action),
+        SettingsChange::Unbind { scope, gesture } => return unbind(text, scope, gesture),
+        SettingsChange::ActionEnabled { .. }
         | SettingsChange::AddShortcut { .. }
         | SettingsChange::RenameShortcut { .. }
         | SettingsChange::ShortcutKeys { .. }
@@ -205,6 +215,220 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
         | SettingsChange::TrailArrowSize(_) => return Err(Refusal::NotAvailable),
     }
     Ok(json.into_text())
+}
+
+/// The text as JSON that can be changed.
+fn json_of(text: &str) -> Result<JsonText, Refusal> {
+    JsonText::parse(text).ok_or(Refusal::Unreadable)
+}
+
+/// What the text sets. Its problems do not matter here: they are reported when it is loaded.
+fn settings_of(text: &str) -> Result<Settings, Refusal> {
+    decode_settings(text)
+        .map(|(settings, _)| settings)
+        .map_err(|_| Refusal::Unreadable)
+}
+
+/// `path` with the steps of `rest` behind it.
+fn below(path: &[Step<'static>], rest: &[Step<'static>]) -> Vec<Step<'static>> {
+    [path, rest].concat()
+}
+
+/// Deletes the entries at `positions` from the array at `path`. Their repetitions go too,
+/// because otherwise one of them would suddenly count.
+fn remove_entries<'a>(
+    json: &mut JsonText,
+    path: &[Step<'static>],
+    positions: impl IntoIterator<Item = &'a Position>,
+) {
+    let mut indexes: Vec<usize> = positions
+        .into_iter()
+        .flat_map(|position| position.repeats.iter().copied().chain([position.index]))
+        .collect();
+    indexes.sort_unstable();
+    // From the end, so that the positions still to come stay right.
+    for index in indexes.into_iter().rev() {
+        json.remove(&below(path, &[Step::Index(index)]));
+    }
+}
+
+/// One list of gesture entries: where it stands, what it is laid over and what it may refer to.
+struct Place {
+    path: Vec<Step<'static>>,
+    base: ActionBindings,
+    /// The profile whose shortcuts the entries may name, `None` for the global gestures.
+    offers: Option<ActionProfile>,
+    entries: Vec<GestureEntry>,
+    shortcuts: Vec<ShortcutEntry>,
+}
+
+impl Place {
+    fn find(text: &str, scope: &Scope) -> Result<Self, Refusal> {
+        let settings = settings_of(text)?;
+        match scope {
+            Scope::Global => Ok(Self {
+                path: vec![Step::Key("globalBindingOverrides")],
+                base: start_set(),
+                offers: None,
+                entries: settings.changes,
+                shortcuts: settings.user_shortcuts,
+            }),
+            Scope::App(_) => Err(Refusal::NotAvailable),
+        }
+    }
+
+    /// The gestures as the window lists them.
+    fn rows(&self) -> Vec<Layered> {
+        layered(&self.base, self.offers.as_ref(), &self.entries)
+    }
+
+    /// The entry that counts for `gesture`.
+    fn entry(&self, gesture: &Gesture) -> Option<&GestureEntry> {
+        self.entries.iter().find(|entry| entry.gesture == *gesture)
+    }
+
+    /// What `gesture` does without any entry.
+    fn default_choice(&self, gesture: &Gesture) -> Option<ActionChoice> {
+        layered(&self.base, self.offers.as_ref(), &[])
+            .into_iter()
+            .find(|row| row.gesture == *gesture)
+            .and_then(|row| row.choice)
+    }
+
+    /// Refuses an action that Windows cannot carry out or that does not exist here.
+    fn check(&self, choice: &ActionChoice) -> Result<(), Refusal> {
+        let is_available = match choice {
+            ActionChoice::BuiltIn(action) => windows_shortcut(*action).is_some(),
+            ActionChoice::UserShortcut(id) => self
+                .shortcuts
+                .iter()
+                .any(|entry| entry.shortcut.id == *id),
+            ActionChoice::ProfileShortcut(title) => self
+                .offers
+                .as_ref()
+                .and_then(|profile| shortcut_titled(profile, title))
+                .is_some_and(|action| {
+                    matches!(action, BoundAction::Custom(custom) if custom.keys.is_sendable())
+                }),
+        };
+        is_available.then_some(()).ok_or(Refusal::ActionUnavailable)
+    }
+}
+
+/// Gives `gesture` an action. `replaces` is the gesture that is being changed, `None` for a new
+/// one.
+fn bind(
+    text: &str,
+    scope: &Scope,
+    replaces: Option<&Gesture>,
+    gesture: &Gesture,
+    action: &NewAction,
+) -> Result<String, Refusal> {
+    let place = Place::find(text, scope)?;
+    if gesture.is_empty() {
+        return Err(Refusal::EmptyGesture);
+    }
+    let maximum = RecognizerConfiguration::default().maximum_directions();
+    if gesture.directions().len() > maximum {
+        return Err(Refusal::GestureTooLong { maximum });
+    }
+    let rows = place.rows();
+    if replaces != Some(gesture)
+        && let Some(taken) = rows.iter().find(|row| row.gesture == *gesture)
+    {
+        return Err(Refusal::GestureTaken {
+            action: taken.shown.clone(),
+        });
+    }
+    if let Some(old) = replaces
+        && !rows.iter().any(|row| row.gesture == *old)
+    {
+        return Err(Refusal::GestureGone);
+    }
+    let NewAction::Existing(choice) = action else {
+        return Err(Refusal::NotAvailable);
+    };
+    place.check(choice)?;
+    let text = match replaces {
+        Some(old) if old != gesture => unbind(text, scope, old)?,
+        _ => text.to_owned(),
+    };
+    write_binding(&text, scope, gesture, choice)
+}
+
+/// Takes the action from `gesture`. A gesture that has one without an entry gets an entry that
+/// removes it.
+fn unbind(text: &str, scope: &Scope, gesture: &Gesture) -> Result<String, Refusal> {
+    let place = Place::find(text, scope)?;
+    if !place.rows().iter().any(|row| row.gesture == *gesture) {
+        return Err(Refusal::GestureGone);
+    }
+    let mut json = json_of(text)?;
+    let has_default = place.base.get(gesture).is_some();
+    match place.entry(gesture) {
+        Some(entry) if has_default => {
+            set_action(&mut json, &place, entry, "removed", &Value::Bool(true));
+        }
+        Some(entry) => remove_entries(&mut json, &place.path, [&entry.position]),
+        None => json.push(
+            &place.path,
+            &new_entry(gesture, "removed", Value::Bool(true)),
+        ),
+    }
+    Ok(json.into_text())
+}
+
+/// Writes the action of `gesture` into its entry, or into a new one. The action that the gesture
+/// has anyway needs no entry.
+fn write_binding(
+    text: &str,
+    scope: &Scope,
+    gesture: &Gesture,
+    choice: &ActionChoice,
+) -> Result<String, Refusal> {
+    let place = Place::find(text, scope)?;
+    let mut json = json_of(text)?;
+    let (key, value) = match choice {
+        ActionChoice::BuiltIn(action) => ("action", Value::from(action.name())),
+        ActionChoice::UserShortcut(id) => ("userShortcut", Value::from(id.as_str())),
+        ActionChoice::ProfileShortcut(title) => ("profileShortcut", Value::from(title.as_str())),
+    };
+    match place.entry(gesture) {
+        Some(entry) => set_action(&mut json, &place, entry, key, &value),
+        None if place.default_choice(gesture).as_ref() == Some(choice) => {}
+        None => json.push(&place.path, &new_entry(gesture, key, value)),
+    }
+    Ok(json.into_text())
+}
+
+/// Changes what an entry does and keeps its other fields.
+fn set_action(
+    json: &mut JsonText,
+    place: &Place,
+    entry: &GestureEntry,
+    key: &'static str,
+    value: &Value,
+) {
+    let item = below(&place.path, &[Step::Index(entry.position.index)]);
+    for other in ACTION_KEYS {
+        if other != key {
+            json.remove(&below(&item, &[Step::Key(other)]));
+        }
+    }
+    json.set(&below(&item, &[Step::Key(key)]), value);
+}
+
+/// An entry for `gesture` with one action key.
+fn new_entry(gesture: &Gesture, key: &str, value: Value) -> Value {
+    let directions: Vec<Value> = gesture
+        .directions()
+        .iter()
+        .map(|direction| Value::from(direction.name()))
+        .collect();
+    let mut entry = Map::new();
+    entry.insert("gesture".to_owned(), Value::Array(directions));
+    entry.insert(key.to_owned(), value);
+    Value::Object(entry)
 }
 
 /// How `gestureTrigger` names a trigger: by its preset if Gesto has one, else by the number of
@@ -244,6 +468,10 @@ fn trigger_value(trigger: Trigger) -> Value {
     }
 }
 
+#[cfg(test)]
+mod gesture_tests;
+#[cfg(test)]
+mod support;
 #[cfg(test)]
 mod tests {
     use super::*;

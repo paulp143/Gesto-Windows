@@ -25,7 +25,7 @@ pub const DIRECTION_TOLERANCE_RANGE: RangeInclusive<u32> = 5..=80;
 pub const DEFAULT_DIRECTION_TOLERANCE: u32 = 20;
 
 /// Keys that describe what a gesture does. Exactly one of them may be present.
-const ACTION_KEYS: [&str; 6] = [
+pub(crate) const ACTION_KEYS: [&str; 6] = [
     "action",
     "system",
     "userShortcut",
