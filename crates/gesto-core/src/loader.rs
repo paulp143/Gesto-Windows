@@ -10,8 +10,8 @@ use crate::settings_edit::{self, Refusal, SettingsChange};
 use crate::settings_view::{self, SettingsView};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
-    Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger, decode_profile,
-    start_set, windows_shortcut,
+    Problem, ProfileError, ProfileSection, RecognizerConfiguration, TrailLook, Trigger,
+    decode_profile, start_set, windows_shortcut,
 };
 
 const FILE: &str = "settings.json";
@@ -71,6 +71,8 @@ pub struct Configuration {
     pub gestures_enabled: bool,
     /// The mouse button that starts a gesture.
     pub trigger: Trigger,
+    /// How the trail of a stroke looks.
+    pub trail: TrailLook,
     /// The bundle identifiers, in lower case, of the apps in which gestures are off.
     pub excluded_apps: Vec<String>,
 }
@@ -400,6 +402,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         },
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,
+        trail: settings.trail,
         excluded_apps: settings
             .blocked_apps
             .iter()

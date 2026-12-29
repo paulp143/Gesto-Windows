@@ -7,10 +7,11 @@ use serde_json::{Map, Value};
 
 use crate::load_report::describe;
 use crate::profile::{decode_gesture, decode_shortcut, trim, wrong_type};
+use crate::trail_look::decode_trail;
 use crate::{
     ActionChoice, BlockedApp, BoundAction, CustomAction, Gesture, GestureAction, LauncherApp,
-    Problem, ProfileErrorReason, SystemFunction, Trigger, TriggerButton, TriggerModifiers,
-    UserShortcut, windows_shortcut,
+    Problem, ProfileErrorReason, SystemFunction, TrailLook, Trigger, TriggerButton,
+    TriggerModifiers, UserShortcut, windows_shortcut,
 };
 
 const FILE: &str = "settings.json";
@@ -44,6 +45,8 @@ pub(crate) struct Settings {
     pub(crate) trigger: Trigger,
     /// Smallest segment of a stroke that counts as a direction, in points.
     pub(crate) direction_tolerance: u32,
+    /// How the trail of a stroke looks.
+    pub(crate) trail: TrailLook,
     /// Built-in actions that trigger nothing, in every app.
     pub(crate) disabled_actions: Vec<GestureAction>,
     /// The changes of the global gestures. A gesture occurs once.
@@ -62,6 +65,7 @@ impl Default for Settings {
             gestures_enabled: true,
             trigger: Trigger::default(),
             direction_tolerance: DEFAULT_DIRECTION_TOLERANCE,
+            trail: TrailLook::default(),
             disabled_actions: Vec::new(),
             changes: Vec::new(),
             user_shortcuts: Vec::new(),
@@ -190,6 +194,11 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
         changes,
         disabled_actions: disabled_actions(top.get("disabledActions"), &mut problems),
         direction_tolerance: direction_tolerance(top.get("directionTolerance"), &mut problems),
+        trail: decode_trail(
+            top.get("trailStyle"),
+            top.get("trailEffects"),
+            &mut problems,
+        ),
         gestures_enabled: gestures_enabled(top.get("gesturesEnabled"), &mut problems),
         app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
         trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),

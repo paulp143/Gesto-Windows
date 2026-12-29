@@ -124,7 +124,7 @@ pub(crate) fn view(
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,
         direction_tolerance: settings.direction_tolerance,
-        trail: TrailLook::default(),
+        trail: settings.trail,
         disabled_actions: disabled.clone(),
         gestures: rows(layered(&start_set(), None, &settings.changes), disabled),
         user_shortcuts: settings

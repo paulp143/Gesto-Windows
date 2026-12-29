@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use gesto_core::{
-    BoundAction, FileState, Files, Gesture, Loader, RowState, Trigger, TriggerButton,
-    windows_shortcut,
+    BoundAction, FileState, Files, Gesture, Loader, Rgb, RowState, TrailColor, TrailLook, Trigger,
+    TriggerButton, windows_shortcut,
 };
 
 use crate::support;
@@ -116,5 +116,53 @@ fn active_rows_of_the_view_are_the_gestures_that_run() {
             .collect();
 
         assert_eq!(shown, running, "{}", file.display());
+    }
+}
+
+/// The look of the trail that each settings fixture of Gesto gives. The effects exist since
+/// version 1.1.0.
+#[test]
+fn trail_fixtures_give_the_expected_look() {
+    let styled = TrailLook {
+        width: 7,
+        color: TrailColor::Custom(Rgb {
+            red: 0x35,
+            green: 0x84,
+            blue: 0xE4,
+        }),
+        ..TrailLook::default()
+    };
+    for file in support::json_files(SETTINGS) {
+        let name = file
+            .file_name()
+            .expect("a fixture has a name")
+            .to_string_lossy()
+            .into_owned();
+        let (loader, loaded) = Loader::start(Files {
+            settings: FileState::Text(support::read(&file)),
+            profiles: Vec::new(),
+        });
+
+        let expected = match name.as_str() {
+            "settings-v0.0.4-defaults.json" | "settings-v0.7.0-defaults.json" => {
+                TrailLook::default()
+            }
+            "settings-v1.1.0.json" | "settings-v1.4.0.json" | "settings-v1.5.0.json" => TrailLook {
+                arrow: false,
+                arrow_percent: 150,
+                ..styled
+            },
+            _ => styled,
+        };
+        assert_eq!(loaded.configuration.trail, expected, "{name}");
+        assert_eq!(loader.view().trail, expected, "{name}");
+        assert!(
+            loaded
+                .report
+                .problems()
+                .iter()
+                .all(|problem| !problem.place.starts_with("trail")),
+            "{name}"
+        );
     }
 }
