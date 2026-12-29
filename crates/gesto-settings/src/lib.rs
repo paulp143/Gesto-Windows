@@ -20,10 +20,10 @@ pub mod ready;
 #[cfg(windows)]
 pub mod recorder;
 pub mod request;
-#[cfg(windows)]
-pub mod sample;
 pub mod search;
 pub mod settle;
+#[cfg(windows)]
+pub mod store;
 #[cfg(windows)]
 pub mod style;
 pub mod texts;

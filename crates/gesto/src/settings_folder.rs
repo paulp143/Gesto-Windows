@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gesto_core::{FileState, Files, LoadReport, Rewrite};
 use std::os::windows::ffi::OsStrExt;
+use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::CoTaskMemFree;
 
 use windows::Win32::UI::Shell::{
@@ -167,6 +168,16 @@ fn free(text: PWSTR) {
     // SAFETY: the string was allocated by SHGetKnownFolderPath with the task allocator, and it is
     // freed exactly once, by this function.
     unsafe { CoTaskMemFree(Some(text.0.cast())) };
+}
+
+/// The code to show for an I/O error: that of Windows if it has one, wrapped the way the
+/// `HRESULT_FROM_WIN32` macro does it, or a generic failure.
+pub fn error_code(error: &io::Error) -> i32 {
+    const FACILITY_WIN32: i32 = 0x8007_0000_u32 as i32;
+    match error.raw_os_error() {
+        Some(code) if code > 0 => FACILITY_WIN32 | (code & 0xFFFF),
+        _ => E_FAIL.0,
+    }
 }
 
 #[cfg(test)]

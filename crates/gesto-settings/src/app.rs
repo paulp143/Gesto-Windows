@@ -2,6 +2,8 @@
 //! for changes; the window carries them out after drawing.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align2, CornerRadius, Event, FontId, Frame, Margin, Pos2, Sense, Theme, Ui, Vec2,
@@ -9,8 +11,10 @@ use eframe::egui::{
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
 use gesto::open_programs::{Program, open_programs};
+use gesto::settings_folder::SettingsFolder;
+use gesto::settings_watch::SettingsWatch;
 use gesto::tray_menu::Language;
-use gesto_core::SettingsView;
+use gesto_core::{SettingsChange, SettingsView};
 
 use crate::panes::appearance::AppearancePane;
 use crate::panes::apps::AppsPane;
@@ -20,10 +24,13 @@ use crate::panes::gestures::GesturesPane;
 use crate::ready::Ready;
 use crate::recorder;
 use crate::request::Request;
-use crate::sample::Sample;
+use crate::store::{SaveError, Store};
 use crate::style::{self, Palette, icon_font, install_fonts, program_icon};
 use crate::widgets::{icon_button, note};
 use crate::{glyph, texts};
+
+/// How long to wait before a file that could not be read is tried again.
+const RETRY: Duration = Duration::from_millis(150);
 
 /// Opens the window and returns when it is closed.
 pub fn run(language: Language) -> eframe::Result {
@@ -50,7 +57,8 @@ pub fn run(language: Language) -> eframe::Result {
         options,
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx)?;
-            Ok(Box::new(App::new(language, &cc.egui_ctx)))
+            let store = Store::open(SettingsFolder::locate()?);
+            Ok(Box::new(App::new(language, &cc.egui_ctx, store)))
         }),
     )
 }
@@ -145,7 +153,13 @@ struct App {
     apps: AppsPane,
     blocked: BlockedPane,
     programs: Vec<Program>,
-    sample: Sample,
+    store: Store,
+    /// `None` if the folder cannot be watched.
+    watch: Option<SettingsWatch>,
+    /// Set by the watching thread when the files have to be read again.
+    changed: Arc<AtomicBool>,
+    /// When to read a file again that could not be read.
+    retry_at: Option<Instant>,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
     /// Shown above the page until the user closes it.
@@ -153,9 +167,13 @@ struct App {
 }
 
 impl App {
-    fn new(language: Language, ctx: &egui::Context) -> Self {
+    fn new(language: Language, ctx: &egui::Context, store: Store) -> Self {
         ctx.set_theme(egui::ThemePreference::System);
         let (light, dark) = palettes(ctx);
+        // Set from the start: it closes the gap between reading the files and watching them, and
+        // tries a file again that was locked.
+        let changed = Arc::new(AtomicBool::new(true));
+        let watch = watch_settings(&store, &changed, ctx);
         Self {
             language,
             light,
@@ -167,7 +185,10 @@ impl App {
             apps: AppsPane::new(),
             blocked: BlockedPane::new(),
             programs: Vec::new(),
-            sample: Sample::new(),
+            store,
+            watch,
+            changed,
+            retry_at: None,
             requests: Vec::new(),
             outcome: None,
             error: None,
@@ -183,8 +204,6 @@ impl App {
                 self.read_programs();
             }
         }
-        ui.add_space(12.0);
-        note(ui, palette, texts::sample_note(self.language));
     }
 
     /// Reads the open programs for the pages that offer them.
@@ -200,12 +219,17 @@ impl App {
         {
             self.error = None;
         }
+        if !self.store.view().file_is_usable {
+            note(ui, palette, texts::unusable_file(self.language));
+            ui.add_space(12.0);
+        }
         let mut shared = Shared {
             language: self.language,
             palette,
-            view: &self.sample.view,
-            autostart: self.sample.autostart,
-            ready: Ready::ALL,
+            view: self.store.view(),
+            // Read from Windows once it can be changed here.
+            autostart: false,
+            ready: Ready::NOW,
             programs: &self.programs,
             requests: &mut self.requests,
             outcome: &mut self.outcome,
@@ -247,15 +271,75 @@ impl App {
         for request in std::mem::take(&mut self.requests) {
             match request {
                 Request::Change(change) => {
-                    self.sample.apply(&change);
-                    self.outcome = Some(Ok(()));
+                    let result = self.change(&change, ctx);
+                    if result.is_ok() {
+                        // An older failure is no longer true.
+                        self.error = None;
+                    }
+                    // Of several changes in one frame, a failure must not be hidden by a success.
+                    if !matches!(self.outcome, Some(Err(_))) {
+                        self.outcome = Some(result);
+                    }
                 }
-                Request::Autostart(enabled) => self.sample.autostart = enabled,
-                Request::ChooseExecutable => {}
+                // Neither can be asked for while its part is greyed out.
+                Request::Autostart(_) | Request::ChooseExecutable => {}
             }
             ctx.request_repaint();
         }
     }
+
+    /// Saves a change. The error is the message for the user.
+    fn change(&mut self, change: &SettingsChange, ctx: &egui::Context) -> Result<(), String> {
+        // A folder that was deleted is created again, and the old watch does not see it.
+        let is_new_folder = !self.store.folder().is_dir();
+        let result = self.store.change(change);
+        if is_new_folder {
+            self.watch = None;
+        }
+        self.keep_watching(ctx);
+        result.map_err(|error| match error {
+            SaveError::Refused(refusal) => texts::refusal(self.language, &refusal),
+            SaveError::Failed(code) => texts::save_failure(self.language, code),
+        })
+    }
+
+    /// Reads the files again if they changed or could not be read before.
+    fn follow_the_files(&mut self, ctx: &egui::Context) {
+        let is_due = self.retry_at.is_some_and(|at| at <= Instant::now());
+        if self.changed.swap(false, Ordering::AcqRel) || is_due {
+            self.retry_at = self.store.reload().then(|| Instant::now() + RETRY);
+            if !self.store.folder().is_dir() {
+                // The old watch stays silent even if the folder is created again.
+                self.watch = None;
+            }
+            self.keep_watching(ctx);
+        }
+        if let Some(at) = self.retry_at {
+            ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
+        }
+    }
+
+    /// Starts watching again if that has ended.
+    fn keep_watching(&mut self, ctx: &egui::Context) {
+        if !self.watch.as_ref().is_some_and(SettingsWatch::is_running) {
+            self.watch = watch_settings(&self.store, &self.changed, ctx);
+        }
+    }
+}
+
+/// Wakes the window when the settings change outside of it. `None` if the folder is gone.
+fn watch_settings(
+    store: &Store,
+    changed: &Arc<AtomicBool>,
+    ctx: &egui::Context,
+) -> Option<SettingsWatch> {
+    let changed = Arc::clone(changed);
+    let ctx = ctx.clone();
+    SettingsWatch::start(store.folder().to_owned(), move || {
+        changed.store(true, Ordering::Release);
+        ctx.request_repaint();
+    })
+    .ok()
 }
 
 /// The colors of both themes with the current accent color, already in use.
@@ -349,7 +433,10 @@ impl eframe::App for App {
             (self.light, self.dark) = palettes(ctx);
             // The user may have opened the program that was missing from the list.
             self.read_programs();
+            // In case the folder could not be watched in the meantime.
+            self.changed.store(true, Ordering::Release);
         }
+        self.follow_the_files(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -373,5 +460,16 @@ impl eframe::App for App {
             .frame(page)
             .show(ui, |ui| self.page(ui, &palette));
         self.carry_out(ui.ctx());
+    }
+
+    /// Saves what the user changed right before closing the window.
+    fn on_exit(&mut self) {
+        self.leave();
+        for request in std::mem::take(&mut self.requests) {
+            if let Request::Change(change) = request {
+                // The window is gone, so there is nowhere left to show a failure.
+                let _ = self.store.change(&change);
+            }
+        }
     }
 }

@@ -39,6 +39,8 @@ pub mod settings_folder;
 #[cfg(windows)]
 pub mod settings_process;
 #[cfg(windows)]
+pub mod settings_watch;
+#[cfg(windows)]
 pub mod single_instance;
 #[cfg(windows)]
 pub mod trail_canvas;

@@ -20,14 +20,14 @@ pub struct Ready {
 }
 
 impl Ready {
-    /// Everything can be operated.
-    pub const ALL: Self = Self {
-        trigger: true,
-        autostart: true,
-        gestures: true,
-        shortcuts: true,
-        blocked: true,
-        apps: true,
-        appearance: true,
+    /// What this version can save.
+    pub const NOW: Self = Self {
+        trigger: false,
+        autostart: false,
+        gestures: false,
+        shortcuts: false,
+        blocked: false,
+        apps: false,
+        appearance: false,
     };
 }

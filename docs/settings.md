@@ -6,8 +6,9 @@ Gesto for Windows reads its settings from `settings.json` in the Gesto folder:
 %APPDATA%\Gesto
 ```
 
-The folder is created when Gesto starts. `settings.json` is not created by Gesto, so a missing
-file means the defaults. Gesto writes `settings.json` only to save the pause.
+The folder is created when Gesto starts. `settings.json` is created with the first change, so a
+missing file means the defaults. Gesto writes `settings.json` to save the pause, and the settings
+window writes what you change there.
 
 Every start, and every later load, writes `load-report.txt` next to it. The report lists what
 Gesto skipped, replaced or ignored, one line per problem, with the file, the place and the reason.

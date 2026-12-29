@@ -23,7 +23,7 @@ use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::pause::PauseState;
 use crate::retry::Retry;
-use crate::settings_folder::SettingsFolder;
+use crate::settings_folder::{SettingsFolder, error_code};
 use crate::settings_process;
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
@@ -244,16 +244,9 @@ fn save_pause(folder: Option<&SettingsFolder>, loader: &Loader, enabled: bool) -
     folder.save(&rewrite).map_err(win32_error)
 }
 
-/// The Windows error of an I/O error that came from a Windows call, or a generic failure. The
-/// code is wrapped the way the `HRESULT_FROM_WIN32` macro does it.
+/// The Windows error of an I/O error that came from a Windows call, or a generic failure.
 fn win32_error(error: io::Error) -> Error {
-    match error.raw_os_error() {
-        Some(code) if code > 0 => {
-            const FACILITY_WIN32: i32 = 0x8007_0000_u32 as i32;
-            Error::from_hresult(HRESULT(FACILITY_WIN32 | (code & 0xFFFF)))
-        }
-        _ => Error::from_hresult(E_FAIL),
-    }
+    Error::from_hresult(HRESULT(error_code(&error)))
 }
 
 /// Writes the load report. A report that cannot be written changes nothing else.

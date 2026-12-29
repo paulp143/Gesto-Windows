@@ -28,7 +28,7 @@ texts! {
     tab_gestures: "Gesten", "Gestures";
     tab_apps: "Apps", "Apps";
     tab_blocked: "Gesperrt", "Blocked";
-    sample_note: "Vorschau: Änderungen werden nicht gespeichert.", "Preview: changes are not saved.";
+    unusable_file: "settings.json ist beschädigt oder gesperrt. Du siehst den letzten gültigen Stand oder, wenn es keinen gibt, die Standardwerte. Ist die Datei beschädigt, ersetzt die nächste Änderung sie durch diesen Stand und hebt das Original als settings.json.invalid auf.", "settings.json is damaged or locked. You see the last valid settings or, if there are none, the defaults. If the file is damaged, the next change replaces it with these settings and keeps the original as settings.json.invalid.";
     close: "Schließen", "Close";
     reset: "Auf Standard zurücksetzen", "Reset to default";
     recognize: "Gesten erkennen", "Recognize gestures";
@@ -124,6 +124,16 @@ pub fn start_failure(language: Language, reason: &str) -> String {
         "The settings could not be opened",
     );
     format!("{what}: {reason}")
+}
+
+/// Shown when Windows could not write the settings file.
+pub fn save_failure(language: Language, code: i32) -> String {
+    let what = language.pick(
+        "Die Änderung konnte nicht gespeichert werden",
+        "The change could not be saved",
+    );
+    let error = language.pick("Fehler", "error");
+    format!("{what} ({error} 0x{code:08X}).")
 }
 
 /// The name of a mouse button.
@@ -512,5 +522,19 @@ mod tests {
         assert_eq!(app_name(german, "code.exe", Some("Editor")), "Editor");
         assert_eq!(app_name(german, "code.exe", None), "Visual Studio Code");
         assert_eq!(app_name(german, "tool.exe", None), "tool.exe");
+    }
+
+    #[test]
+    fn failed_save_names_the_code() {
+        let code = 0x8007_0005_u32 as i32;
+
+        assert_eq!(
+            save_failure(Language::German, code),
+            "Die Änderung konnte nicht gespeichert werden (Fehler 0x80070005)."
+        );
+        assert_eq!(
+            save_failure(Language::English, code),
+            "The change could not be saved (error 0x80070005)."
+        );
     }
 }
