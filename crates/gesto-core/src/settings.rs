@@ -11,7 +11,7 @@ use crate::trail_look::decode_trail;
 use crate::{
     ActionChoice, BlockedApp, BoundAction, CustomAction, Gesture, GestureAction, LauncherApp,
     Problem, ProfileErrorReason, SystemFunction, TrailLook, Trigger, TriggerButton,
-    TriggerModifiers, UserShortcut, windows_shortcut,
+    TriggerModifiers, UserShortcut, windows_effect,
 };
 
 const FILE: &str = "settings.json";
@@ -347,7 +347,7 @@ fn gesture_changes(
         }
         match &entry.change {
             Change::Unsupported(text) => problems.push(Problem::new(FILE, place, *text)),
-            Change::Bind(BoundAction::BuiltIn(action)) if windows_shortcut(*action).is_none() => {
+            Change::Bind(BoundAction::BuiltIn(action)) if windows_effect(*action).is_none() => {
                 problems.push(Problem::new(FILE, place, NO_WINDOWS_SHORTCUT));
             }
             _ => {}

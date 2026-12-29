@@ -97,6 +97,8 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Kürzelaufnahme:** Kombinationen, die Windows selbst abfängt (etwa Win+L), kommen im Einstellungsfenster nicht an.
 - **Beide Programme nebeneinander:** Das Tray sucht `gesto-settings.exe` im Ordner von `gesto.exe`, und der Autostart aus dem Fenster zeigt auf `gesto.exe` im selben Ordner. Der Installer (Issue #30) muss beide in denselben Ordner legen.
 - **Zusatztaste:** Sie kann in einem sehr kurzen Zeitfenster hängen bleiben, bis man sie antippt. Das ist aus dem Code abgeleitet.
+- **Fenster schließen per Geste:** Es trifft das aktive Fenster, nicht unbedingt das unter dem Strich. Programme ohne Rückfrage (etwa ein Terminal) sind dann sofort zu. Administratorfenster bleiben offen. Ob Startmenü, Suche oder Info-Center auf die Meldung reagieren, ist ungeprüft.
+- **Gesto-Einstellungen per Geste:** Fehlt `gesto-settings.exe`, passiert nichts und es erscheint keine Meldung.
 - **AltGr:** Beim Loslassen von AltGr löst Windows auch Strg. Ein Kürzel mit Strg drückt Strg deshalb nach dem Loslassen neu.
 
 

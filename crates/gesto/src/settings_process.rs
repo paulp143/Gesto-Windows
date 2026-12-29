@@ -6,11 +6,12 @@ use std::process::Command;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    AllowSetForegroundWindow, FindWindowExW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
 };
 use windows::core::{HSTRING, PCWSTR, Result, h};
 
 use crate::foreground::app_of;
+use crate::keyboard;
 use crate::single_instance::SingleInstance;
 
 /// The program with the settings window. It lies next to `gesto.exe`.
@@ -20,6 +21,18 @@ pub const SETTINGS_PROGRAM: &str = "gesto-settings.exe";
 pub fn open() -> io::Result<()> {
     // It goes on by itself, so nobody waits for it.
     Command::new(program()?).spawn().map(drop)
+}
+
+/// Like [`open`], for a gesture. Windows lets a program in the background open its window only
+/// behind the others, unless it sent the last input and passes that right on.
+pub fn open_in_front() -> io::Result<()> {
+    // The mask key does nothing by itself.
+    keyboard::mask_menu();
+    let child = Command::new(program()?).spawn()?;
+    // SAFETY: Takes a plain process id. A refusal leaves the window behind the others, which is
+    // all that can happen, so the result is not used.
+    let _ = unsafe { AllowSetForegroundWindow(child.id()) };
+    Ok(())
 }
 
 /// The settings program in the folder of the running one.

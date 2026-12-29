@@ -56,7 +56,7 @@ pub use settings_view::{
     ActionChoice, AppView, BlockedApp, GestureRow, RowState, SettingsView, UserShortcut,
 };
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, ShortcutProblem, SpecialKey};
-pub use start_set::{start_set, windows_shortcut};
+pub use start_set::{WindowsEffect, start_set, windows_effect, windows_shortcut};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
 pub use trail_arrow::{Heading, TrailArrow};

@@ -6,8 +6,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
     KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyExW,
     VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT,
-    VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RCONTROL, VK_RIGHT, VK_RMENU,
-    VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_OEM_COMMA, VK_PRIOR, VK_RCONTROL, VK_RIGHT,
+    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{Error, Result};
@@ -177,7 +177,7 @@ fn mask() -> [KeyStroke; 2] {
 /// `None` if the shortcut cannot be sent safely:
 ///
 /// - A held modifier does not belong to the shortcut and would change its meaning.
-/// - The key is a punctuation mark, whose position depends on the layout.
+/// - The key is a punctuation mark other than the comma, whose position depends on the layout.
 /// - Control and Alt are combined with a printable key. Windows treats them as AltGr, so the
 ///   shortcut could type text.
 ///
@@ -212,13 +212,14 @@ fn shortcut_strokes(keys: &KeyCombination, held: HeldModifiers) -> Option<Vec<Ke
     Some(downs.chain(ups).collect())
 }
 
-/// The key and whether it is extended, `None` for punctuation.
+/// The key and whether it is extended, `None` for punctuation other than the comma.
 fn virtual_key(key: ShortcutKey) -> Option<(VIRTUAL_KEY, bool)> {
     let key = match key {
         // Windows defines the codes of letters and digits as their uppercase ASCII values.
         ShortcutKey::Character(character) if character.is_ascii_alphanumeric() => {
             (VIRTUAL_KEY(character.to_ascii_uppercase() as u16), false)
         }
+        ShortcutKey::Character(',') => (VK_OEM_COMMA, false),
         ShortcutKey::Character(_) => return None,
         ShortcutKey::Special(special) => match special {
             SpecialKey::LeftArrow => (VK_LEFT, true),
@@ -345,7 +346,9 @@ fn keyboard_input(stroke: KeyStroke, layout: HKL) -> INPUT {
 mod tests {
     use super::*;
     use crate::modifiers::HeldModifiers;
-    use gesto_core::{BoundAction, ShortcutModifiers, bundled_catalog, windows_shortcut};
+    use gesto_core::{
+        BoundAction, ShortcutModifiers, WindowsEffect, bundled_catalog, windows_effect,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         VK_0, VK_7, VK_9, VK_A, VK_LEFT, VK_T, VK_Z,
     };
@@ -490,8 +493,21 @@ mod tests {
     }
 
     #[test]
+    fn the_comma_is_sent_with_its_own_key_code() {
+        assert_eq!(
+            plan(&character("control", ','), NONE_HELD, NO_TRIGGER),
+            Some(vec![
+                down(VK_CONTROL),
+                down(VK_OEM_COMMA),
+                up(VK_OEM_COMMA),
+                up(VK_CONTROL)
+            ])
+        );
+    }
+
+    #[test]
     fn punctuation_is_refused() {
-        for key in "-=[]\\;',./`".chars() {
+        for key in "-=[]\\;'./`".chars() {
             assert_eq!(
                 plan(&character("control", key), NONE_HELD, NO_TRIGGER),
                 None,
@@ -503,7 +519,7 @@ mod tests {
     #[test]
     fn control_and_alt_are_refused_with_printable_keys_only() {
         for modifiers in ["control option", "command option", "control option shift"] {
-            for key in ['q', 'e', '7'] {
+            for key in ['q', 'e', '7', ','] {
                 assert_eq!(
                     plan(&character(modifiers, key), NONE_HELD, NO_TRIGGER),
                     None
@@ -584,7 +600,14 @@ mod tests {
             for (gesture, action) in catalog.bindings_for(app).iter() {
                 let keys = match action {
                     BoundAction::Custom(action) => Some(action.keys.clone()),
-                    BoundAction::BuiltIn(action) => windows_shortcut(*action),
+                    BoundAction::BuiltIn(action) => match windows_effect(*action) {
+                        Some(WindowsEffect::Shortcut(keys)) => Some(keys),
+                        // Carried out without a key.
+                        Some(WindowsEffect::CloseWindow | WindowsEffect::OpenGestoSettings) => {
+                            continue;
+                        }
+                        None => None,
+                    },
                     BoundAction::System(_) | BoundAction::ActivateApp(_) => None,
                 };
                 let keys = keys.expect("every bundled action has a shortcut");

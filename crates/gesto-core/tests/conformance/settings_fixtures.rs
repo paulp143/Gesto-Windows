@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use gesto_core::{
     BoundAction, FileState, Files, Gesture, Loader, Rgb, RowState, TrailColor, TrailLook, Trigger,
-    TriggerButton, windows_shortcut,
+    TriggerButton, windows_effect,
 };
 
 use crate::support;
@@ -108,7 +108,7 @@ fn active_rows_of_the_view_are_the_gestures_that_run() {
             .bindings_for(None)
             .iter()
             .filter(|(_, action)| match action {
-                BoundAction::BuiltIn(action) => windows_shortcut(*action).is_some(),
+                BoundAction::BuiltIn(action) => windows_effect(*action).is_some(),
                 BoundAction::Custom(custom) => custom.keys.is_sendable(),
                 BoundAction::System(_) | BoundAction::ActivateApp(_) => false,
             })

@@ -14,7 +14,7 @@ use crate::settings::{
 use crate::{
     ActionBindings, ActionChoice, ActionProfile, BoundAction, DIRECTION_TOLERANCE_RANGE, Gesture,
     GestureAction, KeyCombination, RecognizerConfiguration, TrailColor, TrailLook, Trigger,
-    TriggerButton, start_set, windows_shortcut,
+    TriggerButton, start_set, windows_effect,
 };
 
 /// Where a gesture applies.
@@ -366,7 +366,7 @@ impl Place {
     /// Refuses an action that Windows cannot carry out or that does not exist here.
     fn check(&self, choice: &ActionChoice) -> Result<(), Refusal> {
         let is_available = match choice {
-            ActionChoice::BuiltIn(action) => windows_shortcut(*action).is_some(),
+            ActionChoice::BuiltIn(action) => windows_effect(*action).is_some(),
             ActionChoice::UserShortcut(id) => self
                 .shortcuts
                 .iter()

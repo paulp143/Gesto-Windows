@@ -135,12 +135,19 @@ fn unknown_key_names_are_rejected() {
 
 #[test]
 fn punctuation_is_not_sendable() {
-    for key in "-=[]\\;',./`".chars() {
+    for key in "-=[]\\;'./`".chars() {
         let keys =
             KeyCombination::new(ShortcutKey::Character(key), modifiers(&["control"])).unwrap();
 
         assert!(!keys.is_sendable(), "{key}");
     }
+}
+
+#[test]
+fn the_comma_is_sendable() {
+    let keys = KeyCombination::new(ShortcutKey::Character(','), modifiers(&["control"])).unwrap();
+
+    assert!(keys.is_sendable());
 }
 
 #[test]
@@ -150,7 +157,7 @@ fn control_and_option_with_a_printable_key_are_not_sendable() {
         &["command", "option"],
         &["control", "option", "shift"],
     ] {
-        for key in ['q', 'e', '7'] {
+        for key in ['q', 'e', '7', ','] {
             let keys = KeyCombination::new(ShortcutKey::Character(key), modifiers(names)).unwrap();
 
             assert!(!keys.is_sendable(), "{names:?} {key}");
@@ -199,6 +206,7 @@ fn a_recorded_key_press_becomes_a_shortcut_or_says_why_not() {
 
     assert!(KeyCombination::recorded(letter, control).is_ok());
     assert!(KeyCombination::recorded(left, alt).is_ok());
+    assert!(KeyCombination::recorded(Some(ShortcutKey::Character(',')), control).is_ok());
     for (key, modifiers, problem) in [
         (None, control, ShortcutProblem::UnsupportedKey),
         (

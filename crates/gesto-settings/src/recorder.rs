@@ -127,11 +127,14 @@ fn shortcut_key(key: Key, physical: Option<Key>) -> Option<ShortcutKey> {
     if let Some(character) = single(key) {
         return Some(ShortcutKey::Character(character));
     }
+    // Windows has one key code for the comma on every layout, so Gesto can send it.
+    if key == Key::Comma {
+        return Some(ShortcutKey::Character(','));
+    }
     // Named so that the user learns that punctuation is the reason.
     let punctuation = matches!(
         key,
-        Key::Comma
-            | Key::Period
+        Key::Period
             | Key::Minus
             | Key::Plus
             | Key::Equals
@@ -147,7 +150,7 @@ fn shortcut_key(key: Key, physical: Option<Key>) -> Option<ShortcutKey> {
             | Key::Questionmark
             | Key::Exclamationmark
     );
-    punctuation.then_some(ShortcutKey::Character(','))
+    punctuation.then_some(ShortcutKey::Character('.'))
 }
 
 /// The letter or digit of a key.
@@ -306,6 +309,11 @@ mod tests {
         assert_eq!(
             shortcut_key(Key::Comma, Some(Key::Comma)),
             Some(ShortcutKey::Character(','))
+        );
+        // Stands for every mark that cannot be sent.
+        assert_eq!(
+            shortcut_key(Key::Period, Some(Key::Period)),
+            Some(ShortcutKey::Character('.'))
         );
     }
 
