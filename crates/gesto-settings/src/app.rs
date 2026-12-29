@@ -228,7 +228,10 @@ impl App {
                 self.requests
                     .extend(changes.into_iter().map(Request::Change));
             }
-            Tab::Gestures => self.gestures.leave(),
+            Tab::Gestures => {
+                let change = self.gestures.leave();
+                self.requests.extend(change.map(Request::Change));
+            }
             Tab::Apps => self.apps.leave(),
             Tab::Blocked => self.blocked.leave(),
         }

@@ -53,11 +53,11 @@ impl GesturesPane {
         self.question(ui, shared);
     }
 
-    /// The user went to another page.
-    pub fn leave(&mut self) {
+    /// The user went to another page. Returns the change that was still being typed.
+    pub fn leave(&mut self) -> Option<SettingsChange> {
         self.editor = None;
         self.deleting = None;
-        self.shortcuts.leave();
+        self.shortcuts.leave()
     }
 
     fn search_field(&mut self, ui: &mut Ui, shared: &Shared<'_>) {
@@ -246,8 +246,10 @@ impl ShortcutList {
         self.question(ui, shared);
     }
 
-    fn leave(&mut self) {
-        *self = Self::default();
+    /// Forgets everything. A name that was typed but not yet confirmed is still a change.
+    fn leave(&mut self) -> Option<SettingsChange> {
+        let renaming = std::mem::take(self).renaming;
+        renaming.map(|(id, title)| SettingsChange::RenameShortcut { id, title })
     }
 
     /// Ends a recording that the user left by doing something else.
@@ -265,6 +267,12 @@ impl ShortcutList {
             self.recorder.stop();
             self.target = None;
         } else {
+            // A name field that still has the focus would end the recording again.
+            ui.memory_mut(|memory| {
+                if let Some(focused) = memory.focused() {
+                    memory.surrender_focus(focused);
+                }
+            });
             self.recorder.start(ui.ctx());
             self.target = Some(target);
         }
@@ -310,6 +318,10 @@ impl ShortcutList {
                     .char_limit(40)
                     .desired_width(260.0),
             );
+            if field.has_focus() {
+                // Otherwise the recording would take what the user types here.
+                self.stop_recording();
+            }
             if field.changed() {
                 self.renaming = Some((shortcut.id.clone(), name));
             }
@@ -322,6 +334,7 @@ impl ShortcutList {
             crate::widgets::trailing(ui, |ui| {
                 let hint = texts::delete_shortcut(language);
                 if icon_button(ui, shared.palette, glyph::DELETE, hint).clicked() {
+                    self.stop_recording();
                     self.deleting = Some(shortcut.id.clone());
                 }
                 let target = Target::Keys(shortcut.id.clone());
@@ -381,5 +394,25 @@ fn recorded(shared: &Shared<'_>, target: Target, keys: KeyCombination) -> Settin
             keys,
         },
         Target::Keys(id) => SettingsChange::ShortcutKeys { id, keys },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_that_is_still_being_typed_is_saved_on_leaving() {
+        let mut pane = GesturesPane::new();
+        pane.shortcuts.renaming = Some(("id".to_owned(), "Reload".to_owned()));
+
+        let change = pane.leave();
+
+        let expected = SettingsChange::RenameShortcut {
+            id: "id".to_owned(),
+            title: "Reload".to_owned(),
+        };
+        assert_eq!(change, Some(expected));
+        assert_eq!(pane.leave(), None);
     }
 }

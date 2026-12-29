@@ -158,7 +158,6 @@ impl GestureEditor {
         let started = response.drag_started_by(button);
         if started {
             self.draft.begin();
-            self.message = None;
         }
         if started || response.dragged_by(button) || response.drag_stopped_by(button) {
             for position in stroke_positions(ui, button, !started) {
@@ -166,9 +165,14 @@ impl GestureEditor {
                 self.draft.point(at.x, at.y);
             }
         }
-        if response.drag_stopped_by(button) && !self.draft.finish() {
-            let text = texts::not_recognized(shared.language);
-            self.message = Some(text.to_owned());
+        // The message changes only now: the dialog is centered, so a change of its height during a
+        // stroke would move the field under the pointer.
+        if response.drag_stopped_by(button) {
+            self.message = if self.draft.finish() {
+                None
+            } else {
+                Some(texts::not_recognized(shared.language).to_owned())
+            };
         }
 
         let painter = ui.painter_at(area);
