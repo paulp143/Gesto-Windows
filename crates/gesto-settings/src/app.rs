@@ -293,6 +293,10 @@ impl App {
         // A folder that was deleted is created again, and the old watch does not see it.
         let is_new_folder = !self.store.folder().is_dir();
         let result = self.store.change(change);
+        // A lock can go away without a change of the file, which the watch would not report.
+        if !self.store.view().file_is_usable {
+            self.retry_at = Some(Instant::now() + RETRY);
+        }
         if is_new_folder {
             self.watch = None;
         }
