@@ -38,6 +38,21 @@ CI-Lauf vom 28.12.2026, je ein verworfener und fünf gemessene Starts, Mediane. 
 - Programmdatei höchstens 10 MB.
 - RAM ist kein Ausschlussgrund, weil er nur bei offenem Fenster anfällt. Er wird gesenkt, soweit es geht.
 
+## Messwerte des fertigen Fensters
+
+CI-Lauf vor dem Merge von Phase 6, ein verworfener und fünf gemessene Starts, Mediane. Das Skript erkennt das Hilfsfenster von `winit` und lässt es aus.
+
+| | ARM64 | x64 | Grenze |
+|---|---|---|---|
+| Start | 234 ms | 150 ms | 500 ms |
+| Reservierter Speicher (private bytes) | 94,9 MB | 95,6 MB | – |
+| Working Set | 55,4 MB | 53,2 MB | – |
+| Programmdatei | 6,55 MB | 7,97 MB | 10 MB |
+
+Die CI-Rechner zeichnen ohne Grafikkarte. Die Werte aus der ARM-VM stehen in [vm-pruefung-phase-6.md](vm-pruefung-phase-6.md), die vom x64-PC folgen mit Issue #33.
+
+Den Speicher senkt die Einstellung `MemoryHints::MemoryUsage`: `wgpu` reserviert damit Blöcke ab 4 MB statt ab 64 MB. Die CI scheitert, wenn `gesto-settings.exe` größer als 10 MB ist.
+
 ## Prototypen
 
 Der Code der Prototypen wird nicht übernommen und kommt nicht nach `main`.
