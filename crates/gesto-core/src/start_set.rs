@@ -64,6 +64,15 @@ pub fn windows_effect(action: GestureAction) -> Option<WindowsEffect> {
     }
 }
 
+/// Whether this version can carry the action out on Windows.
+pub(crate) fn works_on_windows(action: &BoundAction) -> bool {
+    match action {
+        BoundAction::BuiltIn(action) => windows_effect(*action).is_some(),
+        BoundAction::Custom(custom) => custom.keys.is_sendable(),
+        BoundAction::System(_) | BoundAction::ActivateApp(_) => false,
+    }
+}
+
 /// The usual Windows shortcut of an action, `None` if it has none.
 pub fn windows_shortcut(action: GestureAction) -> Option<KeyCombination> {
     use GestureAction::*;

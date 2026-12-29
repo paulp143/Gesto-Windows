@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use crate::binding_layers::{Layered, file_profile, layered, offered};
 use crate::bundled::bundled_profiles;
 use crate::settings::{AppEntry, Settings};
+use crate::start_set::works_on_windows;
 use crate::{
     ActionBindings, ActionProfile, BoundAction, CustomAction, Gesture, GestureAction,
-    KeyCombination, TrailLook, Trigger, start_set, windows_effect,
+    KeyCombination, TrailLook, Trigger, start_set,
 };
 
 /// The settings as a user sees them, defaults included.
@@ -156,14 +157,10 @@ pub(crate) fn rows(layered: Vec<Layered>, disabled: &[GestureAction]) -> Vec<Ges
 
 fn state(effect: Option<&BoundAction>, disabled: &[GestureAction]) -> RowState {
     match effect {
-        Some(BoundAction::BuiltIn(action)) if windows_effect(*action).is_some() => {
-            if disabled.contains(action) {
-                RowState::SwitchedOff
-            } else {
-                RowState::Active
-            }
-        }
-        Some(BoundAction::Custom(custom)) if custom.keys.is_sendable() => RowState::Active,
+        Some(action) if works_on_windows(action) => match action {
+            BoundAction::BuiltIn(action) if disabled.contains(action) => RowState::SwitchedOff,
+            _ => RowState::Active,
+        },
         _ => RowState::Unsupported,
     }
 }

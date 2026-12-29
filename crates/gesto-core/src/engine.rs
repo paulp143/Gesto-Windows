@@ -1,16 +1,19 @@
+use crate::hud::hud_content;
 use crate::{
-    BoundAction, Gesture, GesturePoint, KeyCombination, PointerEvent, ProfileCatalog,
-    RecognizerConfiguration, StrokeOutcome, StrokeTracker, TriggerButton, TriggerModifiers,
-    WindowsEffect, windows_effect,
+    BoundAction, Gesture, GesturePoint, HudContent, HudUpdate, KeyCombination, PointerEvent,
+    ProfileCatalog, RecognizerConfiguration, StrokeOutcome, StrokeProgress, StrokeTracker,
+    TriggerButton, TriggerModifiers, WindowsEffect, windows_effect,
 };
 
-/// What the engine runs with: the bindings of every app and the recognizer.
+/// What the engine runs with: the bindings of every app, the recognizer and whether the HUD is on.
 #[derive(Debug)]
 pub struct EngineConfiguration {
     /// The bindings of every app.
     pub catalog: ProfileCatalog,
     /// How strokes become directions.
     pub recognizer: RecognizerConfiguration,
+    /// Whether the HUD shows the gesture while it is drawn.
+    pub hud_enabled: bool,
 }
 
 /// The platform could not carry out a request.
@@ -52,6 +55,9 @@ pub trait Platform {
 
     /// Removes the visible trail, before any action of the same event.
     fn hide_trail(&mut self);
+
+    /// Changes what the HUD shows. Must not block or wait for the drawing.
+    fn update_hud(&mut self, update: HudUpdate);
 }
 
 /// What an event led to.
@@ -71,6 +77,17 @@ pub enum Outcome {
     Failed,
 }
 
+/// What the engine remembers about the HUD of a stroke.
+#[derive(Debug)]
+struct StrokeHud {
+    /// Where the stroke began.
+    start: GesturePoint,
+    /// The frontmost app when the HUD appeared.
+    app: Option<String>,
+    /// The number of directions it shows, `None` for too many.
+    directions: Option<usize>,
+}
+
 /// Turns pointer events into actions: event, gesture, bindings of the frontmost app, shortcut.
 #[derive(Debug)]
 pub struct Engine<P> {
@@ -82,6 +99,9 @@ pub struct Engine<P> {
     pending: Option<EngineConfiguration>,
     /// The modifier keys held with the press of the current stroke.
     stroke_modifiers: TriggerModifiers,
+    hud_enabled: bool,
+    /// The HUD of the current stroke, once it is visible.
+    hud: Option<StrokeHud>,
 }
 
 impl<P: Platform> Engine<P> {
@@ -93,6 +113,8 @@ impl<P: Platform> Engine<P> {
             platform,
             pending: None,
             stroke_modifiers: TriggerModifiers::default(),
+            hud_enabled: configuration.hud_enabled,
+            hud: None,
         }
     }
 
@@ -108,6 +130,7 @@ impl<P: Platform> Engine<P> {
             && let Some(configuration) = self.pending.take()
         {
             self.catalog = configuration.catalog;
+            self.hud_enabled = configuration.hud_enabled;
             self.tracker.configure(configuration.recognizer);
         }
         let moved_to = match event {
@@ -125,6 +148,10 @@ impl<P: Platform> Engine<P> {
             self.platform.hide_trail();
         }
         let stroke = self.tracker.handle(event);
+        // Before the trail is drawn, because the app is read here.
+        if moved_to.is_some() {
+            self.follow_stroke();
+        }
         if let Some(to) = moved_to
             && let Some(start) = self.tracker.trail_start()
         {
@@ -137,8 +164,24 @@ impl<P: Platform> Engine<P> {
                 self.platform.replay_click(button, at),
                 Outcome::ClickReplayed,
             ),
-            StrokeOutcome::Recognized(gesture) => self.perform(&gesture),
+            StrokeOutcome::Recognized(gesture) => {
+                let app = self.platform.foreground_app();
+                let result = self.perform(&gesture, app.as_deref());
+                // Only now, so that the HUD never holds an action up.
+                if let Some(hud) = self.hud.take() {
+                    let content = hud_content(self.catalog.bindings_for(app.as_deref()), gesture);
+                    self.platform.update_hud(HudUpdate::Linger {
+                        start: hud.start,
+                        content,
+                    });
+                }
+                result
+            }
         };
+        // A stroke that ended in any other way leaves nothing to read.
+        if moved_to.is_none() && self.hud.take().is_some() {
+            self.platform.update_hud(HudUpdate::Hide);
+        }
         // A stroke without a shortcut must not open the menu bar when Alt is released.
         if self.stroke_modifiers.alt
             && matches!(
@@ -151,10 +194,52 @@ impl<P: Platform> Engine<P> {
         result
     }
 
-    fn perform(&mut self, gesture: &Gesture) -> Outcome {
-        let app = self.platform.foreground_app();
+    /// Updates the HUD if the stroke has gained a direction or has too many by now.
+    fn follow_stroke(&mut self) {
+        if !self.hud_enabled {
+            return;
+        }
+        let (Some(progress), Some(start)) = (self.tracker.progress(), self.tracker.trail_start())
+        else {
+            return;
+        };
+        let directions = match progress {
+            StrokeProgress::Directions(directions) => Some(directions.len()),
+            StrokeProgress::TooManyDirections => None,
+        };
+        if self
+            .hud
+            .as_ref()
+            .is_some_and(|hud| hud.directions == directions)
+        {
+            return;
+        }
+        let gesture = match progress {
+            StrokeProgress::Directions(directions) => {
+                Some(Gesture::from_merged(directions.to_vec()))
+            }
+            StrokeProgress::TooManyDirections => None,
+        };
+        // The app is asked for once per stroke, because that takes several system calls.
+        let app = match self.hud.take() {
+            Some(hud) => hud.app,
+            None => self.platform.foreground_app(),
+        };
+        let content = match gesture {
+            Some(gesture) => hud_content(self.catalog.bindings_for(app.as_deref()), gesture),
+            None => HudContent::TooManyDirections,
+        };
+        self.hud = Some(StrokeHud {
+            start,
+            app,
+            directions,
+        });
+        self.platform.update_hud(HudUpdate::Show { start, content });
+    }
+
+    fn perform(&mut self, gesture: &Gesture, app: Option<&str>) -> Outcome {
         let trigger = self.stroke_modifiers;
-        let effect = match self.catalog.bindings_for(app.as_deref()).get(gesture) {
+        let effect = match self.catalog.bindings_for(app).get(gesture) {
             Some(BoundAction::Custom(action)) => {
                 let sent = self.platform.send_shortcut(&action.keys, trigger);
                 return outcome(sent, Outcome::Performed);
@@ -193,14 +278,15 @@ mod tests {
     use super::*;
     use crate::Direction::{self, Down, Left, Right, Up};
     use crate::{
-        ActionBindings, GestureAction, LauncherApp, ShortcutKey, ShortcutModifiers, SpecialKey,
-        SystemFunction, bundled_catalog,
+        ActionBindings, CustomAction, GestureAction, HudContent, LauncherApp, ShortcutKey,
+        ShortcutModifiers, SpecialKey, SystemFunction, bundled_catalog,
     };
 
     fn bundled_configuration() -> EngineConfiguration {
         EngineConfiguration {
             catalog: bundled_catalog(),
             recognizer: RecognizerConfiguration::default(),
+            hud_enabled: false,
         }
     }
 
@@ -213,6 +299,7 @@ mod tests {
                 EngineConfiguration {
                     catalog: bundled_catalog(),
                     recognizer,
+                    hud_enabled: false,
                 },
                 &mut platform,
             );
@@ -252,6 +339,9 @@ mod tests {
         /// The points of the visible trail, kept apart from `calls`.
         trail: Vec<GesturePoint>,
         hidden: usize,
+        hud: Vec<HudUpdate>,
+        /// How many calls had been made at each update of the HUD.
+        calls_before_hud: Vec<usize>,
     }
 
     impl FakePlatform {
@@ -311,6 +401,14 @@ mod tests {
         fn hide_trail(&mut self) {
             self.hidden += 1;
             self.trail.clear();
+        }
+
+        fn update_hud(&mut self, update: HudUpdate) {
+            if !matches!(update, HudUpdate::Show { .. }) {
+                assert_eq!(self.trail, [], "the HUD ends while the trail is visible");
+            }
+            self.calls_before_hud.push(self.calls.len());
+            self.hud.push(update);
         }
     }
 
@@ -602,6 +700,7 @@ mod tests {
                     EngineConfiguration {
                         catalog: ProfileCatalog::new(global, []),
                         recognizer: RecognizerConfiguration::default(),
+                        hud_enabled: false,
                     },
                     &mut platform,
                 ),
@@ -670,6 +769,7 @@ mod tests {
         engine.configure(EngineConfiguration {
             catalog: ProfileCatalog::new(ActionBindings::new([]), []),
             recognizer: RecognizerConfiguration::default(),
+            hud_enabled: false,
         });
 
         let outcome = engine.handle(PointerEvent::Up { at: left });
@@ -695,6 +795,7 @@ mod tests {
         engine.configure(EngineConfiguration {
             catalog: bundled_catalog(),
             recognizer: RecognizerConfiguration::new(5.0, 10.0, 8),
+            hud_enabled: false,
         });
 
         // Ten points is inside the old click radius of twenty, so the press is replayed as a click.
@@ -722,6 +823,7 @@ mod tests {
         engine.configure(EngineConfiguration {
             catalog: ProfileCatalog::new(ActionBindings::new([]), []),
             recognizer: RecognizerConfiguration::default(),
+            hud_enabled: false,
         });
         engine.configure(bundled_configuration());
 
@@ -829,5 +931,281 @@ mod tests {
         assert_eq!(engine.handle(PointerEvent::Cancel), Outcome::Discarded);
 
         assert_eq!(masks(engine.platform), 2);
+    }
+
+    /// What an update of the HUD says. The continuations have tests of their own in `hud`.
+    #[derive(Debug, PartialEq)]
+    enum Said {
+        Show(Gesture, Option<BoundAction>),
+        Linger(Gesture, Option<BoundAction>),
+        TooMany,
+        Hide,
+    }
+
+    fn said(platform: &FakePlatform) -> Vec<Said> {
+        platform
+            .hud
+            .iter()
+            .cloned()
+            .map(|update| match update {
+                HudUpdate::Show {
+                    content:
+                        HudContent::Gesture {
+                            gesture, action, ..
+                        },
+                    ..
+                } => Said::Show(gesture, action),
+                HudUpdate::Linger {
+                    content:
+                        HudContent::Gesture {
+                            gesture, action, ..
+                        },
+                    ..
+                } => Said::Linger(gesture, action),
+                HudUpdate::Show { .. } | HudUpdate::Linger { .. } => Said::TooMany,
+                HudUpdate::Hide => Said::Hide,
+            })
+            .collect()
+    }
+
+    fn with_hud() -> EngineConfiguration {
+        EngineConfiguration {
+            hud_enabled: true,
+            ..bundled_configuration()
+        }
+    }
+
+    fn does(action: GestureAction) -> Option<BoundAction> {
+        Some(BoundAction::BuiltIn(action))
+    }
+
+    #[test]
+    fn each_new_direction_updates_the_hud() {
+        let mut platform = in_app("notepad.exe");
+
+        draw(&mut Engine::new(with_hud(), &mut platform), &[Up, Left]);
+
+        let gesture = Gesture::new([Up, Left]);
+        assert_eq!(
+            said(&platform),
+            [
+                Said::Show(Gesture::new([Up]), None),
+                Said::Show(gesture.clone(), does(GestureAction::Undo)),
+                Said::Linger(gesture, does(GestureAction::Undo)),
+            ]
+        );
+        for update in &platform.hud {
+            let (HudUpdate::Show { start, .. } | HudUpdate::Linger { start, .. }) = update else {
+                panic!("{update:?}");
+            };
+            assert_eq!(*start, START);
+        }
+    }
+
+    #[test]
+    fn movement_without_a_new_direction_leaves_the_hud_alone() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(with_hud(), &mut platform);
+
+        engine.handle(DOWN);
+        for x in [510.0, 530.0, 560.0, 600.0] {
+            engine.handle(moved(x, 500.0));
+        }
+
+        assert_eq!(platform.hud.len(), 1);
+        assert_eq!(platform.calls, [Call::ForegroundApp]);
+    }
+
+    #[test]
+    fn the_profile_of_the_app_names_the_action() {
+        let mut platform = in_app("chrome.exe");
+        let gesture = Gesture::new([Up, Left]);
+        let expected = bundled_catalog()
+            .bindings_for(Some("chrome.exe"))
+            .get(&gesture)
+            .cloned();
+        assert!(matches!(expected, Some(BoundAction::Custom(_))));
+
+        draw(&mut Engine::new(with_hud(), &mut platform), &[Up, Left]);
+
+        assert_eq!(said(&platform)[1], Said::Show(gesture, expected));
+    }
+
+    #[test]
+    fn the_gesture_lingers_only_after_the_action_ran() {
+        let mut platform = in_app("notepad.exe");
+
+        let outcome = draw(&mut Engine::new(with_hud(), &mut platform), &[Up, Left]);
+
+        assert_eq!(outcome, Outcome::Performed);
+        assert_eq!(
+            platform.calls,
+            [
+                Call::ForegroundApp,
+                Call::ForegroundApp,
+                control(ShortcutKey::Character('z'))
+            ]
+        );
+        assert_eq!(platform.calls_before_hud, [1, 1, 3]);
+    }
+
+    #[test]
+    fn the_lingering_gesture_names_the_action_of_the_app_at_the_release() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(with_hud(), &mut platform);
+        engine.handle(DOWN);
+        engine.handle(moved(500.0, 400.0));
+        engine.handle(moved(400.0, 400.0));
+        engine.platform.app = Some("chrome.exe");
+
+        engine.handle(PointerEvent::Up {
+            at: GesturePoint { x: 400.0, y: 400.0 },
+        });
+
+        let Some(Said::Linger(_, Some(BoundAction::Custom(_)))) = said(&platform).pop() else {
+            panic!("{:?}", platform.hud);
+        };
+    }
+
+    #[test]
+    fn a_failed_action_still_leaves_the_recognized_gesture() {
+        let mut platform = in_app("notepad.exe");
+        platform.fails = true;
+
+        draw(&mut Engine::new(with_hud(), &mut platform), &[Left]);
+
+        let gesture = Gesture::new([Left]);
+        assert_eq!(
+            said(&platform).pop(),
+            Some(Said::Linger(gesture, does(GestureAction::Back)))
+        );
+    }
+
+    #[test]
+    fn a_click_shows_no_hud() {
+        let mut platform = in_app("notepad.exe");
+
+        let outcome = draw(&mut Engine::new(with_hud(), &mut platform), &[]);
+
+        assert_eq!(outcome, Outcome::ClickReplayed);
+        assert_eq!(platform.hud, []);
+        assert_eq!(platform.calls, [Call::Click(TriggerButton::Right, START)]);
+    }
+
+    #[test]
+    fn actions_windows_cannot_carry_out_have_no_name() {
+        let refused = KeyCombination::new(
+            ShortcutKey::Character('r'),
+            ShortcutModifiers {
+                control: true,
+                option: true,
+                ..ShortcutModifiers::default()
+            },
+        )
+        .expect("the shortcut is valid");
+        for action in [
+            BoundAction::BuiltIn(GestureAction::QuitApp),
+            BoundAction::System(SystemFunction::VolumeUp),
+            BoundAction::ActivateApp(LauncherApp {
+                bundle_identifier: "notepad.exe".to_owned(),
+                name: "Editor".to_owned(),
+            }),
+            BoundAction::Custom(CustomAction {
+                title: "Refused".to_owned(),
+                keys: refused,
+            }),
+        ] {
+            let global = ActionBindings::new([(Gesture::new([Down]), action)]);
+            let configuration = EngineConfiguration {
+                catalog: ProfileCatalog::new(global, []),
+                ..with_hud()
+            };
+            let mut platform = in_app("notepad.exe");
+
+            draw(&mut Engine::new(configuration, &mut platform), &[Down]);
+
+            let gesture = Gesture::new([Down]);
+            assert_eq!(
+                said(&platform),
+                [
+                    Said::Show(gesture.clone(), None),
+                    Said::Linger(gesture, None)
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn too_many_directions_are_said_once_and_hidden_at_the_end() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(with_hud(), &mut platform);
+        engine.handle(DOWN);
+        for step in 0..12 {
+            let x = if step % 2 == 0 { 540.0 } else { 500.0 };
+            engine.handle(moved(x, 500.0));
+        }
+
+        let outcome = engine.handle(PointerEvent::Up { at: START });
+
+        assert_eq!(outcome, Outcome::Discarded);
+        let said = said(&platform);
+        // Eight directions, the message and the end.
+        assert_eq!(said.len(), 10);
+        assert_eq!(said[8..], [Said::TooMany, Said::Hide]);
+    }
+
+    #[test]
+    fn a_cancelled_or_restarted_stroke_hides_the_hud_at_once() {
+        for event in [PointerEvent::Cancel, DOWN] {
+            let mut platform = in_app("notepad.exe");
+            let mut engine = Engine::new(with_hud(), &mut platform);
+            engine.handle(DOWN);
+            engine.handle(moved(600.0, 500.0));
+
+            engine.handle(event);
+            engine.handle(PointerEvent::Cancel);
+
+            let right = Gesture::new([Right]);
+            assert_eq!(
+                said(&platform),
+                [Said::Show(right, does(GestureAction::Forward)), Said::Hide],
+                "{event:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_the_hud_trail_and_action_stay() {
+        let mut platform = in_app("notepad.exe");
+
+        let outcome = draw(
+            &mut Engine::new(bundled_configuration(), &mut platform),
+            &[Up, Left],
+        );
+
+        assert_eq!(outcome, Outcome::Performed);
+        assert_eq!(platform.hud, []);
+        assert_eq!(platform.hidden, 1);
+        assert_eq!(
+            platform.calls,
+            [Call::ForegroundApp, control(ShortcutKey::Character('z'))]
+        );
+    }
+
+    #[test]
+    fn switching_the_hud_off_applies_from_the_next_stroke() {
+        let mut platform = in_app("notepad.exe");
+        let mut engine = Engine::new(with_hud(), &mut platform);
+        engine.handle(DOWN);
+        engine.configure(bundled_configuration());
+        engine.handle(moved(400.0, 500.0));
+        engine.handle(PointerEvent::Up {
+            at: GesturePoint { x: 400.0, y: 500.0 },
+        });
+        assert_eq!(engine.platform.hud.len(), 2);
+
+        draw(&mut engine, &[Left]);
+
+        assert_eq!(platform.hud.len(), 2);
     }
 }

@@ -399,6 +399,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         engine: EngineConfiguration {
             catalog,
             recognizer,
+            hud_enabled: true,
         },
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,

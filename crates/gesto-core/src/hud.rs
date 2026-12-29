@@ -1,6 +1,7 @@
 //! What the HUD shows while a gesture is drawn.
 
-use crate::{BoundAction, Gesture, GesturePoint};
+use crate::start_set::works_on_windows;
+use crate::{ActionBindings, BoundAction, Gesture, GesturePoint};
 
 /// A gesture and what it triggers.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,4 +47,17 @@ pub enum HudUpdate {
     },
     /// Removes the HUD at once.
     Hide,
+}
+
+/// What the HUD says about `gesture` in an app with these bindings.
+pub(crate) fn hud_content(bindings: &ActionBindings, gesture: Gesture) -> HudContent {
+    let action = bindings
+        .get(&gesture)
+        .filter(|action| works_on_windows(action))
+        .cloned();
+    HudContent::Gesture {
+        gesture,
+        action,
+        continuations: Vec::new(),
+    }
 }
