@@ -1,6 +1,7 @@
 //! Changes of the settings that the settings window asks for.
 
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value, json};
 
@@ -11,9 +12,9 @@ use crate::settings::{
     ACTION_KEYS, AppEntry, GestureEntry, Position, Settings, ShortcutEntry, decode_settings,
 };
 use crate::{
-    ActionBindings, ActionChoice, ActionProfile, BoundAction, Gesture, GestureAction,
-    KeyCombination, RecognizerConfiguration, TrailColor, Trigger, TriggerButton, start_set,
-    windows_shortcut,
+    ActionBindings, ActionChoice, ActionProfile, BoundAction, DIRECTION_TOLERANCE_RANGE, Gesture,
+    GestureAction, KeyCombination, RecognizerConfiguration, TrailColor, TrailLook, Trigger,
+    TriggerButton, start_set, windows_shortcut,
 };
 
 /// Where a gesture applies.
@@ -178,8 +179,6 @@ pub enum Refusal {
     InvalidApp,
     /// The profile of the app is switched off.
     AppSwitchedOff,
-    /// This version cannot make this change yet.
-    NotAvailable,
 }
 
 /// The profile files of the user, by file name.
@@ -234,13 +233,33 @@ pub(crate) fn apply(
         }
         SettingsChange::AppEnabled { app, enabled } => return enable_app(text, app, *enabled),
         SettingsChange::ResetApp { app } => return reset_app(text, app),
-        SettingsChange::DirectionTolerance(_)
-        | SettingsChange::TrailWidth(_)
-        | SettingsChange::TrailColor(_)
-        | SettingsChange::TrailArrow(_)
-        | SettingsChange::TrailArrowSize(_) => return Err(Refusal::NotAvailable),
+        SettingsChange::DirectionTolerance(points) => json.set(
+            &[Step::Key("directionTolerance")],
+            &limited(*points, &DIRECTION_TOLERANCE_RANGE),
+        ),
+        SettingsChange::TrailWidth(width) => json.set(
+            &[Step::Key("trailStyle"), Step::Key("width")],
+            &limited(*width, &TrailLook::WIDTH),
+        ),
+        SettingsChange::TrailColor(color) => json.set(
+            &[Step::Key("trailStyle"), Step::Key("color")],
+            &Value::from(color.name()),
+        ),
+        SettingsChange::TrailArrow(is_shown) => json.set(
+            &[Step::Key("trailEffects"), Step::Key("arrow")],
+            &Value::Bool(*is_shown),
+        ),
+        SettingsChange::TrailArrowSize(percent) => json.set(
+            &[Step::Key("trailEffects"), Step::Key("arrowSize")],
+            &limited(*percent, &TrailLook::ARROW_PERCENT),
+        ),
     }
     Ok(json.into_text())
+}
+
+/// `value` within `range`, as Gesto reads it.
+fn limited(value: u32, range: &RangeInclusive<u32>) -> Value {
+    Value::from(value.clamp(*range.start(), *range.end()))
 }
 
 /// The text as JSON that can be changed.
@@ -971,14 +990,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn change_that_this_version_cannot_make_is_refused() {
-        assert_eq!(
-            apply("{}", &SettingsChange::TrailWidth(5)),
-            Err(Refusal::NotAvailable)
-        );
-    }
-
     /// The trigger that Gesto runs with after loading `text`.
     fn loaded_trigger(text: &str) -> Trigger {
         let files = Files {
@@ -1048,5 +1059,81 @@ mod tests {
             written(TriggerButton::Right, shift),
             "{\"gestureTrigger\": {\"button\":1,\"modifiers\":[\"shift\"]}}"
         );
+    }
+
+    /// What the window shows after `change` to `text`.
+    fn view_after(text: &str, change: &SettingsChange) -> crate::SettingsView {
+        let text = apply(text, change).expect("the change is accepted");
+        let (loader, loaded) = crate::Loader::start(crate::Files {
+            settings: crate::FileState::Text(text),
+            profiles: Vec::new(),
+        });
+        assert!(loaded.report.problems().is_empty());
+        loader.view()
+    }
+
+    #[test]
+    fn the_look_of_the_trail_is_changed_field_by_field() {
+        use crate::{Rgb, TrailColor};
+
+        let color = TrailColor::Custom(Rgb {
+            red: 0x35,
+            green: 0x84,
+            blue: 0xE4,
+        });
+        for text in [
+            "{}",
+            r#"{"trailStyle":{"width":7,"color":"accent"},"trailEffects":{"arrowSize":150}}"#,
+        ] {
+            let trail = |change| view_after(text, &change).trail;
+            assert_eq!(trail(SettingsChange::TrailWidth(9)).width, 9);
+            assert_eq!(trail(SettingsChange::TrailColor(color)).color, color);
+            assert_eq!(
+                trail(SettingsChange::TrailColor(TrailColor::Accent)).color,
+                TrailColor::Accent
+            );
+            assert!(!trail(SettingsChange::TrailArrow(false)).arrow);
+            assert_eq!(trail(SettingsChange::TrailArrowSize(80)).arrow_percent, 80);
+        }
+    }
+
+    #[test]
+    fn fields_of_the_trail_that_are_not_changed_stay() {
+        let text = r##"{"trailStyle":{"color":"#3584E4","note":1,"width":7},"trailEffects":{"glow":true}}"##;
+
+        let text = apply(text, &SettingsChange::TrailWidth(3)).expect("the change is accepted");
+        let text =
+            apply(&text, &SettingsChange::TrailArrow(false)).expect("the change is accepted");
+
+        assert_eq!(
+            text,
+            r##"{"trailStyle":{"color":"#3584E4","note":1,"width":3},"trailEffects":{"arrow": false,"glow":true}}"##
+        );
+    }
+
+    #[test]
+    fn numbers_are_kept_within_their_range() {
+        let view = |change| view_after("{}", &change);
+        for (value, expected) in [(0, 1), (99, 12)] {
+            assert_eq!(
+                view(SettingsChange::TrailWidth(value)).trail.width,
+                expected
+            );
+        }
+        for (value, expected) in [(0, 50), (999, 200)] {
+            let trail = view(SettingsChange::TrailArrowSize(value)).trail;
+            assert_eq!(trail.arrow_percent, expected);
+        }
+        for (value, expected) in [(0, 5), (30, 30), (999, 80)] {
+            let view = view(SettingsChange::DirectionTolerance(value));
+            assert_eq!(view.direction_tolerance, expected);
+        }
+    }
+
+    #[test]
+    fn a_trail_value_of_the_wrong_type_is_replaced() {
+        let text = apply(r#"{"trailStyle":5}"#, &SettingsChange::TrailWidth(3));
+
+        assert_eq!(text.as_deref(), Ok(r#"{"trailStyle":{"width": 3}}"#));
     }
 }

@@ -385,10 +385,6 @@ pub fn refusal(language: Language, refusal: &Refusal) -> String {
             "Das Profil dieser App ist ausgeschaltet. Schalte es zuerst ein.",
             "The profile of this app is switched off. Switch it on first.",
         ),
-        Refusal::NotAvailable => language.pick(
-            "Diese Änderung ist in dieser Version noch nicht möglich.",
-            "This change is not possible in this version yet.",
-        ),
     };
     text.to_owned()
 }

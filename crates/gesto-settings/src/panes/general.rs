@@ -38,7 +38,6 @@ fn gestures(ui: &mut Ui, shared: &mut Shared<'_>) {
         language,
         palette,
         view,
-        ready,
         ..
     } = *shared;
     let requests = &mut *shared.requests;
@@ -55,79 +54,77 @@ fn gestures(ui: &mut Ui, shared: &mut Shared<'_>) {
         }
         separator(ui, palette);
 
-        ui.add_enabled_ui(ready.trigger, |ui| {
-            let trigger = view.trigger;
-            let mut chosen = trigger;
-            let title = texts::trigger(language);
-            let hint = texts::trigger_hint(language);
-            row(ui, palette, title, Some(hint), |ui| {
-                ComboBox::from_id_salt("trigger")
-                    .selected_text(texts::button(language, trigger.button()))
-                    .show_ui(ui, |ui| {
-                        for button in BUTTONS {
-                            let selected = button == trigger.button();
-                            let name = texts::button(language, button);
-                            if ui.selectable_label(selected, name).clicked() {
-                                chosen = with_button(trigger, button);
-                            }
+        let trigger = view.trigger;
+        let mut chosen = trigger;
+        let title = texts::trigger(language);
+        let hint = texts::trigger_hint(language);
+        row(ui, palette, title, Some(hint), |ui| {
+            ComboBox::from_id_salt("trigger")
+                .selected_text(texts::button(language, trigger.button()))
+                .show_ui(ui, |ui| {
+                    for button in BUTTONS {
+                        let selected = button == trigger.button();
+                        let name = texts::button(language, button);
+                        if ui.selectable_label(selected, name).clicked() {
+                            chosen = with_button(trigger, button);
                         }
-                    });
-                if trigger != Trigger::default()
-                    && icon_button(ui, palette, glyph::RESET, texts::reset(language)).clicked()
-                {
-                    chosen = Trigger::default();
-                }
-            });
-            separator(ui, palette);
-
-            let title = texts::trigger_keys(language);
-            let hint = texts::trigger_keys_hint(language);
-            row(ui, palette, title, Some(hint), |ui| {
-                let held = trigger.modifiers();
-                // From right to left.
-                for (name, on, toggled) in [
-                    (
-                        texts::key_alt(language),
-                        held.alt,
-                        TriggerModifiers {
-                            alt: !held.alt,
-                            ..held
-                        },
-                    ),
-                    (
-                        texts::key_shift(language),
-                        held.shift,
-                        TriggerModifiers {
-                            shift: !held.shift,
-                            ..held
-                        },
-                    ),
-                    (
-                        texts::key_control(language),
-                        held.control,
-                        TriggerModifiers {
-                            control: !held.control,
-                            ..held
-                        },
-                    ),
-                ] {
-                    let next = with_modifiers(trigger, toggled);
-                    ui.add_enabled_ui(next.is_some(), |ui| {
-                        if ui.selectable_label(on, name).clicked()
-                            && let Some(next) = next
-                        {
-                            chosen = next;
-                        }
-                    });
-                }
-            });
-            if trigger.modifiers().alt {
-                note(ui, palette, texts::trigger_alt_hint(language));
-            }
-            if chosen != trigger {
-                requests.push(Request::Change(SettingsChange::Trigger(chosen)));
+                    }
+                });
+            if trigger != Trigger::default()
+                && icon_button(ui, palette, glyph::RESET, texts::reset(language)).clicked()
+            {
+                chosen = Trigger::default();
             }
         });
+        separator(ui, palette);
+
+        let title = texts::trigger_keys(language);
+        let hint = texts::trigger_keys_hint(language);
+        row(ui, palette, title, Some(hint), |ui| {
+            let held = trigger.modifiers();
+            // From right to left.
+            for (name, on, toggled) in [
+                (
+                    texts::key_alt(language),
+                    held.alt,
+                    TriggerModifiers {
+                        alt: !held.alt,
+                        ..held
+                    },
+                ),
+                (
+                    texts::key_shift(language),
+                    held.shift,
+                    TriggerModifiers {
+                        shift: !held.shift,
+                        ..held
+                    },
+                ),
+                (
+                    texts::key_control(language),
+                    held.control,
+                    TriggerModifiers {
+                        control: !held.control,
+                        ..held
+                    },
+                ),
+            ] {
+                let next = with_modifiers(trigger, toggled);
+                ui.add_enabled_ui(next.is_some(), |ui| {
+                    if ui.selectable_label(on, name).clicked()
+                        && let Some(next) = next
+                    {
+                        chosen = next;
+                    }
+                });
+            }
+        });
+        if trigger.modifiers().alt {
+            note(ui, palette, texts::trigger_alt_hint(language));
+        }
+        if chosen != trigger {
+            requests.push(Request::Change(SettingsChange::Trigger(chosen)));
+        }
     });
 }
 
@@ -135,16 +132,13 @@ fn login(ui: &mut Ui, shared: &mut Shared<'_>) {
     let language = shared.language;
     let palette = shared.palette;
     let on = shared.autostart;
-    let ready = shared.ready.autostart;
     let requests = &mut *shared.requests;
     section(ui, palette, glyph::LOGIN, texts::login(language), |ui| {
-        ui.add_enabled_ui(ready, |ui| {
-            let title = texts::launch_at_login(language);
-            if row(ui, palette, title, None, |ui| {
-                switch(ui, palette, on, title)
-            }) {
-                requests.push(Request::Autostart(!on));
-            }
-        });
+        let title = texts::launch_at_login(language);
+        if row(ui, palette, title, None, |ui| {
+            switch(ui, palette, on, title)
+        }) {
+            requests.push(Request::Autostart(!on));
+        }
     });
 }

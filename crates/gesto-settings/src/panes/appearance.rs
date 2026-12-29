@@ -32,10 +32,8 @@ impl AppearancePane {
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.add_enabled_ui(shared.ready.appearance, |ui| {
-                    self.line(ui, shared);
-                    self.recognition(ui, shared);
-                });
+                self.line(ui, shared);
+                self.recognition(ui, shared);
             });
     }
 

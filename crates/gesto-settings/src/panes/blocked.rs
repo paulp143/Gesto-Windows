@@ -29,7 +29,7 @@ impl BlockedPane {
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.add_enabled_ui(shared.ready.blocked, |ui| self.list(ui, shared));
+                self.list(ui, shared);
             });
         if let Some(picker) = &mut self.picker {
             match picker.show(ui.ctx(), shared) {

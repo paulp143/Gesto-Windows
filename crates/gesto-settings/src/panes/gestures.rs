@@ -110,18 +110,12 @@ impl GesturesPane {
         if visible.is_empty() && !query.is_empty() {
             note(ui, palette, texts::no_results(language));
         }
-        let ready = shared.ready;
-        let action = ui
-            .add_enabled_ui(ready.gestures, |ui| {
-                let cards = Cards {
-                    rows: &view.gestures,
-                    visible: &visible,
-                    can_add: query.is_empty(),
-                    has_switches: ready.shortcuts,
-                };
-                gesture_cards::show(ui, palette, language, &cards)
-            })
-            .inner;
+        let cards = Cards {
+            rows: &view.gestures,
+            visible: &visible,
+            can_add: query.is_empty(),
+        };
+        let action = gesture_cards::show(ui, palette, language, &cards);
         if action.is_some() {
             // The dialog records keys as well, and only one of them may take them.
             self.shortcuts.stop_recording();
@@ -213,31 +207,29 @@ impl ShortcutList {
             glyph::KEYBOARD,
             texts::user_shortcuts(language),
             |ui| {
-                ui.add_enabled_ui(shared.ready.shortcuts, |ui| {
-                    if view.user_shortcuts.is_empty() {
-                        note(ui, palette, texts::no_shortcuts(language));
-                    }
-                    for shortcut in &view.user_shortcuts {
-                        changes.extend(self.shortcut(ui, shared, shortcut));
-                        separator(ui, palette);
-                    }
-                    let is_new = self.target == Some(Target::New) && self.recorder.is_recording();
-                    let label = if is_new {
-                        texts::recording(language)
-                    } else {
-                        texts::add_shortcut(language)
-                    };
-                    if ui.add(Button::new(label).selected(is_new)).clicked() {
-                        self.record(ui, Target::New);
-                    }
-                    if self.recorder.is_recording() {
-                        note(ui, palette, texts::recording_hint(language));
-                    }
-                    if let Some(message) = self.message {
-                        ui.label(RichText::new(message).size(13.0).color(palette.error));
-                    }
-                    note(ui, palette, texts::user_shortcuts_hint(language));
-                });
+                if view.user_shortcuts.is_empty() {
+                    note(ui, palette, texts::no_shortcuts(language));
+                }
+                for shortcut in &view.user_shortcuts {
+                    changes.extend(self.shortcut(ui, shared, shortcut));
+                    separator(ui, palette);
+                }
+                let is_new = self.target == Some(Target::New) && self.recorder.is_recording();
+                let label = if is_new {
+                    texts::recording(language)
+                } else {
+                    texts::add_shortcut(language)
+                };
+                if ui.add(Button::new(label).selected(is_new)).clicked() {
+                    self.record(ui, Target::New);
+                }
+                if self.recorder.is_recording() {
+                    note(ui, palette, texts::recording_hint(language));
+                }
+                if let Some(message) = self.message {
+                    ui.label(RichText::new(message).size(13.0).color(palette.error));
+                }
+                note(ui, palette, texts::user_shortcuts_hint(language));
             },
         );
         shared

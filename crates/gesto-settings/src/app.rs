@@ -25,7 +25,6 @@ use crate::panes::apps::AppsPane;
 use crate::panes::blocked::BlockedPane;
 use crate::panes::general::GeneralPane;
 use crate::panes::gestures::GesturesPane;
-use crate::ready::Ready;
 use crate::recorder;
 use crate::request::Request;
 use crate::store::{SaveError, Store};
@@ -95,8 +94,6 @@ pub struct Shared<'a> {
     pub view: &'a SettingsView,
     /// Whether Gesto starts at login.
     pub autostart: bool,
-    /// What can be operated.
-    pub ready: Ready,
     /// The programs with an open window, to choose an app from.
     pub programs: &'a [Program],
     /// The program from the file dialog, for one frame. An open picker takes it.
@@ -244,7 +241,6 @@ impl App {
             palette,
             view: self.store.view(),
             autostart: self.autostart,
-            ready: Ready::NOW,
             programs: &self.programs,
             chosen: &mut self.chosen,
             requests: &mut self.requests,

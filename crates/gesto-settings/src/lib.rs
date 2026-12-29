@@ -16,7 +16,6 @@ pub mod icon_file;
 pub mod panes;
 #[cfg(windows)]
 pub mod program_picker;
-pub mod ready;
 #[cfg(windows)]
 pub mod recorder;
 pub mod request;

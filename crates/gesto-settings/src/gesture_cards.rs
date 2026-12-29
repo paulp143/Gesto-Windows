@@ -36,8 +36,6 @@ pub struct Cards<'a> {
     pub visible: &'a [usize],
     /// Whether the last card adds a gesture.
     pub can_add: bool,
-    /// Whether built-in actions get a switch.
-    pub has_switches: bool,
 }
 
 /// Draws the cards in as many columns as fit.
@@ -63,17 +61,10 @@ pub fn show(
                 for item in line {
                     let chosen = match item {
                         None => add_card(ui, palette, language, size).then_some(CardAction::Add),
-                        Some(index) => cards.rows.get(*index).and_then(|row| {
-                            gesture_card(
-                                ui,
-                                palette,
-                                language,
-                                size,
-                                *index,
-                                row,
-                                cards.has_switches,
-                            )
-                        }),
+                        Some(index) => cards
+                            .rows
+                            .get(*index)
+                            .and_then(|row| gesture_card(ui, palette, language, size, *index, row)),
                     };
                     action = action.or(chosen);
                 }
@@ -130,7 +121,6 @@ fn gesture_card(
     size: Vec2,
     index: usize,
     row: &GestureRow,
-    has_switch: bool,
 ) -> Option<CardAction> {
     let (area, response) = ui.allocate_exact_size(size, Sense::click());
     let active = row.state == RowState::Active;
@@ -183,9 +173,8 @@ fn gesture_card(
         chosen = Some(CardAction::Delete(index));
     }
 
-    let switchable = has_switch
-        && matches!(row.action, Some(BoundAction::BuiltIn(_)))
-        && row.state != RowState::Unsupported;
+    let switchable =
+        matches!(row.action, Some(BoundAction::BuiltIn(_))) && row.state != RowState::Unsupported;
     let text_right = area.right() - if switchable { 56.0 } else { 10.0 };
     let text = Rect::from_min_max(
         Pos2::new(area.left() + 12.0, area.top() + 40.0),

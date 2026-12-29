@@ -248,7 +248,7 @@ impl GestureEditor {
             let button = eframe::egui::Button::new(label)
                 .selected(self.recorder.is_recording())
                 .min_size(Vec2::new(width, 28.0));
-            if ui.add_enabled(shared.ready.shortcuts, button).clicked() {
+            if ui.add(button).clicked() {
                 self.message = None;
                 if self.recorder.is_recording() {
                     self.recorder.stop();

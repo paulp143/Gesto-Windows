@@ -38,20 +38,18 @@ impl AppsPane {
 
     /// Draws the page.
     pub fn show(&mut self, ui: &mut Ui, shared: &mut Shared<'_>) {
-        ui.add_enabled_ui(shared.ready.apps, |ui| {
-            ui.horizontal_top(|ui| {
-                let height = ui.available_height();
-                let top_down = Layout::top_down(Align::Min);
-                ui.allocate_ui_with_layout(Vec2::new(LIST_WIDTH, height), top_down, |ui| {
-                    ui.set_width(LIST_WIDTH);
-                    self.list(ui, shared);
-                });
-                ui.add_space(12.0);
-                let rest = Vec2::new(ui.available_width(), height);
-                ui.allocate_ui_with_layout(rest, top_down, |ui| {
-                    ui.set_width(rest.x);
-                    self.detail(ui, shared);
-                });
+        ui.horizontal_top(|ui| {
+            let height = ui.available_height();
+            let top_down = Layout::top_down(Align::Min);
+            ui.allocate_ui_with_layout(Vec2::new(LIST_WIDTH, height), top_down, |ui| {
+                ui.set_width(LIST_WIDTH);
+                self.list(ui, shared);
+            });
+            ui.add_space(12.0);
+            let rest = Vec2::new(ui.available_width(), height);
+            ui.allocate_ui_with_layout(rest, top_down, |ui| {
+                ui.set_width(rest.x);
+                self.detail(ui, shared);
             });
         });
         self.dialogs(ui, shared);
@@ -130,7 +128,6 @@ impl AppsPane {
         let language = shared.language;
         let palette = shared.palette;
         let view = shared.view;
-        let ready = shared.ready;
         let requests = &mut *shared.requests;
         let Some(profile) = self.current(&view.apps) else {
             note(ui, palette, texts::apps_hint(language));
@@ -165,7 +162,6 @@ impl AppsPane {
                     rows: &profile.gestures,
                     visible: &visible,
                     can_add: true,
-                    has_switches: ready.shortcuts,
                 };
                 let action = ui
                     .add_enabled_ui(profile.is_enabled, |ui| {
