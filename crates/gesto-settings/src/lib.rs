@@ -5,6 +5,7 @@
 
 #[cfg(windows)]
 pub mod app;
+pub mod draft;
 pub mod glyph;
 pub mod icon_file;
 #[cfg(windows)]
@@ -13,6 +14,7 @@ pub mod ready;
 pub mod request;
 #[cfg(windows)]
 pub mod sample;
+pub mod search;
 pub mod settle;
 #[cfg(windows)]
 pub mod style;
