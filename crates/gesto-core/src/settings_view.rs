@@ -1,7 +1,13 @@
 //! What the settings window shows.
 
+use std::collections::BTreeMap;
+
+use crate::binding_layers::{Layered, file_profile, layered, offered};
+use crate::bundled::bundled_profiles;
+use crate::settings::{AppEntry, Settings};
 use crate::{
-    BoundAction, CustomAction, Gesture, GestureAction, KeyCombination, TrailLook, Trigger,
+    ActionBindings, ActionProfile, BoundAction, CustomAction, Gesture, GestureAction,
+    KeyCombination, TrailLook, Trigger, start_set, windows_shortcut,
 };
 
 /// The settings as a user sees them, defaults included.
@@ -104,4 +110,357 @@ pub struct AppView {
     pub gestures: Vec<GestureRow>,
     /// The shortcuts that its profile offers.
     pub shortcuts: Vec<CustomAction>,
+}
+
+/// What the settings window shows for `settings` and the profile files of the user.
+pub(crate) fn view(
+    settings: &Settings,
+    profiles: &BTreeMap<String, ActionProfile>,
+    file_is_usable: bool,
+) -> SettingsView {
+    let disabled = &settings.disabled_actions;
+    SettingsView {
+        file_is_usable,
+        gestures_enabled: settings.gestures_enabled,
+        trigger: settings.trigger,
+        direction_tolerance: settings.direction_tolerance,
+        trail: TrailLook::default(),
+        disabled_actions: disabled.clone(),
+        gestures: rows(layered(&start_set(), None, &settings.changes), disabled),
+        user_shortcuts: settings
+            .user_shortcuts
+            .iter()
+            .map(|entry| entry.shortcut.clone())
+            .collect(),
+        blocked_apps: settings
+            .blocked_apps
+            .iter()
+            .map(|entry| entry.app.clone())
+            .collect(),
+        apps: app_views(settings, profiles),
+    }
+}
+
+/// The rows of the list of gestures.
+pub(crate) fn rows(layered: Vec<Layered>, disabled: &[GestureAction]) -> Vec<GestureRow> {
+    layered
+        .into_iter()
+        .map(|row| GestureRow {
+            state: state(row.effect.as_ref(), disabled),
+            gesture: row.gesture,
+            action: row.shown,
+            choice: row.choice,
+        })
+        .collect()
+}
+
+fn state(effect: Option<&BoundAction>, disabled: &[GestureAction]) -> RowState {
+    match effect {
+        Some(BoundAction::BuiltIn(action)) if windows_shortcut(*action).is_some() => {
+            if disabled.contains(action) {
+                RowState::SwitchedOff
+            } else {
+                RowState::Active
+            }
+        }
+        Some(BoundAction::Custom(custom)) if custom.keys.is_sendable() => RowState::Active,
+        _ => RowState::Unsupported,
+    }
+}
+
+/// The apps with a profile: the bundled ones, then those of the user's files by file name, then
+/// those that only have an entry in the settings.
+fn app_views(settings: &Settings, profiles: &BTreeMap<String, ActionProfile>) -> Vec<AppView> {
+    let entries = settings
+        .app_profiles
+        .iter()
+        .map(|entry| entry.bundle_identifier.to_lowercase());
+    let mut keys: Vec<String> = Vec::new();
+    for key in bundled_profiles()
+        .map(|profile| profile.bundle_identifier.to_lowercase())
+        .chain(
+            profiles
+                .values()
+                .map(|profile| profile.bundle_identifier.to_lowercase()),
+        )
+        .chain(entries)
+    {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys.into_iter()
+        .filter_map(|app| {
+            let entry = settings
+                .app_profiles
+                .iter()
+                .find(|entry| entry.bundle_identifier.to_lowercase() == app);
+            let base = file_profile(&app, profiles);
+            app_view(app, entry, base.as_ref(), &settings.disabled_actions)
+        })
+        .collect()
+}
+
+/// `None` for an app whose profile the user deleted.
+fn app_view(
+    app: String,
+    entry: Option<&AppEntry>,
+    base: Option<&ActionProfile>,
+    disabled: &[GestureAction],
+) -> Option<AppView> {
+    if entry.is_some_and(|entry| entry.deleted) {
+        return None;
+    }
+    let is_switched_off = entry.is_some_and(|entry| !entry.enabled);
+    let changes = entry.map_or(&[][..], |entry| entry.changes.as_slice());
+    let empty = ActionBindings::new([]);
+    let own = base.map_or(&empty, |profile| &profile.bindings);
+    Some(AppView {
+        app,
+        name: entry.and_then(|entry| entry.name.clone()),
+        has_file_profile: base.is_some(),
+        // Without a profile file there is nothing to switch off.
+        is_enabled: base.is_none() || !is_switched_off,
+        is_changed: is_switched_off || !changes.is_empty(),
+        gestures: rows(layered(own, base, changes), disabled),
+        shortcuts: base.map(choices).unwrap_or_default(),
+    })
+}
+
+/// The shortcuts of a profile that a gesture can use. Of those with the same title the first one
+/// counts.
+fn choices(profile: &ActionProfile) -> Vec<CustomAction> {
+    let mut choices: Vec<CustomAction> = Vec::new();
+    for shortcut in offered(profile) {
+        if !choices.iter().any(|known| known.title == shortcut.title) {
+            choices.push(shortcut);
+        }
+    }
+    choices.retain(|shortcut| shortcut.keys.is_sendable());
+    choices
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Direction::{Down, Left, Right, Up};
+    use crate::{FileState, Files, Loader};
+
+    fn files(settings: FileState, profiles: &[(&str, &str)]) -> Files {
+        Files {
+            settings,
+            profiles: profiles
+                .iter()
+                .map(|(name, text)| ((*name).to_owned(), FileState::Text((*text).to_owned())))
+                .collect(),
+        }
+    }
+
+    fn view_of(settings: &str) -> SettingsView {
+        let (loader, _) = Loader::start(files(FileState::Text(settings.to_owned()), &[]));
+        loader.view()
+    }
+
+    fn row(rows: &[GestureRow], gesture: Gesture) -> &GestureRow {
+        rows.iter()
+            .find(|row| row.gesture == gesture)
+            .expect("the gesture is listed")
+    }
+
+    fn app<'a>(view: &'a SettingsView, key: &str) -> &'a AppView {
+        view.apps
+            .iter()
+            .find(|app| app.app == key)
+            .expect("the app is listed")
+    }
+
+    #[test]
+    fn defaults_show_the_start_set_and_the_bundled_apps() {
+        for view in [
+            Loader::new().view(),
+            Loader::start(files(FileState::Missing, &[])).0.view(),
+            view_of("{}"),
+        ] {
+            assert!(view.file_is_usable);
+            assert!(view.gestures_enabled);
+            assert_eq!(view.direction_tolerance, 20);
+            assert_eq!(view.gestures.len(), 6);
+            assert!(
+                view.gestures
+                    .iter()
+                    .all(|row| row.state == RowState::Active)
+            );
+            let apps: Vec<&str> = view.apps.iter().map(|app| app.app.as_str()).collect();
+            assert_eq!(
+                apps,
+                [
+                    "chrome.exe",
+                    "msedge.exe",
+                    "brave.exe",
+                    "firefox.exe",
+                    "code.exe",
+                    "explorer.exe"
+                ]
+            );
+            assert!(
+                view.apps
+                    .iter()
+                    .all(|app| app.has_file_profile && app.is_enabled && !app.is_changed)
+            );
+        }
+    }
+
+    #[test]
+    fn switched_off_action_keeps_its_row() {
+        let view = view_of(r#"{"disabledActions": ["back"]}"#);
+
+        assert_eq!(view.disabled_actions, [GestureAction::Back]);
+        assert_eq!(
+            row(&view.gestures, Gesture::new([Left])).state,
+            RowState::SwitchedOff
+        );
+        assert_eq!(
+            row(&view.gestures, Gesture::new([Right])).state,
+            RowState::Active
+        );
+    }
+
+    #[test]
+    fn what_windows_cannot_do_is_shown_as_unsupported() {
+        let view = view_of(
+            r#"{"globalBindingOverrides": [
+                {"gesture": ["down"], "action": "copy"},
+                {"gesture": ["up"], "userShortcut": "gone"},
+                {"gesture": ["down", "up"], "activateApp": {"bundleIdentifier": "mail.exe"}}
+            ]}"#,
+        );
+
+        let copy = row(&view.gestures, Gesture::new([Down]));
+        assert_eq!(copy.state, RowState::Unsupported);
+        assert_eq!(copy.action, Some(BoundAction::BuiltIn(GestureAction::Copy)));
+        let gone = row(&view.gestures, Gesture::new([Up]));
+        assert_eq!(gone.state, RowState::Unsupported);
+        assert_eq!(gone.action, None);
+        assert_eq!(
+            gone.choice,
+            Some(ActionChoice::UserShortcut("gone".to_owned()))
+        );
+        let mail = row(&view.gestures, Gesture::new([Down, Up]));
+        assert_eq!(mail.state, RowState::Unsupported);
+        assert!(matches!(mail.action, Some(BoundAction::ActivateApp(_))));
+    }
+
+    #[test]
+    fn removed_gesture_is_not_listed() {
+        let view =
+            view_of(r#"{"globalBindingOverrides": [{"gesture": ["left"], "removed": true}]}"#);
+
+        assert_eq!(view.gestures.len(), 5);
+    }
+
+    #[test]
+    fn app_shows_its_own_gestures_and_the_shortcuts_of_its_profile() {
+        let view = view_of(
+            r#"{"appProfiles": [{"bundleIdentifier": "Chrome.exe", "name": "Chrome",
+                "bindingOverrides": [
+                    {"gesture": ["down"], "profileShortcut": "Reload"},
+                    {"gesture": ["up", "left"], "removed": true}
+                ]}]}"#,
+        );
+
+        let chrome = app(&view, "chrome.exe");
+        assert_eq!(chrome.name.as_deref(), Some("Chrome"));
+        assert!(chrome.is_changed);
+        assert_eq!(chrome.gestures.len(), 4);
+        let reload = row(&chrome.gestures, Gesture::new([Down]));
+        assert_eq!(reload.state, RowState::Active);
+        assert_eq!(
+            reload.choice,
+            Some(ActionChoice::ProfileShortcut("Reload".to_owned()))
+        );
+        let titles: Vec<&str> = chrome
+            .shortcuts
+            .iter()
+            .map(|shortcut| shortcut.title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Previous Tab",
+                "Next Tab",
+                "Reload",
+                "New Tab",
+                "Stop Loading"
+            ]
+        );
+    }
+
+    #[test]
+    fn switched_off_app_still_shows_its_gestures() {
+        let view = view_of(
+            r#"{"appProfiles": [
+                {"bundleIdentifier": "chrome.exe", "isEnabled": false},
+                {"bundleIdentifier": "tool.exe", "isEnabled": false}
+            ]}"#,
+        );
+
+        assert!(!app(&view, "chrome.exe").is_enabled);
+        assert!(app(&view, "chrome.exe").is_changed);
+        assert_eq!(app(&view, "chrome.exe").gestures.len(), 4);
+        // Without a profile file the flag has no effect.
+        assert!(app(&view, "tool.exe").is_enabled);
+        assert!(!app(&view, "tool.exe").has_file_profile);
+    }
+
+    #[test]
+    fn deleted_app_is_not_listed_and_own_apps_come_last() {
+        let work = r#"{"formatVersion": 1, "bundleIdentifier": "Work.exe", "bindings": []}"#;
+        let settings = r#"{"appProfiles": [
+            {"bundleIdentifier": "tool.exe"},
+            {"bundleIdentifier": "chrome.exe", "deleted": true}
+        ]}"#;
+        let (loader, _) = Loader::start(files(
+            FileState::Text(settings.to_owned()),
+            &[("work.json", work)],
+        ));
+
+        let view = loader.view();
+        let apps: Vec<&str> = view.apps.iter().map(|app| app.app.as_str()).collect();
+
+        assert_eq!(
+            apps,
+            [
+                "msedge.exe",
+                "brave.exe",
+                "firefox.exe",
+                "code.exe",
+                "explorer.exe",
+                "work.exe",
+                "tool.exe"
+            ]
+        );
+    }
+
+    #[test]
+    fn broken_file_shows_the_last_valid_settings() {
+        let (mut loader, _) = Loader::start(files(
+            FileState::Text(r#"{"directionTolerance": 30}"#.to_owned()),
+            &[],
+        ));
+        for broken in [
+            FileState::Text("{".to_owned()),
+            FileState::NotUtf8,
+            FileState::Unreadable,
+        ] {
+            loader.load(files(broken, &[]));
+
+            assert!(!loader.view().file_is_usable);
+            assert_eq!(loader.view().direction_tolerance, 30);
+        }
+
+        loader.load(files(FileState::Missing, &[]));
+
+        assert!(loader.view().file_is_usable);
+        assert_eq!(loader.view().direction_tolerance, 20);
+    }
 }

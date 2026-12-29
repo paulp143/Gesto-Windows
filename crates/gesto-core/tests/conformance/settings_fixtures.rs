@@ -1,6 +1,11 @@
 //! Every settings file Gesto ever wrote is read as an object, so none of them is rejected whole.
 
-use gesto_core::{FileState, Files, Loader, Trigger, TriggerButton};
+use std::collections::HashMap;
+
+use gesto_core::{
+    BoundAction, FileState, Files, Gesture, Loader, RowState, Trigger, TriggerButton,
+    windows_shortcut,
+};
 
 use crate::support;
 
@@ -76,5 +81,40 @@ fn trigger_fixtures_give_the_expected_trigger() {
             }
             _ => assert_eq!(loaded.configuration.trigger, Trigger::default(), "{name}"),
         }
+    }
+}
+
+/// The settings window calls exactly those gestures active that the background process carries
+/// out.
+#[test]
+fn active_rows_of_the_view_are_the_gestures_that_run() {
+    for file in support::json_files(SETTINGS) {
+        let (loader, loaded) = Loader::start(Files {
+            settings: FileState::Text(support::read(&file)),
+            profiles: Vec::new(),
+        });
+
+        let shown: HashMap<Gesture, BoundAction> = loader
+            .view()
+            .gestures
+            .into_iter()
+            .filter(|row| row.state == RowState::Active)
+            .filter_map(|row| row.action.map(|action| (row.gesture, action)))
+            .collect();
+        let running: HashMap<Gesture, BoundAction> = loaded
+            .configuration
+            .engine
+            .catalog
+            .bindings_for(None)
+            .iter()
+            .filter(|(_, action)| match action {
+                BoundAction::BuiltIn(action) => windows_shortcut(*action).is_some(),
+                BoundAction::Custom(custom) => custom.keys.is_sendable(),
+                BoundAction::System(_) | BoundAction::ActivateApp(_) => false,
+            })
+            .map(|(gesture, action)| (gesture.clone(), action.clone()))
+            .collect();
+
+        assert_eq!(shown, running, "{}", file.display());
     }
 }

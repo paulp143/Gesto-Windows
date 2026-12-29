@@ -8,6 +8,7 @@ use crate::json_text::{JsonText, Step};
 use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_settings};
+use crate::settings_view::{self, SettingsView};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
     Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger, decode_profile,
@@ -97,6 +98,8 @@ pub struct Loaded {
 pub struct Loader {
     /// The input of the last load.
     last_files: Option<Files>,
+    /// The settings in use.
+    current: Settings,
     /// The settings of the last file that could be read as an object.
     last_valid: Option<Settings>,
     /// The text of that file, as it was read.
@@ -157,6 +160,18 @@ impl Loader {
         Some(self.apply(files))
     }
 
+    /// What the settings window shows. A file that cannot be used leaves the last valid settings
+    /// in place, as it does for the background process.
+    pub fn view(&self) -> SettingsView {
+        let file_is_usable = match self.last_files.as_ref().map(|files| &files.settings) {
+            None | Some(FileState::Missing) => true,
+            // The last valid text is this one only if it could be used.
+            Some(FileState::Text(text)) => self.last_valid_text.as_ref() == Some(text),
+            Some(FileState::NotUtf8 | FileState::Unreadable) => false,
+        };
+        settings_view::view(&self.current, &self.profiles, file_is_usable)
+    }
+
     fn apply(&mut self, files: Files) -> Loaded {
         let mut problems = Vec::new();
         let settings = match &files.settings {
@@ -189,6 +204,7 @@ impl Loader {
         let mut layers = app_layers(&settings.app_profiles, &self.profiles, &mut problems);
         layers.extend(self.profiles.values().cloned());
         let configuration = configuration(&settings, layers);
+        self.current = settings;
         self.last_files = Some(files);
         Loaded {
             configuration,
