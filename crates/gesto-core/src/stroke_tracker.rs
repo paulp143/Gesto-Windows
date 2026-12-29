@@ -1,5 +1,5 @@
 use crate::{
-    Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration, TriggerButton,
+    Direction, Gesture, GesturePoint, GestureRecognizer, RecognizerConfiguration, TriggerButton,
     TriggerModifiers,
 };
 
@@ -48,6 +48,15 @@ pub enum StrokeOutcome {
     Recognized(Gesture),
     /// The stroke was cancelled or had too many directions.
     Discarded,
+}
+
+/// What a stroke amounts to so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrokeProgress<'a> {
+    /// The directions so far, at least one.
+    Directions(&'a [Direction]),
+    /// More directions than a gesture can have. The stroke will be discarded.
+    TooManyDirections,
 }
 
 /// Tells clicks from strokes. The click radius is the minimum segment length of the recognizer,
@@ -117,6 +126,17 @@ impl StrokeTracker {
     pub fn trail_start(&self) -> Option<GesturePoint> {
         let stroke = self.stroke.as_ref()?;
         stroke.left_click_radius.then_some(stroke.start)
+    }
+
+    /// What the stroke amounts to so far. `None` without a stroke and while it is still a click.
+    /// Does not allocate.
+    pub fn progress(&self) -> Option<StrokeProgress<'_>> {
+        self.stroke.as_ref()?;
+        if self.recognizer.is_overflowed() {
+            return Some(StrokeProgress::TooManyDirections);
+        }
+        let directions = self.recognizer.directions();
+        (!directions.is_empty()).then_some(StrokeProgress::Directions(directions))
     }
 
     /// Drops an unfinished stroke and starts a new one at `at`.
@@ -451,5 +471,52 @@ mod tests {
             run(&mut tracker, [down(f64::NAN, 0.0), up(60.0, 0.0)]),
             StrokeOutcome::Pending
         );
+    }
+
+    #[test]
+    fn progress_follows_the_directions() {
+        let mut tracker = tracker();
+        tracker.handle(down(0.0, 0.0));
+
+        tracker.handle(moved(30.0, 0.0));
+        let right = StrokeProgress::Directions(&[Right]);
+        assert_eq!(tracker.progress(), Some(right));
+        tracker.handle(moved(60.0, 0.0));
+        assert_eq!(tracker.progress(), Some(right));
+
+        tracker.handle(moved(60.0, 30.0));
+        let hook = StrokeProgress::Directions(&[Right, Down]);
+        assert_eq!(tracker.progress(), Some(hook));
+    }
+
+    #[test]
+    fn there_is_no_progress_within_the_click_radius_and_after_the_stroke() {
+        for ending in [up(30.0, 0.0), PointerEvent::Cancel, down(0.0, 0.0)] {
+            let mut tracker = tracker();
+            assert_eq!(tracker.progress(), None);
+            tracker.handle(down(0.0, 0.0));
+            tracker.handle(moved(19.0, 0.0));
+            assert_eq!(tracker.progress(), None);
+            tracker.handle(moved(30.0, 0.0));
+            assert!(tracker.progress().is_some());
+
+            tracker.handle(ending);
+
+            assert_eq!(tracker.progress(), None, "{ending:?}");
+        }
+    }
+
+    #[test]
+    fn progress_reports_too_many_directions() {
+        let mut tracker = tracker();
+        tracker.handle(down(0.0, 0.0));
+        for index in 0..9 {
+            let x = if index % 2 == 0 { 30.0 } else { 0.0 };
+            tracker.handle(moved(x, 0.0));
+        }
+
+        assert_eq!(tracker.progress(), Some(StrokeProgress::TooManyDirections));
+        tracker.handle(moved(0.0, 0.0));
+        assert_eq!(tracker.progress(), Some(StrokeProgress::TooManyDirections));
     }
 }

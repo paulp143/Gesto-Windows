@@ -202,13 +202,8 @@ impl<'a> Stroke<'a> {
 mod tests {
     use std::time::Instant;
 
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetWindowThreadProcessId, IsWindowVisible,
-    };
-
     use super::*;
-    use crate::layered_window::CLASS_NAME;
+    use crate::layered_window::visible_window_of;
 
     fn point(x: f64, y: f64) -> GesturePoint {
         GesturePoint { x, y }
@@ -217,21 +212,7 @@ mod tests {
     /// Whether the overlay thread shows a trail window. Tests run in parallel, so other windows of
     /// the class do not count.
     fn shows_a_window(overlay: &TrailOverlay) -> bool {
-        let mut previous: Option<HWND> = None;
-        loop {
-            // SAFETY: The class name is static.
-            let found = unsafe { FindWindowExW(None, previous, CLASS_NAME, None) };
-            let Ok(window) = found else {
-                return false;
-            };
-            // SAFETY: Takes a plain handle.
-            let thread = unsafe { GetWindowThreadProcessId(window, None) };
-            // SAFETY: Takes a plain handle.
-            if thread == overlay.thread && unsafe { IsWindowVisible(window) }.as_bool() {
-                return true;
-            }
-            previous = Some(window);
-        }
+        visible_window_of(overlay.thread).is_some()
     }
 
     /// Long enough for any runner, unlike the 50 ms of `hide`.

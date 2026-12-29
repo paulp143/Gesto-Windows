@@ -7,8 +7,9 @@ use std::sync::mpsc;
 use std::thread;
 
 use gesto_core::{
-    Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
-    Loader, Platform, PlatformError, PointerEvent, SettingsChange, TriggerButton, TriggerModifiers,
+    Engine, EngineConfiguration, FileState, Files, GesturePoint, HudUpdate, KeyCombination,
+    LoadReport, Loader, Platform, PlatformError, PointerEvent, SettingsChange, TriggerButton,
+    TriggerModifiers,
 };
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::HiDpi::{
@@ -20,6 +21,7 @@ use crate::autostart::Autostart;
 use crate::folder_watch::FolderWatch;
 use crate::foreground_watch::ForegroundWatch;
 use crate::hook::MouseHook;
+use crate::hud_overlay::HudOverlay;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::pause::PauseState;
 use crate::retry::Retry;
@@ -63,6 +65,8 @@ fn start(language: Language) -> Result<()> {
     let trail = TrailOverlay::start();
     // Recognition takes the overlay with it, and this handle passes on how the trail looks.
     let trail_look = trail.clone();
+    // Also before the hook, for the same reason.
+    let hud = HudOverlay::start(language);
     // The folder is watched before it is read, so that a change in between is not lost.
     let folder = SettingsFolder::locate().ok();
     let mut watch = folder
@@ -84,7 +88,7 @@ fn start(language: Language) -> Result<()> {
 
     let recognition = thread::Builder::new()
         .name("recognition".to_owned())
-        .spawn(move || recognize(trail, loaded.configuration.engine, configurations))?;
+        .spawn(move || recognize(trail, hud, loaded.configuration.engine, configurations))?;
     let recognition_thread = recognition.thread().clone();
     INPUT.attach(recognition.thread().clone());
     let autostart = Autostart::for_this_program()?;
@@ -294,10 +298,11 @@ fn apply(
 /// effect at the next press.
 fn recognize(
     trail: Option<TrailOverlay>,
+    hud: Option<HudOverlay>,
     configuration: EngineConfiguration,
     updates: mpsc::Receiver<EngineConfiguration>,
 ) {
-    let mut engine = Engine::new(configuration, Win32Platform { trail });
+    let mut engine = Engine::new(configuration, Win32Platform { trail, hud });
     loop {
         for configuration in updates.try_iter() {
             engine.configure(configuration);
@@ -312,6 +317,7 @@ fn recognize(
 
 struct Win32Platform {
     trail: Option<TrailOverlay>,
+    hud: Option<HudOverlay>,
 }
 
 impl Platform for Win32Platform {
@@ -356,6 +362,12 @@ impl Platform for Win32Platform {
     fn hide_trail(&mut self) {
         if let Some(trail) = &self.trail {
             trail.hide();
+        }
+    }
+
+    fn update_hud(&mut self, update: HudUpdate) {
+        if let Some(hud) = &self.hud {
+            hud.update(update);
         }
     }
 }
