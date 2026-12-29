@@ -11,12 +11,10 @@ use gesto_core::{
     Loader, Platform, PlatformError, PointerEvent, TriggerButton, TriggerModifiers,
 };
 use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{Error, HRESULT, HSTRING, Result, h, w};
+use windows::core::{Error, HRESULT, Result, h};
 
 use crate::autostart::Autostart;
 use crate::folder_watch::FolderWatch;
@@ -30,7 +28,8 @@ use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
 use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
-use crate::{display, foreground, keyboard, mouse};
+use crate::ui_language::ui_language;
+use crate::{display, foreground, keyboard, message_box, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -39,8 +38,7 @@ pub static INPUT: InputQueue = InputQueue::new();
 /// Runs until the process is asked to quit. A failure is shown in a message box, because the
 /// process has no console.
 pub fn run() -> ExitCode {
-    // SAFETY: Has no preconditions.
-    let language = Language::from_ui_language(unsafe { GetUserDefaultUILanguage() });
+    let language = ui_language();
     match start(language) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -367,9 +365,7 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
 }
 
 fn report(failure: Failure, error: &Error, language: Language) {
-    let text = HSTRING::from(failure_text(failure, error.code().0, language));
-    // SAFETY: Both texts are zero-terminated and outlive the call.
-    unsafe { MessageBoxW(None, &text, w!("Gesto"), MB_OK | MB_ICONERROR) };
+    message_box::show_error(&failure_text(failure, error.code().0, language));
 }
 
 #[cfg(test)]
@@ -378,6 +374,7 @@ mod tests {
 
     use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
+    use windows::core::HSTRING;
 
     use super::*;
 

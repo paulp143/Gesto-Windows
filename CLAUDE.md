@@ -18,6 +18,7 @@ crates/gesto-core/profiles/  Mitgelieferte App-Profile, einkompiliert
 crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Originaldateien aus Gesto prüft
 crates/gesto/       Win32-Adapter und Binary, ergibt gesto.exe (Hintergrundprozess)
 crates/gesto/build.rs, icons/  Bettet die Icons beim Windows-Build in gesto.exe ein
+crates/gesto-settings/  Einstellungsfenster mit egui, ergibt gesto-settings.exe (läuft nur, solange es offen ist)
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
 docs/               Interne und Einrichtungsdoku (deutsch)
@@ -32,6 +33,7 @@ docs/               Interne und Einrichtungsdoku (deutsch)
 - **Kernänderungen** an GestoCore laufen im Gesto-Repo über Pull Requests, das neue Repo folgt ihnen nach.
 - **Netzwerkcode nur im Update-Helfer.** Der Daemon bleibt ohne Netzwerkzugriff.
 - **`unsafe` nur in der Win32-Schicht**, jeder Block mit einem `// SAFETY:`-Kommentar. `gesto-core` hat `#![forbid(unsafe_code)]`.
+- **`eframe` und `wgpu` nur in `gesto-settings`**, nie in `gesto` oder `gesto-core`. Neue Win32-Aufrufe für das Fenster stehen als Module in `crates/gesto`, `gesto-settings` hat `#![forbid(unsafe_code)]`.
 
 ## Rust und Code-Stil
 

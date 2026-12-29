@@ -1,0 +1,23 @@
+[package]
+name = "gesto-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+# The same icons as gesto.exe.
+build = "../gesto/build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+gesto = { path = "../gesto" }
+gesto-core = { path = "../gesto-core" }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features"] }
+# Named only to choose the backend: DX12 and nothing else. The features `std` and `wgsl` come from
+# egui-wgpu.
+wgpu = { version = "30.0", default-features = false, features = ["dx12", "parking_lot"] }

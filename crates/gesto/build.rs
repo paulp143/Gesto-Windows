@@ -4,8 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-/// The icon groups by resource ID. Explorer shows the one with the lowest ID for the program.
-const ICONS: [(u16, &str); 2] = [(1, "icons/gesto.ico"), (2, "icons/gesto-paused.ico")];
+/// The icon groups by resource ID. Explorer shows the one with the lowest ID for the program. The
+/// paths are written so that they also hold for `gesto-settings`, which uses this script too.
+const ICONS: [(u16, &str); 2] = [
+    (1, "../gesto/icons/gesto.ico"),
+    (2, "../gesto/icons/gesto-paused.ico"),
+];
 
 /// Resource type of one image.
 const RT_ICON: u16 = 3;
@@ -24,7 +28,7 @@ const ICO_HEADER: usize = 6;
 const ICO_ENTRY: usize = 16;
 
 fn main() -> Result<(), String> {
-    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=../gesto/build.rs");
     for (_, path) in ICONS {
         println!("cargo::rerun-if-changed={path}");
     }

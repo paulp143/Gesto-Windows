@@ -22,7 +22,8 @@ impl Language {
         }
     }
 
-    fn pick(self, german: &'static str, english: &'static str) -> &'static str {
+    /// The text of this language.
+    pub fn pick(self, german: &'static str, english: &'static str) -> &'static str {
         match self {
             Self::German => german,
             Self::English => english,
