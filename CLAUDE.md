@@ -2,13 +2,13 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 5 (Einstellungen, Profile, Auslöser und Ausnahmen), VM-Prüfung offen, nicht veröffentlicht. Der Umfang steht im Issue #9 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 6 (Einstellungsfenster), VM-Prüfung siehe `docs/vm-pruefung-phase-6.md`, nicht veröffentlicht. Der Umfang steht im Issue #26 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
 1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: die Taste des Auslösers runter und hoch verschlucken (Standard rechts, einstellbar), das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Gelesen werden alle Maustasten, die Seitentasten über `mouseData`. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread. Die Spur zeichnet ein eigener Overlay-Thread, auf den der Hook nie wartet.
 2. Bei jeder Entscheidung zuerst prüfen, ob sie Performance kostet. Keine unnötigen Timer, keine Polling-Schleifen, wenn Events reichen.
-3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben.
+3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben. Für `gesto-settings.exe` gilt eine Grenze von 10 MB, die CI scheitert darüber.
 
 ## Repo-Struktur
 
@@ -91,7 +91,11 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Strg beim Klick:** Wer Strg vor der Maustaste loslässt, macht aus Strg+Klick einen einfachen Klick.
 - **Store-Apps:** Sie können als `applicationframehost.exe` erscheinen. Ausnahmen für eine solche App greifen dann nicht, sie muss unter diesem Namen eingetragen werden.
 - **Ausnahmen beim Wechsel:** Der erste Druck auf eine ausgenommene App kurz nach dem Wechsel zählt noch für die App davor.
-- **Einstellungen beim Speichern:** Eine Änderung, die genau zwischen Lesen und Schreiben gespeichert wird, geht verloren. Die nächste Änderung wird übernommen.
+- **Einstellungen beim Speichern:** Tray, Einstellungsfenster und Editor schreiben dieselbe Datei. Eine Änderung, die genau zwischen Lesen und Schreiben eines anderen gespeichert wird, geht verloren. Die nächste Änderung wird übernommen.
+- **Zwischenablage im Einstellungsfenster:** Einfügen geht nur mit Text, der im Fenster kopiert wurde. Für andere Programme bräuchte es die `eframe`-Funktion `clipboard` und damit eine weitere Abhängigkeit.
+- **Bildschirmleser:** Das Einstellungsfenster unterstützt keine. Die `eframe`-Funktion `accesskit` ist aus, weil sie die Programmdatei vergrößert. `settings.json` bleibt der Weg ohne Fenster.
+- **Kürzelaufnahme:** Kombinationen, die Windows selbst abfängt (etwa Win+L), kommen im Einstellungsfenster nicht an.
+- **Beide Programme nebeneinander:** Das Tray sucht `gesto-settings.exe` im Ordner von `gesto.exe`, und der Autostart aus dem Fenster zeigt auf `gesto.exe` im selben Ordner. Der Installer (Issue #30) muss beide in denselben Ordner legen.
 - **Zusatztaste:** Sie kann in einem sehr kurzen Zeitfenster hängen bleiben, bis man sie antippt. Das ist aus dem Code abgeleitet.
 - **AltGr:** Beim Loslassen von AltGr löst Windows auch Strg. Ein Kürzel mit Strg drückt Strg deshalb nach dem Loslassen neu.
 

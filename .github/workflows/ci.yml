@@ -118,6 +118,16 @@ jobs:
             echo "$program.exe (${{ matrix.target }}): $(wc -c < "target/release/$program.exe") bytes" >> "$GITHUB_STEP_SUMMARY"
           done
 
+      # The settings window has a limit of its own (docs/einstellungsfenster.md).
+      - name: Check the size of the settings program
+        run: |
+          size=$(wc -c < target/release/gesto-settings.exe)
+          limit=$((10 * 1024 * 1024))
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::gesto-settings.exe has $size bytes, the limit is $limit"
+            exit 1
+          fi
+
       # The runners draw without a graphics card, so these numbers only show changes. A failure is
       # part of the table and does not fail the job.
       - name: Measure the settings window
