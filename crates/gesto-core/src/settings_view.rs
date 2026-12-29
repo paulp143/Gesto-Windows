@@ -25,6 +25,8 @@ pub struct SettingsView {
     pub direction_tolerance: u32,
     /// How the trail looks.
     pub trail: TrailLook,
+    /// Whether the HUD shows the gesture while it is drawn.
+    pub hud_enabled: bool,
     /// Built-in actions that trigger nothing, in every app.
     pub disabled_actions: Vec<GestureAction>,
     /// The global gestures, short ones first.
@@ -126,6 +128,7 @@ pub(crate) fn view(
         trigger: settings.trigger,
         direction_tolerance: settings.direction_tolerance,
         trail: settings.trail,
+        hud_enabled: settings.hud_enabled,
         disabled_actions: disabled.clone(),
         gestures: rows(layered(&start_set(), None, &settings.changes), disabled),
         user_shortcuts: settings

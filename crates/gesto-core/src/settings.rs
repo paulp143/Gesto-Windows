@@ -47,6 +47,8 @@ pub(crate) struct Settings {
     pub(crate) direction_tolerance: u32,
     /// How the trail of a stroke looks.
     pub(crate) trail: TrailLook,
+    /// Whether the HUD shows the gesture while it is drawn.
+    pub(crate) hud_enabled: bool,
     /// Built-in actions that trigger nothing, in every app.
     pub(crate) disabled_actions: Vec<GestureAction>,
     /// The changes of the global gestures. A gesture occurs once.
@@ -66,6 +68,7 @@ impl Default for Settings {
             trigger: Trigger::default(),
             direction_tolerance: DEFAULT_DIRECTION_TOLERANCE,
             trail: TrailLook::default(),
+            hud_enabled: true,
             disabled_actions: Vec::new(),
             changes: Vec::new(),
             user_shortcuts: Vec::new(),
@@ -199,7 +202,8 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
             top.get("trailEffects"),
             &mut problems,
         ),
-        gestures_enabled: gestures_enabled(top.get("gesturesEnabled"), &mut problems),
+        gestures_enabled: switched_on(top.get("gesturesEnabled"), "gesturesEnabled", &mut problems),
+        hud_enabled: switched_on(top.get("hudEnabled"), "hudEnabled", &mut problems),
         app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
         trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),
         blocked_apps: blocked_apps(top.get("disabledApps"), &mut problems),
@@ -516,14 +520,14 @@ fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u3
     }
 }
 
-/// `gesturesEnabled`: a boolean. Anything else takes the default, `true`.
-fn gestures_enabled(value: Option<&Value>, problems: &mut Vec<Problem>) -> bool {
+/// The switch `field`: a boolean. Anything else takes the default, `true`.
+fn switched_on(value: Option<&Value>, field: &'static str, problems: &mut Vec<Problem>) -> bool {
     match value {
         None | Some(Value::Null) => true,
         Some(Value::Bool(enabled)) => *enabled,
         Some(_) => {
-            let reason = describe(&wrong_type("gesturesEnabled", "a boolean"));
-            problems.push(Problem::new(FILE, "gesturesEnabled", reason));
+            let reason = describe(&wrong_type(field, "a boolean"));
+            problems.push(Problem::new(FILE, field, reason));
             true
         }
     }

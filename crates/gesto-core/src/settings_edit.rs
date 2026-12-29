@@ -146,6 +146,8 @@ pub enum SettingsChange {
     TrailArrow(bool),
     /// Size of that arrow in percent.
     TrailArrowSize(u32),
+    /// Whether the HUD shows the gesture while it is drawn.
+    HudEnabled(bool),
 }
 
 /// Why a change was not made. Nothing is written then.
@@ -253,6 +255,9 @@ pub(crate) fn apply(
             &[Step::Key("trailEffects"), Step::Key("arrowSize")],
             &limited(*percent, &TrailLook::ARROW_PERCENT),
         ),
+        SettingsChange::HudEnabled(enabled) => {
+            json.set(&[Step::Key("hudEnabled")], &Value::Bool(*enabled));
+        }
     }
     Ok(json.into_text())
 }
@@ -1136,5 +1141,18 @@ mod tests {
         let text = apply(r#"{"trailStyle":5}"#, &SettingsChange::TrailWidth(3));
 
         assert_eq!(text.as_deref(), Ok(r#"{"trailStyle":{"width": 3}}"#));
+    }
+
+    #[test]
+    fn switching_the_hud_survives_a_reload_and_keeps_the_rest() {
+        assert!(!view_after("{}", &SettingsChange::HudEnabled(false)).hud_enabled);
+        let off = r#"{"hudEnabled":false}"#;
+        assert!(view_after(off, &SettingsChange::HudEnabled(true)).hud_enabled);
+
+        let text = r#"{"future":[1, 2],"hudEnabled":true}"#;
+        assert_eq!(
+            apply(text, &SettingsChange::HudEnabled(false)).as_deref(),
+            Ok(r#"{"future":[1, 2],"hudEnabled":false}"#)
+        );
     }
 }
