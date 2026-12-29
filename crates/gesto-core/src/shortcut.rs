@@ -131,6 +131,19 @@ impl ShortcutModifiers {
         }
         Some(modifiers)
     }
+
+    /// The JSON names of the held modifiers, always in the same order.
+    pub fn names(self) -> Vec<&'static str> {
+        [
+            (self.command, "command"),
+            (self.control, "control"),
+            (self.option, "option"),
+            (self.shift, "shift"),
+        ]
+        .into_iter()
+        .filter_map(|(is_held, name)| is_held.then_some(name))
+        .collect()
+    }
 }
 
 /// One key plus modifiers.

@@ -222,3 +222,21 @@ fn a_recorded_key_press_becomes_a_shortcut_or_says_why_not() {
         assert_eq!(KeyCombination::recorded(key, modifiers), Err(problem));
     }
 }
+
+#[test]
+fn modifier_names_are_those_that_are_read() {
+    let modifiers = ShortcutModifiers {
+        command: true,
+        shift: true,
+        option: true,
+        control: true,
+    };
+
+    let names = modifiers.names();
+
+    assert_eq!(names, ["command", "control", "option", "shift"]);
+    for name in names {
+        assert!(ShortcutModifiers::named(name).is_some(), "{name}");
+    }
+    assert!(ShortcutModifiers::default().names().is_empty());
+}

@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 
 use crate::binding_layers::{Layered, layered, shortcut_titled};
 use crate::json_text::{JsonText, Step};
+use crate::profile::trim;
 use crate::settings::{
     ACTION_KEYS, GestureEntry, Position, Settings, ShortcutEntry, decode_settings,
 };
@@ -197,12 +198,16 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
             action,
         } => return bind(text, scope, replaces.as_ref(), gesture, action),
         SettingsChange::Unbind { scope, gesture } => return unbind(text, scope, gesture),
-        SettingsChange::ActionEnabled { .. }
-        | SettingsChange::AddShortcut { .. }
-        | SettingsChange::RenameShortcut { .. }
-        | SettingsChange::ShortcutKeys { .. }
-        | SettingsChange::DeleteShortcut { .. }
-        | SettingsChange::BlockApp { .. }
+        SettingsChange::ActionEnabled { action, enabled } => {
+            return set_action_enabled(text, *action, *enabled);
+        }
+        SettingsChange::AddShortcut { title, keys } => {
+            return add_shortcut(text, title, keys).map(|(text, _)| text);
+        }
+        SettingsChange::RenameShortcut { id, title } => return rename_shortcut(text, id, title),
+        SettingsChange::ShortcutKeys { id, keys } => return set_shortcut_keys(text, id, keys),
+        SettingsChange::DeleteShortcut { id } => return delete_shortcut(text, id),
+        SettingsChange::BlockApp { .. }
         | SettingsChange::BlockedAppPaused { .. }
         | SettingsChange::UnblockApp { .. }
         | SettingsChange::AddApp { .. }
@@ -345,15 +350,21 @@ fn bind(
     {
         return Err(Refusal::GestureGone);
     }
-    let NewAction::Existing(choice) = action else {
-        return Err(Refusal::NotAvailable);
+    let (text, choice) = match action {
+        NewAction::Existing(choice) => {
+            place.check(choice)?;
+            (text.to_owned(), choice.clone())
+        }
+        NewAction::Recorded { title, keys } => {
+            let (text, id) = add_shortcut(text, title, keys)?;
+            (text, ActionChoice::UserShortcut(id))
+        }
     };
-    place.check(choice)?;
     let text = match replaces {
-        Some(old) if old != gesture => unbind(text, scope, old)?,
-        _ => text.to_owned(),
+        Some(old) if old != gesture => unbind(&text, scope, old)?,
+        _ => text,
     };
-    write_binding(&text, scope, gesture, choice)
+    write_binding(&text, scope, gesture, &choice)
 }
 
 /// Takes the action from `gesture`. A gesture that has one without an entry gets an entry that
@@ -468,8 +479,170 @@ fn trigger_value(trigger: Trigger) -> Value {
     }
 }
 
+/// Longest title of a shortcut, in characters, as in Gesto.
+const MAXIMUM_TITLE: usize = 40;
+
+/// A title as it is stored: without space around it and not too long.
+fn clean_title(title: &str) -> Result<String, Refusal> {
+    let title = trim(title);
+    if title.is_empty() || title.chars().any(char::is_control) {
+        return Err(Refusal::BlankTitle);
+    }
+    let short: String = title.chars().take(MAXIMUM_TITLE).collect();
+    Ok(trim(&short).to_owned())
+}
+
+/// The text as a JSON value, for what the decoder leaves out.
+fn document_of(text: &str) -> Result<Value, Refusal> {
+    let body = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    serde_json::from_str(body).map_err(|_| Refusal::Unreadable)
+}
+
+/// Whether `id` occurs anywhere in `value`. Entries that cannot be used count too, so that a new
+/// shortcut never brings one of them back to life.
+fn mentions(value: &Value, id: &str) -> bool {
+    match value {
+        Value::String(text) => trim(text) == id,
+        Value::Array(items) => items.iter().any(|item| mentions(item, id)),
+        Value::Object(members) => members.values().any(|member| mentions(member, id)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// Adds a shortcut and gives the new text and the id of the shortcut.
+fn add_shortcut(
+    text: &str,
+    title: &str,
+    keys: &KeyCombination,
+) -> Result<(String, String), Refusal> {
+    let title = clean_title(title)?;
+    if !keys.is_sendable() {
+        return Err(Refusal::NotSendable);
+    }
+    let document = document_of(text)?;
+    let mut number = 1_usize;
+    let mut id = format!("shortcut-{number}");
+    while mentions(&document, &id) {
+        number += 1;
+        id = format!("shortcut-{number}");
+    }
+    let entry = json!({
+        "id": id,
+        "title": title,
+        "shortcut": { "key": keys.key().name(), "modifiers": keys.modifiers().names() },
+    });
+    let mut json = json_of(text)?;
+    json.push(&[Step::Key("userShortcuts")], &entry);
+    Ok((json.into_text(), id))
+}
+
+/// Where the shortcut `id` stands.
+fn shortcut_position(settings: &Settings, id: &str) -> Result<Position, Refusal> {
+    settings
+        .user_shortcuts
+        .iter()
+        .find(|entry| entry.shortcut.id == id)
+        .map(|entry| entry.position.clone())
+        .ok_or(Refusal::ShortcutGone)
+}
+
+fn rename_shortcut(text: &str, id: &str, title: &str) -> Result<String, Refusal> {
+    let index = shortcut_position(&settings_of(text)?, id)?.index;
+    let title = clean_title(title)?;
+    let mut json = json_of(text)?;
+    json.set(
+        &[
+            Step::Key("userShortcuts"),
+            Step::Index(index),
+            Step::Key("title"),
+        ],
+        &Value::from(title),
+    );
+    Ok(json.into_text())
+}
+
+fn set_shortcut_keys(text: &str, id: &str, keys: &KeyCombination) -> Result<String, Refusal> {
+    let index = shortcut_position(&settings_of(text)?, id)?.index;
+    if !keys.is_sendable() {
+        return Err(Refusal::NotSendable);
+    }
+    let mut json = json_of(text)?;
+    let values = [
+        ("key", json!(keys.key().name())),
+        ("modifiers", json!(keys.modifiers().names())),
+    ];
+    for (name, value) in &values {
+        json.set(
+            &[
+                Step::Key("userShortcuts"),
+                Step::Index(index),
+                Step::Key("shortcut"),
+                Step::Key(name),
+            ],
+            value,
+        );
+    }
+    Ok(json.into_text())
+}
+
+/// Deletes a shortcut and every gesture that uses it, in all apps. Gestures of the start set and
+/// of the app profiles get their own action back.
+fn delete_shortcut(text: &str, id: &str) -> Result<String, Refusal> {
+    let settings = settings_of(text)?;
+    let shortcut = shortcut_position(&settings, id)?;
+    let mut json = json_of(text)?;
+    let choice = Some(ActionChoice::UserShortcut(id.to_owned()));
+    let uses = |entries: &[GestureEntry]| -> Vec<Position> {
+        entries
+            .iter()
+            .filter(|entry| entry.choice == choice)
+            .map(|entry| entry.position.clone())
+            .collect()
+    };
+    remove_entries(
+        &mut json,
+        &[Step::Key("globalBindingOverrides")],
+        &uses(&settings.changes),
+    );
+    for app in &settings.app_profiles {
+        let path = [
+            Step::Key("appProfiles"),
+            Step::Index(app.position.index),
+            Step::Key("bindingOverrides"),
+        ];
+        remove_entries(&mut json, &path, &uses(&app.changes));
+    }
+    remove_entries(&mut json, &[Step::Key("userShortcuts")], [&shortcut]);
+    Ok(json.into_text())
+}
+
+/// Switches a built-in action off or on, for every app. Its gestures keep their entries.
+fn set_action_enabled(text: &str, action: GestureAction, enabled: bool) -> Result<String, Refusal> {
+    let list = Step::Key("disabledActions");
+    let mut json = json_of(text)?;
+    if enabled {
+        let document = document_of(text)?;
+        let names = document
+            .get("disabledActions")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        // From the end, so that the positions still to come stay right.
+        for (index, name) in names.iter().enumerate().rev() {
+            if name.as_str() == Some(action.name()) {
+                json.remove(&[list, Step::Index(index)]);
+            }
+        }
+    } else if !settings_of(text)?.disabled_actions.contains(&action) {
+        json.push(&[list], &Value::from(action.name()));
+    }
+    Ok(json.into_text())
+}
+
 #[cfg(test)]
 mod gesture_tests;
+#[cfg(test)]
+mod shortcut_tests;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
