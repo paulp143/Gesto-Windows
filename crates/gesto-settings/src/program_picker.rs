@@ -35,6 +35,9 @@ impl ProgramPicker {
 
     /// Draws the dialog.
     pub fn show(&mut self, ctx: &Context, shared: &mut Shared<'_>) -> Picked {
+        if let Some(program) = shared.chosen.take() {
+            return Picked::Chosen(program);
+        }
         let language = shared.language;
         let palette = shared.palette;
         let programs = shared.programs;

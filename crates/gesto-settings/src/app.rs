@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -11,7 +13,8 @@ use eframe::egui::{
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
 use gesto::autostart::Autostart;
-use gesto::open_programs::{Program, open_programs};
+use gesto::file_dialog::choose_executable;
+use gesto::open_programs::{Program, open_programs, program_at};
 use gesto::settings_folder::SettingsFolder;
 use gesto::settings_watch::SettingsWatch;
 use gesto::tray_menu::{Failure, Language, failure_text};
@@ -96,6 +99,8 @@ pub struct Shared<'a> {
     pub ready: Ready,
     /// The programs with an open window, to choose an app from.
     pub programs: &'a [Program],
+    /// The program from the file dialog, for one frame. An open picker takes it.
+    pub chosen: &'a mut Option<Program>,
     /// What the user asks for.
     pub requests: &'a mut Vec<Request>,
     /// Outcome of the last change, for one frame. An open dialog takes it: `Ok` closes it, `Err`
@@ -154,6 +159,10 @@ struct App {
     apps: AppsPane,
     blocked: BlockedPane,
     programs: Vec<Program>,
+    /// The answer of the file dialog while one is open.
+    dialog: Option<Receiver<Option<Program>>>,
+    /// What the file dialog gave.
+    chosen: Option<Program>,
     store: Store,
     /// `None` if the folder cannot be watched.
     watch: Option<SettingsWatch>,
@@ -188,6 +197,8 @@ impl App {
             apps: AppsPane::new(),
             blocked: BlockedPane::new(),
             programs: Vec::new(),
+            dialog: None,
+            chosen: None,
             store,
             watch,
             changed,
@@ -235,6 +246,7 @@ impl App {
             autostart: self.autostart,
             ready: Ready::NOW,
             programs: &self.programs,
+            chosen: &mut self.chosen,
             requests: &mut self.requests,
             outcome: &mut self.outcome,
         };
@@ -286,10 +298,44 @@ impl App {
                     }
                 }
                 Request::Autostart(enabled) => self.set_autostart(enabled),
-                // Cannot be asked for while its part is greyed out.
-                Request::ChooseExecutable => {}
+                Request::ChooseExecutable => self.choose_executable(ctx),
             }
             ctx.request_repaint();
+        }
+    }
+
+    /// Opens the file dialog, unless one is open already. It returns only when the user closes it,
+    /// so it runs on a thread of its own, and this window goes on drawing behind it.
+    fn choose_executable(&mut self, ctx: &egui::Context) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let title = texts::choose_app(self.language);
+        let ctx = ctx.clone();
+        let (sender, answer) = mpsc::channel();
+        let started = thread::Builder::new()
+            .name("file dialog".to_owned())
+            .spawn(move || {
+                let program = choose_executable(title).and_then(|path| program_at(&path));
+                // Nobody receives it if the window is closed by now.
+                let _ = sender.send(program);
+                ctx.request_repaint();
+            });
+        self.dialog = started.is_ok().then_some(answer);
+    }
+
+    /// Takes the answer of the file dialog, if there is one.
+    fn take_choice(&mut self) {
+        let Some(dialog) = &self.dialog else {
+            return;
+        };
+        match dialog.try_recv() {
+            Ok(program) => {
+                self.chosen = program;
+                self.dialog = None;
+            }
+            Err(TryRecvError::Disconnected) => self.dialog = None,
+            Err(TryRecvError::Empty) => {}
         }
     }
 
@@ -471,6 +517,7 @@ impl eframe::App for App {
             self.changed.store(true, Ordering::Release);
         }
         self.follow_the_files(ctx);
+        self.take_choice();
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -493,6 +540,8 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(page)
             .show(ui, |ui| self.page(ui, &palette));
+        // No picker is open that wanted it.
+        self.chosen = None;
         self.carry_out(ui.ctx());
     }
 

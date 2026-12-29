@@ -26,7 +26,7 @@ impl Ready {
         autostart: true,
         gestures: true,
         shortcuts: true,
-        blocked: false,
+        blocked: true,
         apps: false,
         appearance: false,
     };
