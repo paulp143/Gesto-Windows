@@ -1,12 +1,21 @@
-//! The window. This first version only shows that fonts, symbols and the graphics backend work.
+//! The window: the list of pages at the left, the open page at the right. Pages only draw and ask
+//! for changes; the window carries them out after drawing.
 
 use std::sync::Arc;
 
-use eframe::egui;
+use eframe::egui::{
+    self, Align2, CornerRadius, Event, FontId, Frame, Margin, Pos2, Sense, Theme, Ui, Vec2,
+};
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
+use gesto::accent_color::accent_color;
 use gesto::tray_menu::Language;
+use gesto_core::SettingsView;
 
-use crate::style::{icon, install_fonts, program_icon, semibold};
+use crate::ready::Ready;
+use crate::request::Request;
+use crate::sample::Sample;
+use crate::style::{self, Palette, icon_font, install_fonts, program_icon, semibold};
+use crate::widgets::{icon_button, note};
 use crate::{glyph, texts};
 
 /// Opens the window and returns when it is closed.
@@ -34,8 +43,7 @@ pub fn run(language: Language) -> eframe::Result {
         options,
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx)?;
-            cc.egui_ctx.set_theme(egui::ThemePreference::System);
-            Ok(Box::new(App { language }))
+            Ok(Box::new(App::new(language, &cc.egui_ctx)))
         }),
     )
 }
@@ -58,20 +66,242 @@ fn graphics() -> WgpuConfiguration {
     }
 }
 
+/// What every page gets.
+pub struct Shared<'a> {
+    /// The language of the texts.
+    pub language: Language,
+    /// The colors of the current theme.
+    pub palette: &'a Palette,
+    /// The settings to show.
+    pub view: &'a SettingsView,
+    /// Whether Gesto starts at login.
+    pub autostart: bool,
+    /// What can be operated.
+    pub ready: Ready,
+    /// What the user asks for.
+    pub requests: &'a mut Vec<Request>,
+    /// Outcome of the last change, for one frame. An open dialog takes it: `Ok` closes it, `Err`
+    /// is its message. What nobody takes is shown above the page.
+    pub outcome: &'a mut Option<Result<(), String>>,
+}
+
+/// The pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tab {
+    General,
+    Appearance,
+    Gestures,
+    Apps,
+    Blocked,
+}
+
+impl Tab {
+    const ALL: [Self; 5] = [
+        Self::General,
+        Self::Appearance,
+        Self::Gestures,
+        Self::Apps,
+        Self::Blocked,
+    ];
+
+    fn glyph(self) -> char {
+        match self {
+            Self::General => glyph::GENERAL,
+            Self::Appearance => glyph::APPEARANCE,
+            Self::Gestures => glyph::GESTURES,
+            Self::Apps => glyph::APPS,
+            Self::Blocked => glyph::BLOCKED,
+        }
+    }
+
+    fn title(self, language: Language) -> &'static str {
+        match self {
+            Self::General => texts::tab_general(language),
+            Self::Appearance => texts::tab_appearance(language),
+            Self::Gestures => texts::tab_gestures(language),
+            Self::Apps => texts::tab_apps(language),
+            Self::Blocked => texts::tab_blocked(language),
+        }
+    }
+}
+
 struct App {
     language: Language,
+    light: Palette,
+    dark: Palette,
+    tab: Tab,
+    sample: Sample,
+    requests: Vec<Request>,
+    outcome: Option<Result<(), String>>,
+    /// Shown above the page until the user closes it.
+    error: Option<String>,
+}
+
+impl App {
+    fn new(language: Language, ctx: &egui::Context) -> Self {
+        ctx.set_theme(egui::ThemePreference::System);
+        let (light, dark) = palettes(ctx);
+        Self {
+            language,
+            light,
+            dark,
+            tab: Tab::General,
+            sample: Sample::new(),
+            requests: Vec::new(),
+            outcome: None,
+            error: None,
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, palette: &Palette) {
+        ui.add_space(4.0);
+        for tab in Tab::ALL {
+            if sidebar_item(ui, palette, tab, self.tab == tab, self.language) {
+                self.tab = tab;
+            }
+        }
+        ui.add_space(12.0);
+        note(ui, palette, texts::sample_note(self.language));
+    }
+
+    fn page(&mut self, ui: &mut Ui, palette: &Palette) {
+        if let Some(text) = &self.error
+            && banner(ui, palette, text, self.language)
+        {
+            self.error = None;
+        }
+        ui.label(semibold(self.tab.title(self.language), 20.0).color(palette.text));
+    }
+
+    /// Does what the pages asked for while they were drawn.
+    fn carry_out(&mut self, ctx: &egui::Context) {
+        // No dialog wanted the last outcome, so a failure is shown above the page.
+        if let Some(Err(text)) = self.outcome.take() {
+            self.error = Some(text);
+            ctx.request_repaint();
+        }
+        for request in std::mem::take(&mut self.requests) {
+            match request {
+                Request::Change(change) => {
+                    self.sample.apply(&change);
+                    self.outcome = Some(Ok(()));
+                }
+                Request::Autostart(enabled) => self.sample.autostart = enabled,
+                Request::ChooseExecutable => {}
+            }
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// The colors of both themes with the current accent color, already in use.
+fn palettes(ctx: &egui::Context) -> (Palette, Palette) {
+    let accent = accent_color();
+    let light = Palette::new(false, accent);
+    let dark = Palette::new(true, accent);
+    style::apply(ctx, &light, &dark);
+    (light, dark)
+}
+
+/// One entry of the list of pages. `true` when it was clicked.
+fn sidebar_item(
+    ui: &mut Ui,
+    palette: &Palette,
+    tab: Tab,
+    selected: bool,
+    language: Language,
+) -> bool {
+    let size = Vec2::new(ui.available_width(), 32.0);
+    let (area, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if selected {
+        Some(palette.accent)
+    } else if response.hovered() || response.has_focus() {
+        Some(palette.control)
+    } else {
+        None
+    };
+    let painter = ui.painter();
+    if let Some(fill) = fill {
+        painter.rect_filled(area, CornerRadius::same(7), fill);
+    }
+    let (symbol_color, text_color) = if selected {
+        (palette.on_accent, palette.on_accent)
+    } else {
+        (palette.accent, palette.text)
+    };
+    painter.text(
+        Pos2::new(area.left() + 19.0, area.center().y),
+        Align2::CENTER_CENTER,
+        tab.glyph(),
+        icon_font(16.0),
+        symbol_color,
+    );
+    painter.text(
+        Pos2::new(area.left() + 38.0, area.center().y),
+        Align2::LEFT_CENTER,
+        tab.title(language),
+        FontId::proportional(14.0),
+        text_color,
+    );
+    response.clicked()
+}
+
+/// A failure above the page. `true` when the user closed it.
+fn banner(ui: &mut Ui, palette: &Palette, text: &str, language: Language) -> bool {
+    let closed = Frame::new()
+        .fill(palette.error.gamma_multiply(0.15))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let closed =
+                    icon_button(ui, palette, glyph::CLOSE, texts::close(language)).clicked();
+                // Labels in a row do not wrap by themselves.
+                let text = egui::RichText::new(text).color(palette.error);
+                ui.add(egui::Label::new(text).wrap());
+                closed
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(12.0);
+    closed
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(semibold(texts::window_title(self.language), 20.0));
-            ui.label("ÄÖÜ äöü ß ← ↑ → ↓");
-            ui.horizontal(|ui| {
-                for symbol in glyph::ALL {
-                    ui.label(icon(symbol, 24.0));
-                }
-            });
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The accent color can only change while another program is in front.
+        let focused = ctx.input(|input| {
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::WindowFocused(true)))
         });
+        if focused {
+            (self.light, self.dark) = palettes(ctx);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let palette = match ui.ctx().theme() {
+            Theme::Dark => self.dark,
+            Theme::Light => self.light,
+        };
+        let side = Frame::new()
+            .fill(palette.sidebar)
+            .inner_margin(Margin::same(10));
+        egui::Panel::left("pages")
+            .exact_size(200.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(side)
+            .show(ui, |ui| self.sidebar(ui, &palette));
+        let page = Frame::new()
+            .fill(palette.window)
+            .inner_margin(Margin::symmetric(26, 20));
+        egui::CentralPanel::default()
+            .frame(page)
+            .show(ui, |ui| self.page(ui, &palette));
+        self.carry_out(ui.ctx());
     }
 }

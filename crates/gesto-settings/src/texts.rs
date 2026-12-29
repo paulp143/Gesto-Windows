@@ -19,6 +19,13 @@ macro_rules! texts {
 
 texts! {
     window_title: "Gesto-Einstellungen", "Gesto Settings";
+    tab_general: "Allgemein", "General";
+    tab_appearance: "Darstellung", "Appearance";
+    tab_gestures: "Gesten", "Gestures";
+    tab_apps: "Apps", "Apps";
+    tab_blocked: "Gesperrt", "Blocked";
+    sample_note: "Vorschau: Änderungen werden nicht gespeichert.", "Preview: changes are not saved.";
+    close: "Schließen", "Close";
 }
 
 /// Shown when the window cannot open. `reason` comes from the system or the graphics library.
