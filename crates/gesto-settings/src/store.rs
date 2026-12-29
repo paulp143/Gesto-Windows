@@ -95,6 +95,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use gesto_core::{ActionChoice, Direction, Gesture, GestureAction, NewAction, Scope};
 
     /// A settings folder for one test, removed again when dropped.
     struct Scratch(PathBuf);
@@ -223,5 +224,62 @@ mod tests {
         assert_eq!(store.change(&PAUSE), Ok(()));
 
         assert_eq!(scratch.text(), "{\n  \"gesturesEnabled\": false\n}\n");
+    }
+
+    /// Puts the action Redo on a gesture that is new or replaces another one.
+    fn bind(replaces: Option<Gesture>, gesture: Gesture) -> SettingsChange {
+        SettingsChange::Bind {
+            scope: Scope::Global,
+            replaces,
+            gesture,
+            action: NewAction::Existing(ActionChoice::BuiltIn(GestureAction::Redo)),
+        }
+    }
+
+    fn is_listed(store: &Store, gesture: &Gesture) -> bool {
+        store
+            .view()
+            .gestures
+            .iter()
+            .any(|row| row.gesture == *gesture)
+    }
+
+    #[test]
+    fn gesture_is_added_moved_and_deleted() {
+        let scratch = Scratch::new("gesture", "{}");
+        let mut store = scratch.store();
+        let down = Gesture::new([Direction::Down]);
+        let up = Gesture::new([Direction::Up]);
+
+        assert_eq!(store.change(&bind(None, down.clone())), Ok(()));
+        assert!(is_listed(&store, &down));
+
+        assert_eq!(store.change(&bind(Some(down.clone()), up.clone())), Ok(()));
+        assert!(!is_listed(&store, &down));
+        assert!(is_listed(&store, &up));
+
+        let unbind = SettingsChange::Unbind {
+            scope: Scope::Global,
+            gesture: up.clone(),
+        };
+        assert_eq!(store.change(&unbind), Ok(()));
+        assert!(!is_listed(&store, &up));
+    }
+
+    #[test]
+    fn refused_gesture_leaves_the_file_alone() {
+        let scratch = Scratch::new("taken", "{}");
+        let mut store = scratch.store();
+
+        let result = store.change(&bind(None, Gesture::new([Direction::Left])));
+
+        assert!(
+            matches!(
+                result,
+                Err(SaveError::Refused(Refusal::GestureTaken { .. }))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(scratch.text(), "{}");
     }
 }

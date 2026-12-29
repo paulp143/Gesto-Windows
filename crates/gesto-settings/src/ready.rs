@@ -24,7 +24,7 @@ impl Ready {
     pub const NOW: Self = Self {
         trigger: true,
         autostart: true,
-        gestures: false,
+        gestures: true,
         shortcuts: false,
         blocked: false,
         apps: false,
