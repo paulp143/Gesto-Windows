@@ -1,9 +1,9 @@
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde_json::value::RawValue;
+use serde_json::Value;
 
 use crate::bundled::bundled_profiles;
+use crate::json_text::{JsonText, Step};
 use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_settings};
@@ -61,26 +61,9 @@ pub struct Rewrite {
 /// Sets `gesturesEnabled` in the JSON object `text` and keeps every other byte. `None` if `text`
 /// is not a JSON object.
 fn set_gestures_enabled(text: &str, enabled: bool) -> Option<String> {
-    let (bom, body) = match text.strip_prefix('\u{FEFF}') {
-        Some(rest) => ("\u{FEFF}", rest),
-        None => ("", text),
-    };
-    let value = if enabled { "true" } else { "false" };
-    let members: HashMap<Cow<str>, &RawValue> = serde_json::from_str(body).ok()?;
-    if let Some(raw) = members.get("gesturesEnabled") {
-        // The raw value borrows from `body`, so its offset is where it stands in the text.
-        let start = raw.get().as_ptr() as usize - body.as_ptr() as usize;
-        let end = start + raw.get().len();
-        return Some(format!("{bom}{}{value}{}", &body[..start], &body[end..]));
-    }
-    // The first brace is the start of the object, because only white space comes before it.
-    let open = body.find('{')?;
-    let separator = if members.is_empty() { "" } else { "," };
-    Some(format!(
-        "{bom}{}\"gesturesEnabled\": {value}{separator}{}",
-        &body[..=open],
-        &body[open + 1..]
-    ))
+    let mut json = JsonText::parse(text)?;
+    json.set(&[Step::Key("gesturesEnabled")], &Value::Bool(enabled));
+    Some(json.into_text())
 }
 
 /// The effective configuration.

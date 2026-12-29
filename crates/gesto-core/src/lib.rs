@@ -13,6 +13,7 @@ mod engine;
 mod function_menu;
 mod gesture;
 mod global_defaults;
+mod json_text;
 mod load_report;
 mod loader;
 mod pixel_rect;
