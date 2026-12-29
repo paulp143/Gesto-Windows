@@ -17,7 +17,7 @@ Noch nicht geprüft.
 
 - [ ] ↑← in einer App ohne Profil: erst `↑` mit drei Vorschlägen, dann `↑ ←` mit „Rückgängig“.
 - [ ] ↑← in einem Browser: Das HUD nennt die Aktion des Browser-Profils.
-- [ ] Eine Geste ohne Aktion zeigt nur ihre Pfeile.
+- [ ] Eine Geste ohne Aktion zeigt ihre Pfeile ohne Aktionsnamen. Vorschläge stehen nur darunter, wenn es Fortsetzungen gibt.
 - [ ] Eine abgeschaltete Aktion erscheint weder als Name noch als Vorschlag.
 - [ ] Zu viele Richtungen: Der Hinweis erscheint und verschwindet beim Loslassen sofort.
 - [ ] Ein Kürzel mit sehr langem Namen wird mit „…“ gekürzt, der Kasten bleibt im Bild.
