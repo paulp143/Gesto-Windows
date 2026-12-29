@@ -24,6 +24,7 @@ use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::pause::PauseState;
 use crate::retry::Retry;
 use crate::settings_folder::SettingsFolder;
+use crate::settings_process;
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
 use crate::tray::{Tray, TrayEvent};
@@ -113,6 +114,11 @@ fn start(language: Language) -> Result<()> {
     ) {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
+            TrayEvent::Command(Command::OpenSettings) => {
+                if let Err(error) = settings_process::open() {
+                    report(Failure::OpenSettings, &win32_error(error), language);
+                }
+            }
             TrayEvent::Command(Command::OpenSettingsFolder) => {
                 // The watch is set up again, because the folder may have been deleted.
                 restore_watch(folder.as_ref(), &mut watch, &mut tray);
@@ -278,7 +284,7 @@ fn apply(
         Command::DisableAutostart => autostart
             .disable()
             .map_err(|error| (Failure::Autostart, error))?,
-        Command::Quit | Command::OpenSettingsFolder => {}
+        Command::Quit | Command::OpenSettings | Command::OpenSettingsFolder => {}
     }
     Ok(())
 }

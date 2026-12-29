@@ -47,6 +47,8 @@ pub enum Command {
     Pause,
     /// Recognize gestures again.
     Resume,
+    /// Open the settings window.
+    OpenSettings,
     /// Open the settings folder in Explorer.
     OpenSettingsFolder,
     /// Start Gesto at login.
@@ -69,7 +71,7 @@ pub struct MenuItem {
 }
 
 /// The entries from top to bottom.
-pub fn menu(state: MenuState, language: Language) -> [MenuItem; 4] {
+pub fn menu(state: MenuState, language: Language) -> [MenuItem; 5] {
     let (pause_text, pause_command) = if state.active {
         let text = language.pick("Gesten pausieren", "Pause Gestures");
         (text, Command::Pause)
@@ -89,6 +91,11 @@ pub fn menu(state: MenuState, language: Language) -> [MenuItem; 4] {
     };
     [
         item(pause_text, false, pause_command),
+        item(
+            language.pick("Einstellungen…", "Settings…"),
+            false,
+            Command::OpenSettings,
+        ),
         item(
             language.pick("Einstellungsordner öffnen", "Open Settings Folder"),
             false,
@@ -127,6 +134,8 @@ pub enum Failure {
     Autostart,
     /// The pause could not be saved. It still holds until Gesto quits.
     SavePause,
+    /// The settings window could not be opened.
+    OpenSettings,
     /// The settings folder could not be opened.
     OpenFolder,
 }
@@ -145,6 +154,10 @@ pub fn failure_text(failure: Failure, code: i32, language: Language) -> String {
         Failure::Autostart => language.pick(
             "Der Anmeldestart konnte nicht geändert werden",
             "Launching at login could not be changed",
+        ),
+        Failure::OpenSettings => language.pick(
+            "Die Einstellungen konnten nicht geöffnet werden",
+            "The settings could not be opened",
         ),
         Failure::OpenFolder => language.pick(
             "Der Einstellungsordner konnte nicht geöffnet werden",
@@ -167,7 +180,7 @@ mod tests {
         active: bool,
         autostart: bool,
         language: Language,
-    ) -> [(&'static str, bool, Command); 4] {
+    ) -> [(&'static str, bool, Command); 5] {
         menu(MenuState { active, autostart }, language)
             .map(|item| (item.text, item.checked, item.command))
     }
@@ -202,6 +215,7 @@ mod tests {
             entries(true, false, Language::German),
             [
                 ("Gesten pausieren", false, Command::Pause),
+                ("Einstellungen…", false, Command::OpenSettings),
                 (
                     "Einstellungsordner öffnen",
                     false,
@@ -219,6 +233,7 @@ mod tests {
             entries(false, false, Language::German),
             [
                 ("Gesten fortsetzen", false, Command::Resume),
+                ("Einstellungen…", false, Command::OpenSettings),
                 (
                     "Einstellungsordner öffnen",
                     false,
@@ -236,6 +251,7 @@ mod tests {
             entries(true, true, Language::English),
             [
                 ("Pause Gestures", false, Command::Pause),
+                ("Settings…", false, Command::OpenSettings),
                 ("Open Settings Folder", false, Command::OpenSettingsFolder),
                 ("Launch at login", true, Command::DisableAutostart),
                 ("Quit Gesto", false, Command::Quit),
@@ -249,6 +265,7 @@ mod tests {
             entries(false, true, Language::English),
             [
                 ("Resume Gestures", false, Command::Resume),
+                ("Settings…", false, Command::OpenSettings),
                 ("Open Settings Folder", false, Command::OpenSettingsFolder),
                 ("Launch at login", true, Command::DisableAutostart),
                 ("Quit Gesto", false, Command::Quit),
@@ -275,6 +292,20 @@ mod tests {
         assert_eq!(
             failure_text(Failure::OpenFolder, code, Language::English),
             "The settings folder could not be opened (error 0x80070002)."
+        );
+    }
+
+    #[test]
+    fn settings_that_cannot_be_opened_are_reported_in_both_languages() {
+        let code = 0x8007_0002_u32 as i32;
+
+        assert_eq!(
+            failure_text(Failure::OpenSettings, code, Language::German),
+            "Die Einstellungen konnten nicht geöffnet werden (Fehler 0x80070002)."
+        );
+        assert_eq!(
+            failure_text(Failure::OpenSettings, code, Language::English),
+            "The settings could not be opened (error 0x80070002)."
         );
     }
 

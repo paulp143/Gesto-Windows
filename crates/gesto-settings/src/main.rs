@@ -6,6 +6,11 @@
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     let language = gesto::ui_language::ui_language();
+    // Held until the window is closed. If Windows cannot tell, a second window is better than none.
+    let claim = gesto::settings_process::claim(gesto_settings::texts::window_title(language));
+    if matches!(claim, Ok(None)) {
+        return std::process::ExitCode::SUCCESS;
+    }
     match gesto_settings::app::run(language) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
