@@ -1,4 +1,5 @@
-//! The window that shows the trail: above everything, and invisible to the mouse and the keyboard.
+//! The window that shows the trail or the HUD: above everything, and invisible to the mouse and
+//! the keyboard.
 
 use std::sync::OnceLock;
 
@@ -168,6 +169,28 @@ unsafe extern "system" fn window_procedure(
 ) -> LRESULT {
     // SAFETY: Passes on exactly what Windows handed over.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+/// The visible window of this class that belongs to a thread. Tests run in parallel, so those of
+/// other threads do not count.
+#[cfg(test)]
+pub(crate) fn visible_window_of(thread: u32) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    let mut previous: Option<HWND> = None;
+    loop {
+        // SAFETY: The class name is static.
+        let window = unsafe { FindWindowExW(None, previous, CLASS_NAME, None) }.ok()?;
+        // SAFETY: Takes a plain handle.
+        let owner = unsafe { GetWindowThreadProcessId(window, None) };
+        // SAFETY: Takes a plain handle.
+        if owner == thread && unsafe { IsWindowVisible(window) }.as_bool() {
+            return Some(window);
+        }
+        previous = Some(window);
+    }
 }
 
 #[cfg(test)]

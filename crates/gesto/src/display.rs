@@ -15,6 +15,8 @@ const DEFAULT_DPI: f64 = 96.0;
 pub struct Display {
     /// The whole screen including the taskbar, in physical pixels of the virtual desktop.
     pub bounds: PixelRect,
+    /// The screen without the taskbar, in the same pixels.
+    pub work: PixelRect,
     /// 1.0 for 100 %.
     pub scale: f64,
 }
@@ -22,14 +24,10 @@ pub struct Display {
 /// The screen at a pixel, or the closest one. `None` if it cannot be determined.
 pub fn display_at(x: i32, y: i32) -> Option<Display> {
     let monitor = monitor_at(x, y);
-    let area = monitor_area(monitor)?;
+    let info = monitor_info(monitor)?;
     Some(Display {
-        bounds: PixelRect {
-            left: area.left,
-            top: area.top,
-            right: area.right,
-            bottom: area.bottom,
-        },
+        bounds: pixels(info.rcMonitor),
+        work: pixels(info.rcWork),
         scale: monitor_scale(monitor),
     })
 }
@@ -51,8 +49,8 @@ pub fn clamp_into(x: i32, y: i32, area: RECT) -> (i32, i32) {
 /// beyond the edge the pointer stops at, and a stroke must not contain that overshoot. Returns the
 /// position unchanged if the screen cannot be determined.
 pub fn on_screen(x: i32, y: i32) -> (i32, i32) {
-    match monitor_area(monitor_at(x, y)) {
-        Some(area) => clamp_into(x, y, area),
+    match monitor_info(monitor_at(x, y)) {
+        Some(info) => clamp_into(x, y, info.rcMonitor),
         None => (x, y),
     }
 }
@@ -62,7 +60,7 @@ fn monitor_at(x: i32, y: i32) -> HMONITOR {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) }
 }
 
-fn monitor_area(monitor: HMONITOR) -> Option<RECT> {
+fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFO> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..MONITORINFO::default()
@@ -70,7 +68,16 @@ fn monitor_area(monitor: HMONITOR) -> Option<RECT> {
     // SAFETY: The pointer refers to a live local variable that states its own size.
     unsafe { GetMonitorInfoW(monitor, &mut info) }
         .as_bool()
-        .then_some(info.rcMonitor)
+        .then_some(info)
+}
+
+fn pixels(area: RECT) -> PixelRect {
+    PixelRect {
+        left: area.left,
+        top: area.top,
+        right: area.right,
+        bottom: area.bottom,
+    }
 }
 
 fn monitor_scale(monitor: HMONITOR) -> f64 {
@@ -143,5 +150,13 @@ mod tests {
     #[test]
     fn screen_without_extent_yields_its_origin() {
         assert_eq!(clamp_into(7, -7, RECT::default()), (0, 0));
+    }
+
+    #[test]
+    fn the_work_area_lies_on_the_screen() {
+        let display = display_at(100, 100).expect("there is a screen");
+
+        assert!(!display.work.is_empty());
+        assert!(display.bounds.contains(&display.work), "{display:?}");
     }
 }
