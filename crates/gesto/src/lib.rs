@@ -18,7 +18,10 @@ pub mod foreground;
 pub mod foreground_watch;
 #[cfg(windows)]
 pub mod hook;
+#[cfg(windows)]
+pub mod hud_canvas;
 pub mod hud_layout;
+pub mod hud_text;
 pub mod input_queue;
 #[cfg(windows)]
 pub mod keyboard;
@@ -47,6 +50,8 @@ pub mod settings_watch;
 pub mod single_instance;
 #[cfg(windows)]
 pub mod surface;
+#[cfg(windows)]
+pub mod theme;
 #[cfg(windows)]
 pub mod trail_canvas;
 #[cfg(windows)]
