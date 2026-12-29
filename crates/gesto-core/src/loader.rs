@@ -899,6 +899,14 @@ mod tests {
     }
 
     #[test]
+    fn a_null_hud_setting_counts_as_on_without_a_report() {
+        let loaded = load(r#"{"hudEnabled":null}"#);
+
+        assert!(loaded.configuration.engine.hud_enabled);
+        assert!(problems(&loaded).is_empty());
+    }
+
+    #[test]
     fn a_hud_value_of_the_wrong_type_is_reported_and_counts_as_on() {
         let loaded = load(r#"{"hudEnabled":"no"}"#);
 
