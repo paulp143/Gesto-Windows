@@ -122,6 +122,20 @@ fn unknown_fields_and_unusable_entries_stay() {
     assert_eq!(changed, text.replace("\"undo\"", "\"redo\""));
 }
 
+/// The repetition of the old entry goes, or it would count from now on.
+#[test]
+fn a_moved_gesture_keeps_the_other_fields_of_its_entry() {
+    let text = r#"{"globalBindingOverrides": [{"gesture":["down"],"action":"undo","note":"mine"},{"gesture":["down"],"action":"redo"}]}"#;
+
+    let moved = gesture(&[Down, Left, Down]);
+    let changed = saved(text, bind(Some(gesture(&[Down])), moved, REDO));
+
+    assert_eq!(
+        changed,
+        r#"{"globalBindingOverrides": [{"gesture":["down","left","down"],"action":"redo","note":"mine"}]}"#
+    );
+}
+
 #[test]
 fn own_shortcut_is_bound_by_its_id() {
     let text = r#"{"userShortcuts": [{"id": "reload", "title": "Reload", "shortcut": {"key": "r", "modifiers": ["control"]}}]}"#;

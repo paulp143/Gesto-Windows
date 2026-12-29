@@ -406,10 +406,48 @@ fn bind(
         }
     };
     let text = match replaces {
-        Some(old) if old != gesture => unbind(&text, profiles, scope, old)?,
+        Some(old) if old != gesture => {
+            if let Some(moved) = move_entry(&text, profiles, scope, old, gesture, &choice)? {
+                return Ok(moved);
+            }
+            unbind(&text, profiles, scope, old)?
+        }
         _ => text,
     };
     write_binding(&text, profiles, scope, gesture, &choice)
+}
+
+/// Turns the entry of `old` into the one of `gesture`, so that its other fields stay. `None` if
+/// that would not do: `old` has no entry of its own or a default that the entry has to remove, or
+/// `gesture` has an entry already.
+fn move_entry(
+    text: &str,
+    profiles: &Profiles,
+    scope: &Scope,
+    old: &Gesture,
+    gesture: &Gesture,
+    choice: &ActionChoice,
+) -> Result<Option<String>, Refusal> {
+    let place = Place::find(text, profiles, scope)?;
+    let Some(entry) = place.entry(old) else {
+        return Ok(None);
+    };
+    if place.base.get(old).is_some() || place.entry(gesture).is_some() {
+        return Ok(None);
+    }
+    let mut json = json_of(text)?;
+    let item = below(&place.path, &[Step::Index(entry.position.index)]);
+    json.set(
+        &below(&item, &[Step::Key("gesture")]),
+        &directions_of(gesture),
+    );
+    let (key, value) = action_field(choice);
+    set_action(&mut json, &place, entry, key, &value);
+    // From the end, so that the positions still to come stay right. They all follow the entry.
+    for index in entry.position.repeats.iter().rev() {
+        json.remove(&below(&place.path, &[Step::Index(*index)]));
+    }
+    Ok(Some(json.into_text()))
 }
 
 /// Takes the action from `gesture`. A gesture that has one without an entry gets an entry that
@@ -450,17 +488,33 @@ fn write_binding(
 ) -> Result<String, Refusal> {
     let place = Place::find(text, profiles, scope)?;
     let mut json = json_of(text)?;
-    let (key, value) = match choice {
-        ActionChoice::BuiltIn(action) => ("action", Value::from(action.name())),
-        ActionChoice::UserShortcut(id) => ("userShortcut", Value::from(id.as_str())),
-        ActionChoice::ProfileShortcut(title) => ("profileShortcut", Value::from(title.as_str())),
-    };
+    let (key, value) = action_field(choice);
     match place.entry(gesture) {
         Some(entry) => set_action(&mut json, &place, entry, key, &value),
         None if place.default_choice(gesture).as_ref() == Some(choice) => {}
         None => json.push(&place.path, &new_entry(gesture, key, value)),
     }
     Ok(json.into_text())
+}
+
+/// The key and value that give an entry this action.
+fn action_field(choice: &ActionChoice) -> (&'static str, Value) {
+    match choice {
+        ActionChoice::BuiltIn(action) => ("action", Value::from(action.name())),
+        ActionChoice::UserShortcut(id) => ("userShortcut", Value::from(id.as_str())),
+        ActionChoice::ProfileShortcut(title) => ("profileShortcut", Value::from(title.as_str())),
+    }
+}
+
+/// The directions of a gesture as an entry names them.
+fn directions_of(gesture: &Gesture) -> Value {
+    Value::Array(
+        gesture
+            .directions()
+            .iter()
+            .map(|direction| Value::from(direction.name()))
+            .collect(),
+    )
 }
 
 /// Changes what an entry does and keeps its other fields.
@@ -482,13 +536,8 @@ fn set_action(
 
 /// An entry for `gesture` with one action key.
 fn new_entry(gesture: &Gesture, key: &str, value: Value) -> Value {
-    let directions: Vec<Value> = gesture
-        .directions()
-        .iter()
-        .map(|direction| Value::from(direction.name()))
-        .collect();
     let mut entry = Map::new();
-    entry.insert("gesture".to_owned(), Value::Array(directions));
+    entry.insert("gesture".to_owned(), directions_of(gesture));
     entry.insert(key.to_owned(), value);
     Value::Object(entry)
 }
