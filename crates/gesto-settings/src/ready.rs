@@ -25,7 +25,7 @@ impl Ready {
         trigger: true,
         autostart: true,
         gestures: true,
-        shortcuts: false,
+        shortcuts: true,
         blocked: false,
         apps: false,
         appearance: false,

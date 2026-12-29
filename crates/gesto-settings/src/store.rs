@@ -95,7 +95,10 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use gesto_core::{ActionChoice, Direction, Gesture, GestureAction, NewAction, Scope};
+    use gesto_core::{
+        ActionChoice, Direction, Gesture, GestureAction, KeyCombination, NewAction, RowState,
+        Scope, ShortcutKey, ShortcutModifiers,
+    };
 
     /// A settings folder for one test, removed again when dropped.
     struct Scratch(PathBuf);
@@ -281,5 +284,65 @@ mod tests {
             "{result:?}"
         );
         assert_eq!(scratch.text(), "{}");
+    }
+
+    #[test]
+    fn recorded_shortcut_appears_and_goes_with_its_gesture() {
+        let scratch = Scratch::new("shortcut", "{}");
+        let mut store = scratch.store();
+        let down = Gesture::new([Direction::Down]);
+        let modifiers = ShortcutModifiers {
+            control: true,
+            ..ShortcutModifiers::default()
+        };
+        let keys =
+            KeyCombination::new(ShortcutKey::Character('c'), modifiers).expect("a valid shortcut");
+        let bind = SettingsChange::Bind {
+            scope: Scope::Global,
+            replaces: None,
+            gesture: down.clone(),
+            action: NewAction::Recorded {
+                title: "Copy".to_owned(),
+                keys,
+            },
+        };
+
+        assert_eq!(store.change(&bind), Ok(()));
+        assert!(is_listed(&store, &down));
+        let shortcuts = store.view().user_shortcuts.clone();
+        assert_eq!(shortcuts.len(), 1);
+        assert_eq!(shortcuts[0].title, "Copy");
+
+        let delete = SettingsChange::DeleteShortcut {
+            id: shortcuts[0].id.clone(),
+        };
+        assert_eq!(store.change(&delete), Ok(()));
+        assert!(!is_listed(&store, &down));
+        assert!(store.view().user_shortcuts.is_empty());
+    }
+
+    #[test]
+    fn switched_off_action_stays_in_the_list() {
+        let scratch = Scratch::new("switch", "{}");
+        let mut store = scratch.store();
+        let switch = |enabled| SettingsChange::ActionEnabled {
+            action: GestureAction::Back,
+            enabled,
+        };
+        let state = |store: &Store| {
+            let left = Gesture::new([Direction::Left]);
+            store
+                .view()
+                .gestures
+                .iter()
+                .find(|row| row.gesture == left)
+                .map(|row| row.state)
+        };
+
+        assert_eq!(store.change(&switch(false)), Ok(()));
+        assert_eq!(state(&store), Some(RowState::SwitchedOff));
+
+        assert_eq!(store.change(&switch(true)), Ok(()));
+        assert_eq!(state(&store), Some(RowState::Active));
     }
 }
