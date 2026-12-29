@@ -18,6 +18,7 @@ pub mod foreground;
 pub mod foreground_watch;
 #[cfg(windows)]
 pub mod hook;
+pub mod hud_layout;
 pub mod input_queue;
 #[cfg(windows)]
 pub mod keyboard;
