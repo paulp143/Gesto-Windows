@@ -138,6 +138,16 @@ impl GestureRecognizer {
         self.anchor = Some(point);
     }
 
+    /// The directions so far. Empty after an overflow.
+    pub(crate) fn directions(&self) -> &[Direction] {
+        &self.directions
+    }
+
+    /// Whether the stroke has more directions than the limit.
+    pub(crate) fn is_overflowed(&self) -> bool {
+        self.overflowed
+    }
+
     /// Ends the stroke, returns the gesture and resets for the next stroke. A trailing movement
     /// shorter than the minimum length is discarded. A stroke with more directions than the limit
     /// yields an empty gesture.
