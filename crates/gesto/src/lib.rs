@@ -26,6 +26,8 @@ pub mod message_box;
 pub mod modifiers;
 #[cfg(windows)]
 pub mod mouse;
+#[cfg(windows)]
+pub mod open_programs;
 pub mod pause;
 #[cfg(windows)]
 pub mod private_file;

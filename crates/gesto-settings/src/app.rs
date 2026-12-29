@@ -8,17 +8,20 @@ use eframe::egui::{
 };
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
+use gesto::open_programs::{Program, open_programs};
 use gesto::tray_menu::Language;
 use gesto_core::SettingsView;
 
 use crate::panes::appearance::AppearancePane;
+use crate::panes::apps::AppsPane;
+use crate::panes::blocked::BlockedPane;
 use crate::panes::general::GeneralPane;
 use crate::panes::gestures::GesturesPane;
 use crate::ready::Ready;
 use crate::recorder;
 use crate::request::Request;
 use crate::sample::Sample;
-use crate::style::{self, Palette, icon_font, install_fonts, program_icon, semibold};
+use crate::style::{self, Palette, icon_font, install_fonts, program_icon};
 use crate::widgets::{icon_button, note};
 use crate::{glyph, texts};
 
@@ -82,6 +85,8 @@ pub struct Shared<'a> {
     pub autostart: bool,
     /// What can be operated.
     pub ready: Ready,
+    /// The programs with an open window, to choose an app from.
+    pub programs: &'a [Program],
     /// What the user asks for.
     pub requests: &'a mut Vec<Request>,
     /// Outcome of the last change, for one frame. An open dialog takes it: `Ok` closes it, `Err`
@@ -137,6 +142,9 @@ struct App {
     general: GeneralPane,
     appearance: AppearancePane,
     gestures: GesturesPane,
+    apps: AppsPane,
+    blocked: BlockedPane,
+    programs: Vec<Program>,
     sample: Sample,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
@@ -156,6 +164,9 @@ impl App {
             general: GeneralPane::new(),
             appearance: AppearancePane::new(),
             gestures: GesturesPane::new(),
+            apps: AppsPane::new(),
+            blocked: BlockedPane::new(),
+            programs: Vec::new(),
             sample: Sample::new(),
             requests: Vec::new(),
             outcome: None,
@@ -169,10 +180,18 @@ impl App {
             if sidebar_item(ui, palette, tab, self.tab == tab, self.language) && self.tab != tab {
                 self.leave();
                 self.tab = tab;
+                self.read_programs();
             }
         }
         ui.add_space(12.0);
         note(ui, palette, texts::sample_note(self.language));
+    }
+
+    /// Reads the open programs for the pages that offer them.
+    fn read_programs(&mut self) {
+        if matches!(self.tab, Tab::Apps | Tab::Blocked) {
+            self.programs = open_programs();
+        }
     }
 
     fn page(&mut self, ui: &mut Ui, palette: &Palette) {
@@ -187,6 +206,7 @@ impl App {
             view: &self.sample.view,
             autostart: self.sample.autostart,
             ready: Ready::ALL,
+            programs: &self.programs,
             requests: &mut self.requests,
             outcome: &mut self.outcome,
         };
@@ -194,9 +214,8 @@ impl App {
             Tab::General => self.general.show(ui, &mut shared),
             Tab::Appearance => self.appearance.show(ui, &mut shared),
             Tab::Gestures => self.gestures.show(ui, &mut shared),
-            Tab::Apps | Tab::Blocked => {
-                ui.label(semibold(self.tab.title(self.language), 20.0).color(palette.text));
-            }
+            Tab::Apps => self.apps.show(ui, &mut shared),
+            Tab::Blocked => self.blocked.show(ui, &mut shared),
         }
     }
 
@@ -210,7 +229,8 @@ impl App {
                     .extend(changes.into_iter().map(Request::Change));
             }
             Tab::Gestures => self.gestures.leave(),
-            Tab::Apps | Tab::Blocked => {}
+            Tab::Apps => self.apps.leave(),
+            Tab::Blocked => self.blocked.leave(),
         }
     }
 
@@ -324,6 +344,8 @@ impl eframe::App for App {
         });
         if focused {
             (self.light, self.dark) = palettes(ctx);
+            // The user may have opened the program that was missing from the list.
+            self.read_programs();
         }
     }
 

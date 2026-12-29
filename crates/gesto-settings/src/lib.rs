@@ -14,6 +14,8 @@ pub mod glyph;
 pub mod icon_file;
 #[cfg(windows)]
 pub mod panes;
+#[cfg(windows)]
+pub mod program_picker;
 pub mod ready;
 #[cfg(windows)]
 pub mod recorder;

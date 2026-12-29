@@ -19,13 +19,18 @@ pub fn foreground_app() -> Option<String> {
 
 /// The key of the app that owns `window`. `None` if the window does not exist or any step fails.
 pub fn app_of(window: HWND) -> Option<String> {
+    gesto_core::app_key(&path_of(window)?)
+}
+
+/// The full path of the program that owns `window`. `None` if any step fails.
+pub(crate) fn path_of(window: HWND) -> Option<String> {
     let mut process_id = 0;
     // SAFETY: The pointer refers to a live local variable. An invalid window yields 0.
     let thread_id = unsafe { GetWindowThreadProcessId(window, Some(&mut process_id)) };
     if thread_id == 0 {
         return None;
     }
-    gesto_core::app_key(&image_path(process_id)?)
+    image_path(process_id)
 }
 
 fn image_path(process_id: u32) -> Option<String> {

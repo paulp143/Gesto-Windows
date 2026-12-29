@@ -91,6 +91,30 @@ texts! {
     missing_shortcut: "Kürzel nicht gefunden", "Shortcut not found";
     unsupported: "Unter Windows nicht verfügbar", "Not available on Windows";
     switched_off: "Ausgeschaltet", "Switched off";
+    add_app: "App hinzufügen", "Add app";
+    remove_app: "App entfernen", "Remove app";
+    remove: "Entfernen", "Remove";
+    choose_app: "App auswählen", "Choose app";
+    choose_app_hint: "Diese Programme sind gerade offen. Fehlt eins, öffne es und komm hierher zurück.", "These programs are open right now. If one is missing, open it and come back here.";
+    no_programs: "Kein Programm offen.", "No program open.";
+    other_program: "Andere .exe wählen …", "Choose another .exe …";
+    add: "Hinzufügen", "Add";
+    apps_hint: "Die Gesten eines Profils gelten nur in dieser App und ersetzen dort die globale Geste mit denselben Richtungen. Alle anderen globalen Gesten wirken weiter.", "The gestures of a profile apply only in this app and replace the global gesture with the same directions there. All other global gestures keep working.";
+    no_apps: "Noch keine Apps. Füge eine hinzu.", "No apps yet. Add one.";
+    bundled: "mitgeliefert", "bundled";
+    bundled_changed: "mitgeliefert, geändert", "bundled, changed";
+    bundled_off: "mitgeliefert, aus", "bundled, off";
+    own_profile: "eigenes Profil", "own profile";
+    profile_enabled: "Profil aktiv", "Profile enabled";
+    profile_off: "Profil aus: In dieser App gelten nur die globalen Gesten.", "Profile off: only the global gestures apply in this app.";
+    reset_profile: "Auf Standard zurücksetzen …", "Reset to default …";
+    reset_action: "Zurücksetzen", "Reset";
+    reset_profile_text: "Alle geänderten, hinzugefügten und entfernten Gesten dieses Profils gehen verloren. Das Profil wird wieder eingeschaltet.", "All changed, added and removed gestures of this profile are lost. The profile is switched on again.";
+    delete_profile: "Profil löschen …", "Delete profile …";
+    delete_profile_text: "Die Gesten dieses Profils gehen verloren. In der App gelten danach wieder die globalen Gesten.", "The gestures of this profile are lost. The global gestures apply in the app again.";
+    blocked_hint: "In gesperrten Apps erkennt Gesto keine Gesten. Der Auslöser geht dort direkt an die App. Ausgeschaltete Einträge bleiben in der Liste, sperren aber nichts.", "In blocked apps Gesto recognizes no gestures. The trigger goes straight to the app. Entries that are switched off stay in the list but block nothing.";
+    no_blocked: "Keine gesperrten Apps.", "No blocked apps.";
+    unblock_text: "Gesto erkennt in dieser App danach wieder Gesten.", "Gesto recognizes gestures in this app again.";
 }
 
 /// Shown when the window cannot open. `reason` comes from the system or the graphics library.
@@ -384,6 +408,46 @@ pub fn replaces_global(language: Language, title: &str) -> String {
     }
 }
 
+/// The name of an app: the one from the settings, that of a program Gesto knows, or its file.
+pub fn app_name(language: Language, app: &str, name: Option<&str>) -> String {
+    if let Some(name) = name {
+        return name.to_owned();
+    }
+    let known = match app {
+        "chrome.exe" => "Google Chrome",
+        "msedge.exe" => "Microsoft Edge",
+        "brave.exe" => "Brave",
+        "firefox.exe" => "Firefox",
+        "code.exe" => "Visual Studio Code",
+        "explorer.exe" => language.pick("Explorer", "File Explorer"),
+        other => other,
+    };
+    known.to_owned()
+}
+
+/// The question before something of an app is lost. `what` is the text of the button.
+pub fn app_question(language: Language, what: AppQuestion, name: &str) -> String {
+    match (language, what) {
+        (Language::German, AppQuestion::Reset) => format!("Profil „{name}“ zurücksetzen?"),
+        (Language::English, AppQuestion::Reset) => format!("Reset profile “{name}”?"),
+        (Language::German, AppQuestion::Delete) => format!("Profil „{name}“ löschen?"),
+        (Language::English, AppQuestion::Delete) => format!("Delete profile “{name}”?"),
+        (Language::German, AppQuestion::Unblock) => format!("„{name}“ nicht mehr sperren?"),
+        (Language::English, AppQuestion::Unblock) => format!("Stop blocking “{name}”?"),
+    }
+}
+
+/// What the user is asked about an app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppQuestion {
+    /// Drop the changes of a profile that comes with Gesto.
+    Reset,
+    /// Delete a profile of the user.
+    Delete,
+    /// Remove an app from the blocked ones.
+    Unblock,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,5 +503,14 @@ mod tests {
         let gesture = Gesture::new([Direction::Up, Direction::Left]);
 
         assert_eq!(arrows(&gesture), "↑ ←");
+    }
+
+    #[test]
+    fn apps_get_the_best_name_there_is() {
+        let german = Language::German;
+
+        assert_eq!(app_name(german, "code.exe", Some("Editor")), "Editor");
+        assert_eq!(app_name(german, "code.exe", None), "Visual Studio Code");
+        assert_eq!(app_name(german, "tool.exe", None), "tool.exe");
     }
 }
