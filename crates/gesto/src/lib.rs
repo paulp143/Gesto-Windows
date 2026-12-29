@@ -2,6 +2,7 @@
 
 #[cfg(windows)]
 pub mod accent_color;
+pub mod action_texts;
 #[cfg(windows)]
 pub mod autostart;
 #[cfg(windows)]
