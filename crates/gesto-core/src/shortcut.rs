@@ -187,5 +187,38 @@ impl KeyCombination {
     }
 }
 
+/// Why a recorded key press cannot become a shortcut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutProblem {
+    /// Gesto cannot send this key.
+    UnsupportedKey,
+    /// The key alone would type, delete or move the focus, so it needs control.
+    NeedsControl,
+    /// The place of punctuation marks depends on the keyboard layout.
+    Punctuation,
+    /// Windows takes control with alt for AltGr, which types characters.
+    AltGr,
+}
+
+impl KeyCombination {
+    /// The shortcut of a recorded key press, or why Windows cannot send it. `key` is `None` for
+    /// a key that no shortcut can use.
+    pub fn recorded(
+        key: Option<ShortcutKey>,
+        modifiers: ShortcutModifiers,
+    ) -> Result<Self, ShortcutProblem> {
+        let key = key.ok_or(ShortcutProblem::UnsupportedKey)?;
+        if matches!(key, ShortcutKey::Character(character) if !character.is_ascii_alphanumeric()) {
+            return Err(ShortcutProblem::Punctuation);
+        }
+        let keys = Self::new(key, modifiers).ok_or(ShortcutProblem::NeedsControl)?;
+        if keys.is_sendable() {
+            Ok(keys)
+        } else {
+            Err(ShortcutProblem::AltGr)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

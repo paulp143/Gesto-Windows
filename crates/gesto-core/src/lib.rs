@@ -53,7 +53,7 @@ pub use settings_edit::{NewAction, Refusal, Scope, SettingsChange};
 pub use settings_view::{
     ActionChoice, AppView, BlockedApp, GestureRow, RowState, SettingsView, UserShortcut,
 };
-pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
+pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, ShortcutProblem, SpecialKey};
 pub use start_set::{start_set, windows_shortcut};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
