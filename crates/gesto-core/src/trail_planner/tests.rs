@@ -287,7 +287,6 @@ fn whole(planner: &TrailPlanner) -> Raster {
 
 /// Draws `path` in bundles and compares the picture built from the frames with the one painted at
 /// once. Returns the arrow of the last frame.
-// Die Signatur `fn check_raster(path: &[GesturePoint], bundle: usize)` und ihre erste Zeile werden zu:
 fn check_raster(path: &[GesturePoint], bundle: usize) -> Option<[GesturePoint; 3]> {
     check_raster_with(path, bundle, &TrailLook::default())
 }

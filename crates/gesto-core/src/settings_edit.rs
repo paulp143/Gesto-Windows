@@ -963,11 +963,12 @@ mod support;
 mod tests {
     use super::*;
 
+    use crate::{FileState, Files, Loader, TriggerButton, TriggerModifiers};
+
     /// These tests need no profile files.
     fn apply(text: &str, change: &SettingsChange) -> Result<String, Refusal> {
         super::apply(text, &BTreeMap::new(), change)
     }
-    use crate::{FileState, Files, Loader, TriggerButton, TriggerModifiers};
 
     #[test]
     fn unchanged_value_gives_the_same_text() {

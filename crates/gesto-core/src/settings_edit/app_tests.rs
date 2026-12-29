@@ -1,4 +1,3 @@
-// crates/gesto-core/src/settings_edit/app_tests.rs, vollständig
 //! Changing the gestures of single apps in the settings text, checked through the loader.
 
 use super::support::gesture;
