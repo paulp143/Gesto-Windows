@@ -45,6 +45,8 @@ pub mod settings_watch;
 #[cfg(windows)]
 pub mod single_instance;
 #[cfg(windows)]
+pub mod surface;
+#[cfg(windows)]
 pub mod trail_canvas;
 #[cfg(windows)]
 pub mod trail_mailbox;
