@@ -1,4 +1,3 @@
-<!-- docs/vm-pruefung-phase-6.md, vollständig -->
 # VM-Prüfung Phase 6: Einstellungsfenster
 
 Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm-windows-arm.md) beschrieben. Geprüft wird der Release-Build aus der CI (Artefakt `gesto-aarch64-pc-windows-msvc`), beide Programme liegen im selben Ordner. Ein Häkchen setzt nur, wer den Punkt selbst gesehen hat. Offene Punkte bleiben offen und bekommen den Grund dazu.
