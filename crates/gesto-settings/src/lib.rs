@@ -6,11 +6,17 @@
 #[cfg(windows)]
 pub mod app;
 pub mod draft;
+#[cfg(windows)]
+pub mod gesture_cards;
+#[cfg(windows)]
+pub mod gesture_editor;
 pub mod glyph;
 pub mod icon_file;
 #[cfg(windows)]
 pub mod panes;
 pub mod ready;
+#[cfg(windows)]
+pub mod recorder;
 pub mod request;
 #[cfg(windows)]
 pub mod sample;

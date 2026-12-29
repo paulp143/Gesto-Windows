@@ -13,7 +13,9 @@ use gesto_core::SettingsView;
 
 use crate::panes::appearance::AppearancePane;
 use crate::panes::general::GeneralPane;
+use crate::panes::gestures::GesturesPane;
 use crate::ready::Ready;
+use crate::recorder;
 use crate::request::Request;
 use crate::sample::Sample;
 use crate::style::{self, Palette, icon_font, install_fonts, program_icon, semibold};
@@ -134,6 +136,7 @@ struct App {
     tab: Tab,
     general: GeneralPane,
     appearance: AppearancePane,
+    gestures: GesturesPane,
     sample: Sample,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
@@ -152,6 +155,7 @@ impl App {
             tab: Tab::General,
             general: GeneralPane::new(),
             appearance: AppearancePane::new(),
+            gestures: GesturesPane::new(),
             sample: Sample::new(),
             requests: Vec::new(),
             outcome: None,
@@ -189,7 +193,8 @@ impl App {
         match self.tab {
             Tab::General => self.general.show(ui, &mut shared),
             Tab::Appearance => self.appearance.show(ui, &mut shared),
-            Tab::Gestures | Tab::Apps | Tab::Blocked => {
+            Tab::Gestures => self.gestures.show(ui, &mut shared),
+            Tab::Apps | Tab::Blocked => {
                 ui.label(semibold(self.tab.title(self.language), 20.0).color(palette.text));
             }
         }
@@ -204,7 +209,8 @@ impl App {
                 self.requests
                     .extend(changes.into_iter().map(Request::Change));
             }
-            Tab::Gestures | Tab::Apps | Tab::Blocked => {}
+            Tab::Gestures => self.gestures.leave(),
+            Tab::Apps | Tab::Blocked => {}
         }
     }
 
@@ -304,6 +310,10 @@ fn banner(ui: &mut Ui, palette: &Palette, text: &str, language: Language) -> boo
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        recorder::filter(ctx, input);
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // The accent color can only change while another program is in front.
         let focused = ctx.input(|input| {
