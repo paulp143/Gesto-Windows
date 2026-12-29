@@ -1,11 +1,7 @@
-use crate::{GesturePoint, PixelRect, StrokeTrail, TrailArrow};
+use crate::{GesturePoint, PixelRect, StrokeTrail, TrailArrow, TrailLook};
 
-/// Width of the line at a scale of 1.0.
-const LINE_WIDTH: f64 = 4.0;
-/// Size of the arrow head as a share of its standard size.
-const ARROW_SCALE: f64 = 1.0;
-/// Room around the line at a scale of 1.0: half its width and the anti-aliased edge.
-const MARGIN: f64 = LINE_WIDTH / 2.0 + 2.0;
+/// Room for the anti-aliased edge around the line, at a scale of 1.0.
+const EDGE: f64 = 2.0;
 /// The surface grows in steps of this many pixels, so that the window is rarely recreated.
 const SURFACE_GRID: i64 = 256;
 
@@ -17,6 +13,10 @@ const SURFACE_GRID: i64 = 256;
 pub struct TrailPlanner {
     display: PixelRect,
     scale: f64,
+    /// Width of the line at a scale of 1.0.
+    line_width: f64,
+    /// Size of the arrow head as a share of its standard size, `None` if there is no arrow.
+    arrow_scale: Option<f64>,
     trail: StrokeTrail,
     /// The arrow of the last accepted point.
     arrow: Option<TrailArrow>,
@@ -95,9 +95,9 @@ impl TrailFrame<'_> {
 }
 
 impl TrailPlanner {
-    /// A planner for the stroke that starts at `start` on the display `display`. A scale that is
-    /// not finite or not positive counts as 1.0.
-    pub fn new(display: PixelRect, scale: f64, start: GesturePoint) -> Self {
+    /// A planner for the stroke that starts at `start` on the display `display` and looks like
+    /// `look`. A scale that is not finite or not positive counts as 1.0.
+    pub fn new(display: PixelRect, scale: f64, start: GesturePoint, look: &TrailLook) -> Self {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
@@ -106,6 +106,8 @@ impl TrailPlanner {
         let mut planner = Self {
             display,
             scale,
+            line_width: f64::from(look.width),
+            arrow_scale: look.arrow.then(|| f64::from(look.arrow_percent) / 100.0),
             trail: StrokeTrail::default(),
             arrow: None,
             painted: Bounds::EMPTY,
@@ -143,7 +145,9 @@ impl TrailPlanner {
             changed.add(point);
             // After every point, so that the heading does not depend on how points are bundled.
             let heading = self.arrow.map(|arrow| arrow.heading);
-            self.arrow = TrailArrow::new(self.trail.points(), LINE_WIDTH, ARROW_SCALE, heading);
+            self.arrow = self.arrow_scale.and_then(|scale| {
+                TrailArrow::new(self.trail.points(), self.line_width, scale, heading)
+            });
         }
         if !accepted {
             return None;
@@ -167,13 +171,18 @@ impl TrailPlanner {
         Some(TrailFrame {
             surface: self.surface,
             dirty,
-            line_width: LINE_WIDTH * self.scale,
+            line_width: self.line_width * self.scale,
             arrow: self
                 .arrow
                 .map(|a| [a.tip, a.base_left, a.base_right].map(|p| self.to_screen(p))),
             points: &self.run_points,
             ends: &self.run_ends,
         })
+    }
+
+    /// Room around the line at a scale of 1.0: half its width and the anti-aliased edge.
+    fn margin(&self) -> f64 {
+        self.line_width / 2.0 + EDGE
     }
 
     fn to_logical(&self, point: GesturePoint) -> GesturePoint {
@@ -192,13 +201,14 @@ impl TrailPlanner {
 
     /// The pixels touched by a line through `bounds`. Huge values saturate.
     fn to_pixels(&self, bounds: Bounds) -> PixelRect {
+        let margin = self.margin();
         let low = self.to_screen(GesturePoint {
-            x: bounds.left - MARGIN,
-            y: bounds.top - MARGIN,
+            x: bounds.left - margin,
+            y: bounds.top - margin,
         });
         let high = self.to_screen(GesturePoint {
-            x: bounds.right + MARGIN,
-            y: bounds.bottom + MARGIN,
+            x: bounds.right + margin,
+            y: bounds.bottom + margin,
         });
         PixelRect {
             left: low.x.floor() as i32,
@@ -232,7 +242,7 @@ impl TrailPlanner {
     fn collect_runs(&mut self, dirty: PixelRect) {
         self.run_points.clear();
         self.run_ends.clear();
-        let margin = MARGIN * self.scale;
+        let margin = self.margin() * self.scale;
         let crosses = |a: GesturePoint, b: GesturePoint| {
             a.x.max(b.x) + margin >= f64::from(dirty.left)
                 && a.x.min(b.x) - margin <= f64::from(dirty.right)

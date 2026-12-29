@@ -3,7 +3,7 @@
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use gesto_core::GesturePoint;
+use gesto_core::{GesturePoint, TrailLook};
 
 /// Most points that wait for the overlay. Further ones are dropped, they only serve the display.
 const CAPACITY: usize = 1024;
@@ -38,6 +38,8 @@ struct State {
     /// A hide was requested and not yet confirmed.
     hiding: bool,
     closed: bool,
+    /// How the next stroke looks.
+    look: TrailLook,
 }
 
 impl State {
@@ -111,6 +113,16 @@ impl TrailMailbox {
         let mut state = self.lock();
         state.hiding = state.hide_requested;
         self.confirmed.notify_all();
+    }
+
+    /// Sets how strokes look from the next one on.
+    pub fn set_look(&self, look: TrailLook) {
+        self.lock().look = look;
+    }
+
+    /// How a stroke that starts now looks.
+    pub fn look(&self) -> TrailLook {
+        self.lock().look
     }
 
     /// The overlay has ended. From now on nothing is queued, woken or waited for.
@@ -296,5 +308,25 @@ mod tests {
         assert!(!mailbox.push(point(0.0), point(30.0)));
         assert!(!mailbox.request_hide());
         assert_eq!(taken(&mailbox), (Request::Nothing, vec![]));
+    }
+
+    #[test]
+    fn the_look_is_kept_across_strokes_and_after_closing() {
+        let mailbox = TrailMailbox::default();
+        assert_eq!(mailbox.look(), TrailLook::default());
+        let look = TrailLook {
+            width: 9,
+            ..TrailLook::default()
+        };
+
+        mailbox.set_look(look);
+        mailbox.push(point(0.0), point(30.0));
+        mailbox.request_hide();
+        taken(&mailbox);
+        mailbox.confirm_hidden();
+
+        assert_eq!(mailbox.look(), look);
+        mailbox.close();
+        assert_eq!(mailbox.look(), look);
     }
 }

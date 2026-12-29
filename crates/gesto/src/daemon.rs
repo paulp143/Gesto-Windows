@@ -61,6 +61,8 @@ fn start(language: Language) -> Result<()> {
     // Before the hook is told about recognition: from then on it swallows every right click, so a
     // slow start of the overlay would hold the button up. Without an overlay gestures still work.
     let trail = TrailOverlay::start();
+    // Recognition takes the overlay with it, and this handle passes on how the trail looks.
+    let trail_look = trail.clone();
     // The folder is watched before it is read, so that a change in between is not lost.
     let folder = SettingsFolder::locate().ok();
     let mut watch = folder
@@ -72,6 +74,9 @@ fn start(language: Language) -> Result<()> {
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
     INPUT.set_trigger(loaded.configuration.trigger);
+    if let Some(overlay) = &trail_look {
+        overlay.set_look(loaded.configuration.trail);
+    }
     let mut foreground = ForegroundWatch::new();
     foreground.set_excluded(loaded.configuration.excluded_apps.clone());
     let mut pause = PauseState::new(gestures_enabled);
@@ -171,6 +176,9 @@ fn start(language: Language) -> Result<()> {
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
                     INPUT.set_trigger(loaded.configuration.trigger);
+                    if let Some(overlay) = &trail_look {
+                        overlay.set_look(loaded.configuration.trail);
+                    }
                     foreground.set_excluded(loaded.configuration.excluded_apps.clone());
                     // A changed value of gesturesEnabled changes the running state, an unchanged
                     // one does not, so a pause that could not be saved stays in effect.
