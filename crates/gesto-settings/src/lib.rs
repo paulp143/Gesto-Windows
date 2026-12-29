@@ -7,6 +7,8 @@
 pub mod app;
 pub mod glyph;
 pub mod icon_file;
+#[cfg(windows)]
+pub mod panes;
 pub mod ready;
 pub mod request;
 #[cfg(windows)]
@@ -15,5 +17,6 @@ pub mod settle;
 #[cfg(windows)]
 pub mod style;
 pub mod texts;
+pub mod trigger_choice;
 #[cfg(windows)]
 pub mod widgets;

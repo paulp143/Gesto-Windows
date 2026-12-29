@@ -11,6 +11,8 @@ use gesto::accent_color::accent_color;
 use gesto::tray_menu::Language;
 use gesto_core::SettingsView;
 
+use crate::panes::appearance::AppearancePane;
+use crate::panes::general::GeneralPane;
 use crate::ready::Ready;
 use crate::request::Request;
 use crate::sample::Sample;
@@ -130,6 +132,8 @@ struct App {
     light: Palette,
     dark: Palette,
     tab: Tab,
+    general: GeneralPane,
+    appearance: AppearancePane,
     sample: Sample,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
@@ -146,6 +150,8 @@ impl App {
             light,
             dark,
             tab: Tab::General,
+            general: GeneralPane::new(),
+            appearance: AppearancePane::new(),
             sample: Sample::new(),
             requests: Vec::new(),
             outcome: None,
@@ -156,7 +162,8 @@ impl App {
     fn sidebar(&mut self, ui: &mut Ui, palette: &Palette) {
         ui.add_space(4.0);
         for tab in Tab::ALL {
-            if sidebar_item(ui, palette, tab, self.tab == tab, self.language) {
+            if sidebar_item(ui, palette, tab, self.tab == tab, self.language) && self.tab != tab {
+                self.leave();
                 self.tab = tab;
             }
         }
@@ -170,7 +177,35 @@ impl App {
         {
             self.error = None;
         }
-        ui.label(semibold(self.tab.title(self.language), 20.0).color(palette.text));
+        let mut shared = Shared {
+            language: self.language,
+            palette,
+            view: &self.sample.view,
+            autostart: self.sample.autostart,
+            ready: Ready::ALL,
+            requests: &mut self.requests,
+            outcome: &mut self.outcome,
+        };
+        match self.tab {
+            Tab::General => self.general.show(ui, &mut shared),
+            Tab::Appearance => self.appearance.show(ui, &mut shared),
+            Tab::Gestures | Tab::Apps | Tab::Blocked => {
+                ui.label(semibold(self.tab.title(self.language), 20.0).color(palette.text));
+            }
+        }
+    }
+
+    /// Ends what the open page is in the middle of.
+    fn leave(&mut self) {
+        match self.tab {
+            Tab::General => self.general.leave(),
+            Tab::Appearance => {
+                let changes = self.appearance.leave();
+                self.requests
+                    .extend(changes.into_iter().map(Request::Change));
+            }
+            Tab::Gestures | Tab::Apps | Tab::Blocked => {}
+        }
     }
 
     /// Does what the pages asked for while they were drawn.
