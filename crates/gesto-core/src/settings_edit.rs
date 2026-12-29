@@ -207,10 +207,12 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
         SettingsChange::RenameShortcut { id, title } => return rename_shortcut(text, id, title),
         SettingsChange::ShortcutKeys { id, keys } => return set_shortcut_keys(text, id, keys),
         SettingsChange::DeleteShortcut { id } => return delete_shortcut(text, id),
-        SettingsChange::BlockApp { .. }
-        | SettingsChange::BlockedAppPaused { .. }
-        | SettingsChange::UnblockApp { .. }
-        | SettingsChange::AddApp { .. }
+        SettingsChange::BlockApp { app, name } => return block_app(text, app, name.as_deref()),
+        SettingsChange::BlockedAppPaused { app, paused } => {
+            return pause_blocked_app(text, app, *paused);
+        }
+        SettingsChange::UnblockApp { app } => return unblock_app(text, app),
+        SettingsChange::AddApp { .. }
         | SettingsChange::AppEnabled { .. }
         | SettingsChange::ResetApp { .. }
         | SettingsChange::DirectionTolerance(_)
@@ -639,6 +641,85 @@ fn set_action_enabled(text: &str, action: GestureAction, enabled: bool) -> Resul
     Ok(json.into_text())
 }
 
+/// The array of the blocked apps.
+const BLOCKED_APPS: Step<'static> = Step::Key("disabledApps");
+
+/// The key of an app: its executable name, trimmed and in lower case.
+fn clean_app(app: &str) -> Result<String, Refusal> {
+    let app = trim(app);
+    if app.is_empty() || app.chars().any(char::is_control) {
+        return Err(Refusal::InvalidApp);
+    }
+    Ok(app.to_lowercase())
+}
+
+/// The fields of a new entry for an app. A blank name is left out.
+fn app_fields(app: &str, name: Option<&str>) -> Map<String, Value> {
+    let mut fields = Map::new();
+    fields.insert("bundleIdentifier".to_owned(), Value::from(app));
+    if let Some(name) = name.map(trim).filter(|name| !name.is_empty()) {
+        fields.insert("name".to_owned(), Value::from(name));
+    }
+    fields
+}
+
+/// Blocks an app. A paused entry counts again.
+fn block_app(text: &str, app: &str, name: Option<&str>) -> Result<String, Refusal> {
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    if settings
+        .blocked_apps
+        .iter()
+        .any(|entry| entry.app.app == app)
+    {
+        return pause_blocked_app(text, &app, false);
+    }
+    let mut json = json_of(text)?;
+    json.push(&[BLOCKED_APPS], &Value::Object(app_fields(&app, name)));
+    Ok(json.into_text())
+}
+
+/// Pauses the entry of an app or makes it count again. Without an entry nothing changes.
+fn pause_blocked_app(text: &str, app: &str, paused: bool) -> Result<String, Refusal> {
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    let mut json = json_of(text)?;
+    if let Some(entry) = settings
+        .blocked_apps
+        .iter()
+        .find(|entry| entry.app.app == app && entry.app.paused != paused)
+    {
+        let field = [
+            BLOCKED_APPS,
+            Step::Index(entry.position.index),
+            Step::Key("paused"),
+        ];
+        if paused {
+            json.set(&field, &Value::Bool(true));
+        } else {
+            // Gesto leaves the field out as well, so the entry looks as if it was never paused.
+            json.remove(&field);
+        }
+    }
+    Ok(json.into_text())
+}
+
+/// Removes all entries of an app.
+fn unblock_app(text: &str, app: &str) -> Result<String, Refusal> {
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    let mut json = json_of(text)?;
+    let positions = settings
+        .blocked_apps
+        .iter()
+        .filter(|entry| entry.app.app == app)
+        .map(|entry| &entry.position);
+    remove_entries(&mut json, &[BLOCKED_APPS], positions);
+    Ok(json.into_text())
+}
+
+#[cfg(test)]
+mod blocked_app_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
