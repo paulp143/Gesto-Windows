@@ -80,7 +80,7 @@ of a gesture wins.
 
 `userShortcuts` defines shortcuts with an id and a title. A shortcut uses the key and modifiers
 of a profile file: a key such as `"r"`, `"leftArrow"` or `"tab"`, and modifiers such as `"command"`,
-`"control"`, `"option"` or `"shift"`. Windows cannot send punctuation keys. Control together with
+`"control"`, `"option"` or `"shift"`. The comma is the only punctuation key Gesto can send on Windows. Control together with
 option cannot send a letter or digit, because Windows treats that combination as AltGr. Such a
 shortcut is reported and dropped, and its gesture has no action.
 

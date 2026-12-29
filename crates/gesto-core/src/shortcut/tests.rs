@@ -135,12 +135,19 @@ fn unknown_key_names_are_rejected() {
 
 #[test]
 fn punctuation_is_not_sendable() {
-    for key in "-=[]\\;',./`".chars() {
+    for key in "-=[]\\;'./`".chars() {
         let keys =
             KeyCombination::new(ShortcutKey::Character(key), modifiers(&["control"])).unwrap();
 
         assert!(!keys.is_sendable(), "{key}");
     }
+}
+
+#[test]
+fn the_comma_is_sendable() {
+    let keys = KeyCombination::new(ShortcutKey::Character(','), modifiers(&["control"])).unwrap();
+
+    assert!(keys.is_sendable());
 }
 
 #[test]

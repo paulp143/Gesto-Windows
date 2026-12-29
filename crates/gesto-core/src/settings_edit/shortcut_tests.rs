@@ -113,7 +113,7 @@ fn titles_are_trimmed_cut_and_checked() {
 #[test]
 fn keys_that_windows_cannot_send_are_refused() {
     assert_eq!(
-        edited("{}", add("Comma", control(','))),
+        edited("{}", add("Period", control('.'))),
         Err(Refusal::NotSendable)
     );
     assert_eq!(
@@ -121,7 +121,7 @@ fn keys_that_windows_cannot_send_are_refused() {
             RELOAD,
             SettingsChange::ShortcutKeys {
                 id: "reload".to_owned(),
-                keys: control(','),
+                keys: control('.'),
             }
         ),
         Err(Refusal::NotSendable)

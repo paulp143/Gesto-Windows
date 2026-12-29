@@ -187,17 +187,22 @@ impl KeyCombination {
     }
 
     /// Whether Windows can send this combination. Punctuation marks are refused, because their
-    /// position depends on the layout. Control and option with a printable key are refused,
+    /// position depends on the layout. The comma is the exception: Windows has one key code for it
+    /// on every layout. Control and option with a printable key are refused,
     /// because Windows treats them as AltGr.
     pub fn is_sendable(&self) -> bool {
         match self.key {
             ShortcutKey::Character(character) => {
                 let control = self.modifiers.command || self.modifiers.control;
-                character.is_ascii_alphanumeric() && !(control && self.modifiers.option)
+                is_sendable_character(character) && !(control && self.modifiers.option)
             }
             ShortcutKey::Special(_) => true,
         }
     }
+}
+
+fn is_sendable_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == ','
 }
 
 /// Why a recorded key press cannot become a shortcut.
@@ -221,7 +226,7 @@ impl KeyCombination {
         modifiers: ShortcutModifiers,
     ) -> Result<Self, ShortcutProblem> {
         let key = key.ok_or(ShortcutProblem::UnsupportedKey)?;
-        if matches!(key, ShortcutKey::Character(character) if !character.is_ascii_alphanumeric()) {
+        if matches!(key, ShortcutKey::Character(character) if !is_sendable_character(character)) {
             return Err(ShortcutProblem::Punctuation);
         }
         let keys = Self::new(key, modifiers).ok_or(ShortcutProblem::NeedsControl)?;
