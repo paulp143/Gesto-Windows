@@ -1,11 +1,13 @@
 //! Helpers for the tests that change a settings text.
 
+use std::collections::BTreeMap;
+
 use super::{Refusal, SettingsChange, apply};
 use crate::{ActionBindings, Direction, FileState, Files, Gesture, Loader};
 
 /// The text after `change`, or the refusal.
 pub(super) fn edited(text: &str, change: SettingsChange) -> Result<String, Refusal> {
-    apply(text, &change)
+    apply(text, &BTreeMap::new(), &change)
 }
 
 /// The text after a change that must be accepted.

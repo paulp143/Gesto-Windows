@@ -116,7 +116,7 @@ impl Loader {
             }
         };
         Ok(Rewrite {
-            text: settings_edit::apply(base, change)?,
+            text: settings_edit::apply(base, &self.profiles, change)?,
             keep_invalid,
         })
     }

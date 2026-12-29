@@ -1,12 +1,14 @@
 //! Changes of the settings that the settings window asks for.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 
-use crate::binding_layers::{Layered, layered, shortcut_titled};
+use crate::binding_layers::{Layered, file_profile, layered, shortcut_titled};
 use crate::json_text::{JsonText, Step};
 use crate::profile::trim;
 use crate::settings::{
-    ACTION_KEYS, GestureEntry, Position, Settings, ShortcutEntry, decode_settings,
+    ACTION_KEYS, AppEntry, GestureEntry, Position, Settings, ShortcutEntry, decode_settings,
 };
 use crate::{
     ActionBindings, ActionChoice, ActionProfile, BoundAction, Gesture, GestureAction,
@@ -180,9 +182,16 @@ pub enum Refusal {
     NotAvailable,
 }
 
+/// The profile files of the user, by file name.
+type Profiles = BTreeMap<String, ActionProfile>;
+
 /// The settings text with `change` applied. Everything the change does not concern keeps its
 /// bytes. A refused change has no effect.
-pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refusal> {
+pub(crate) fn apply(
+    text: &str,
+    profiles: &Profiles,
+    change: &SettingsChange,
+) -> Result<String, Refusal> {
     let mut json = JsonText::parse(text).ok_or(Refusal::Unreadable)?;
     match change {
         SettingsChange::GesturesEnabled(enabled) => {
@@ -196,8 +205,16 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
             replaces,
             gesture,
             action,
-        } => return bind(text, scope, replaces.as_ref(), gesture, action),
-        SettingsChange::Unbind { scope, gesture } => return unbind(text, scope, gesture),
+        } => {
+            return in_scope(text, profiles, scope, |text| {
+                bind(text, profiles, scope, replaces.as_ref(), gesture, action)
+            });
+        }
+        SettingsChange::Unbind { scope, gesture } => {
+            return in_scope(text, profiles, scope, |text| {
+                unbind(text, profiles, scope, gesture)
+            });
+        }
         SettingsChange::ActionEnabled { action, enabled } => {
             return set_action_enabled(text, *action, *enabled);
         }
@@ -212,10 +229,12 @@ pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refus
             return pause_blocked_app(text, app, *paused);
         }
         SettingsChange::UnblockApp { app } => return unblock_app(text, app),
-        SettingsChange::AddApp { .. }
-        | SettingsChange::AppEnabled { .. }
-        | SettingsChange::ResetApp { .. }
-        | SettingsChange::DirectionTolerance(_)
+        SettingsChange::AddApp { app, name } => {
+            return add_app(text, profiles, app, name.as_deref());
+        }
+        SettingsChange::AppEnabled { app, enabled } => return enable_app(text, app, *enabled),
+        SettingsChange::ResetApp { app } => return reset_app(text, app),
+        SettingsChange::DirectionTolerance(_)
         | SettingsChange::TrailWidth(_)
         | SettingsChange::TrailColor(_)
         | SettingsChange::TrailArrow(_)
@@ -270,7 +289,7 @@ struct Place {
 }
 
 impl Place {
-    fn find(text: &str, scope: &Scope) -> Result<Self, Refusal> {
+    fn find(text: &str, profiles: &Profiles, scope: &Scope) -> Result<Self, Refusal> {
         let settings = settings_of(text)?;
         match scope {
             Scope::Global => Ok(Self {
@@ -280,7 +299,30 @@ impl Place {
                 entries: settings.changes,
                 shortcuts: settings.user_shortcuts,
             }),
-            Scope::App(_) => Err(Refusal::NotAvailable),
+            Scope::App(app) => {
+                let app = clean_app(app)?;
+                let offers = file_profile(&app, profiles);
+                // `in_scope` has made sure that there is an entry.
+                let entry = settings
+                    .app_profiles
+                    .into_iter()
+                    .find(|entry| is_for(entry, &app))
+                    .ok_or(Refusal::InvalidApp)?;
+                Ok(Self {
+                    path: vec![
+                        APP_PROFILES,
+                        Step::Index(entry.position.index),
+                        Step::Key("bindingOverrides"),
+                    ],
+                    base: offers.as_ref().map_or_else(
+                        || ActionBindings::new([]),
+                        |profile| profile.bindings.clone(),
+                    ),
+                    offers,
+                    entries: entry.changes,
+                    shortcuts: settings.user_shortcuts,
+                })
+            }
         }
     }
 
@@ -326,12 +368,13 @@ impl Place {
 /// one.
 fn bind(
     text: &str,
+    profiles: &Profiles,
     scope: &Scope,
     replaces: Option<&Gesture>,
     gesture: &Gesture,
     action: &NewAction,
 ) -> Result<String, Refusal> {
-    let place = Place::find(text, scope)?;
+    let place = Place::find(text, profiles, scope)?;
     if gesture.is_empty() {
         return Err(Refusal::EmptyGesture);
     }
@@ -363,16 +406,21 @@ fn bind(
         }
     };
     let text = match replaces {
-        Some(old) if old != gesture => unbind(&text, scope, old)?,
+        Some(old) if old != gesture => unbind(&text, profiles, scope, old)?,
         _ => text,
     };
-    write_binding(&text, scope, gesture, &choice)
+    write_binding(&text, profiles, scope, gesture, &choice)
 }
 
 /// Takes the action from `gesture`. A gesture that has one without an entry gets an entry that
 /// removes it.
-fn unbind(text: &str, scope: &Scope, gesture: &Gesture) -> Result<String, Refusal> {
-    let place = Place::find(text, scope)?;
+fn unbind(
+    text: &str,
+    profiles: &Profiles,
+    scope: &Scope,
+    gesture: &Gesture,
+) -> Result<String, Refusal> {
+    let place = Place::find(text, profiles, scope)?;
     if !place.rows().iter().any(|row| row.gesture == *gesture) {
         return Err(Refusal::GestureGone);
     }
@@ -395,11 +443,12 @@ fn unbind(text: &str, scope: &Scope, gesture: &Gesture) -> Result<String, Refusa
 /// has anyway needs no entry.
 fn write_binding(
     text: &str,
+    profiles: &Profiles,
     scope: &Scope,
     gesture: &Gesture,
     choice: &ActionChoice,
 ) -> Result<String, Refusal> {
-    let place = Place::find(text, scope)?;
+    let place = Place::find(text, profiles, scope)?;
     let mut json = json_of(text)?;
     let (key, value) = match choice {
         ActionChoice::BuiltIn(action) => ("action", Value::from(action.name())),
@@ -718,6 +767,122 @@ fn unblock_app(text: &str, app: &str) -> Result<String, Refusal> {
     Ok(json.into_text())
 }
 
+/// The array of the app profiles.
+const APP_PROFILES: Step<'static> = Step::Key("appProfiles");
+
+/// Whether `entry` belongs to `app`, which is in lower case.
+fn is_for(entry: &AppEntry, app: &str) -> bool {
+    entry.bundle_identifier.to_lowercase() == app
+}
+
+/// The text with a new entry for `app` that changes nothing yet.
+fn push_app(text: &str, app: &str, name: Option<&str>) -> Result<String, Refusal> {
+    let mut fields = app_fields(app, name);
+    fields.insert("bindingOverrides".to_owned(), Value::Array(Vec::new()));
+    let mut json = json_of(text)?;
+    json.push(&[APP_PROFILES], &Value::Object(fields));
+    Ok(json.into_text())
+}
+
+/// Runs `edit` for the gestures of `scope`. An app needs an entry for that. It gets one here, and
+/// loses it again if the edit changes nothing.
+fn in_scope(
+    text: &str,
+    profiles: &Profiles,
+    scope: &Scope,
+    edit: impl FnOnce(&str) -> Result<String, Refusal>,
+) -> Result<String, Refusal> {
+    let Scope::App(app) = scope else {
+        return edit(text);
+    };
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    if let Some(entry) = settings
+        .app_profiles
+        .iter()
+        .find(|entry| is_for(entry, &app))
+    {
+        // Without a profile file the switch has no effect, as when loading.
+        let is_off = !entry.enabled && file_profile(&app, profiles).is_some();
+        if entry.deleted || is_off {
+            return Err(Refusal::AppSwitchedOff);
+        }
+        return edit(text);
+    }
+    let prepared = push_app(text, &app, None)?;
+    let edited = edit(&prepared)?;
+    Ok(if edited == prepared {
+        text.to_owned()
+    } else {
+        edited
+    })
+}
+
+/// Lists an app. One with a profile file is listed anyway, and a deleted one comes back.
+fn add_app(
+    text: &str,
+    profiles: &Profiles,
+    app: &str,
+    name: Option<&str>,
+) -> Result<String, Refusal> {
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    match settings
+        .app_profiles
+        .iter()
+        .find(|entry| is_for(entry, &app))
+    {
+        Some(entry) if entry.deleted => enable_app(text, &app, true),
+        Some(_) => Ok(text.to_owned()),
+        None if file_profile(&app, profiles).is_some() => Ok(text.to_owned()),
+        None => push_app(text, &app, name),
+    }
+}
+
+/// Switches the profile of an app on or off. Its changes stay.
+fn enable_app(text: &str, app: &str, enabled: bool) -> Result<String, Refusal> {
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    let Some(entry) = settings
+        .app_profiles
+        .iter()
+        .find(|entry| is_for(entry, &app))
+    else {
+        if enabled {
+            return Ok(text.to_owned());
+        }
+        return enable_app(&push_app(text, &app, None)?, &app, false);
+    };
+    let index = entry.position.index;
+    let field = |name: &'static str| [APP_PROFILES, Step::Index(index), Step::Key(name)];
+    let mut json = json_of(text)?;
+    if enabled {
+        // On is what a missing field means.
+        json.remove(&field("isEnabled"));
+        json.remove(&field("deleted"));
+    } else {
+        json.set(&field("isEnabled"), &Value::Bool(false));
+    }
+    Ok(json.into_text())
+}
+
+/// Removes everything the settings say about an app: an own profile is gone, one from a file is
+/// as it was.
+fn reset_app(text: &str, app: &str) -> Result<String, Refusal> {
+    let app = clean_app(app)?;
+    let settings = settings_of(text)?;
+    let mut json = json_of(text)?;
+    let positions = settings
+        .app_profiles
+        .iter()
+        .filter(|entry| is_for(entry, &app))
+        .map(|entry| &entry.position);
+    remove_entries(&mut json, &[APP_PROFILES], positions);
+    Ok(json.into_text())
+}
+
+#[cfg(test)]
+mod app_tests;
 #[cfg(test)]
 mod blocked_app_tests;
 #[cfg(test)]
@@ -729,6 +894,11 @@ mod support;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// These tests need no profile files.
+    fn apply(text: &str, change: &SettingsChange) -> Result<String, Refusal> {
+        super::apply(text, &BTreeMap::new(), change)
+    }
     use crate::{FileState, Files, Loader, TriggerButton, TriggerModifiers};
 
     #[test]
