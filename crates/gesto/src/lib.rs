@@ -9,6 +9,8 @@ pub mod daemon;
 #[cfg(windows)]
 pub mod display;
 #[cfg(windows)]
+pub mod file_dialog;
+#[cfg(windows)]
 pub mod folder_watch;
 #[cfg(windows)]
 pub mod foreground;
@@ -21,9 +23,13 @@ pub mod input_queue;
 pub mod keyboard;
 #[cfg(windows)]
 pub mod layered_window;
+#[cfg(windows)]
+pub mod message_box;
 pub mod modifiers;
 #[cfg(windows)]
 pub mod mouse;
+#[cfg(windows)]
+pub mod open_programs;
 pub mod pause;
 #[cfg(windows)]
 pub mod private_file;
@@ -32,6 +38,10 @@ pub mod retry;
 mod send_input;
 #[cfg(windows)]
 pub mod settings_folder;
+#[cfg(windows)]
+pub mod settings_process;
+#[cfg(windows)]
+pub mod settings_watch;
 #[cfg(windows)]
 pub mod single_instance;
 #[cfg(windows)]
@@ -43,3 +53,5 @@ pub mod trail_overlay;
 #[cfg(windows)]
 pub mod tray;
 pub mod tray_menu;
+#[cfg(windows)]
+pub mod ui_language;

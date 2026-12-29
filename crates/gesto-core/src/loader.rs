@@ -1,15 +1,16 @@
-use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
-use serde_json::value::RawValue;
-
+use crate::binding_layers::{file_profile, layered, shortcut_titled};
 use crate::bundled::bundled_profiles;
+use crate::json_text::JsonText;
 use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_settings};
+use crate::settings_edit::{self, Refusal, SettingsChange};
+use crate::settings_view::{self, SettingsView};
 use crate::{
-    ActionBindings, ActionProfile, BoundAction, DecodedProfile, Direction, EngineConfiguration,
-    Gesture, LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger,
+    ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
+    Problem, ProfileError, ProfileSection, RecognizerConfiguration, TrailLook, Trigger,
     decode_profile, start_set, windows_shortcut,
 };
 
@@ -48,7 +49,7 @@ impl Files {
     }
 }
 
-/// The settings file with `gesturesEnabled` changed, to be saved.
+/// The settings file after a change, to be saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewrite {
     /// The complete new text of `settings.json`.
@@ -58,30 +59,8 @@ pub struct Rewrite {
     pub keep_invalid: bool,
 }
 
-/// Sets `gesturesEnabled` in the JSON object `text` and keeps every other byte. `None` if `text`
-/// is not a JSON object.
-fn set_gestures_enabled(text: &str, enabled: bool) -> Option<String> {
-    let (bom, body) = match text.strip_prefix('\u{FEFF}') {
-        Some(rest) => ("\u{FEFF}", rest),
-        None => ("", text),
-    };
-    let value = if enabled { "true" } else { "false" };
-    let members: HashMap<Cow<str>, &RawValue> = serde_json::from_str(body).ok()?;
-    if let Some(raw) = members.get("gesturesEnabled") {
-        // The raw value borrows from `body`, so its offset is where it stands in the text.
-        let start = raw.get().as_ptr() as usize - body.as_ptr() as usize;
-        let end = start + raw.get().len();
-        return Some(format!("{bom}{}{value}{}", &body[..start], &body[end..]));
-    }
-    // The first brace is the start of the object, because only white space comes before it.
-    let open = body.find('{')?;
-    let separator = if members.is_empty() { "" } else { "," };
-    Some(format!(
-        "{bom}{}\"gesturesEnabled\": {value}{separator}{}",
-        &body[..=open],
-        &body[open + 1..]
-    ))
-}
+/// The settings file that a change starts from if there is none yet.
+const EMPTY_FILE: &str = "{\n}\n";
 
 /// The effective configuration.
 #[derive(Debug)]
@@ -92,6 +71,8 @@ pub struct Configuration {
     pub gestures_enabled: bool,
     /// The mouse button that starts a gesture.
     pub trigger: Trigger,
+    /// How the trail of a stroke looks.
+    pub trail: TrailLook,
     /// The bundle identifiers, in lower case, of the apps in which gestures are off.
     pub excluded_apps: Vec<String>,
 }
@@ -113,6 +94,8 @@ pub struct Loaded {
 pub struct Loader {
     /// The input of the last load.
     last_files: Option<Files>,
+    /// The settings in use.
+    current: Settings,
     /// The settings of the last file that could be read as an object.
     last_valid: Option<Settings>,
     /// The text of that file, as it was read.
@@ -122,34 +105,21 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// The settings file with `gesturesEnabled` set to `gestures_enabled`. `None` if the file
-    /// cannot be read, because writing over it would lose what it holds.
-    pub fn rewrite(&self, on_disk: &FileState, gestures_enabled: bool) -> Option<Rewrite> {
-        match on_disk {
-            FileState::Unreadable => None,
-            FileState::Missing => Some(Rewrite {
-                text: format!("{{\n  \"gesturesEnabled\": {}\n}}\n", gestures_enabled),
-                keep_invalid: false,
-            }),
-            FileState::Text(text) => match set_gestures_enabled(text, gestures_enabled) {
-                Some(text) => Some(Rewrite {
-                    text,
-                    keep_invalid: false,
-                }),
-                None => self.rewrite_over_last_valid(gestures_enabled),
-            },
-            FileState::NotUtf8 => self.rewrite_over_last_valid(gestures_enabled),
-        }
-    }
-
-    /// A new text for a file that is broken: the last valid text, changed, and the broken file is
-    /// kept aside.
-    fn rewrite_over_last_valid(&self, gestures_enabled: bool) -> Option<Rewrite> {
-        let base = self.last_valid_text.as_deref().unwrap_or("{}");
-        let text = set_gestures_enabled(base, gestures_enabled)?;
-        Some(Rewrite {
-            text,
-            keep_invalid: true,
+    /// The settings file with `change` applied. A change to the value that is already there gives
+    /// the same text. A broken file is built anew on the last valid text. A file that cannot be
+    /// read is refused, because writing over it would lose what it holds.
+    pub fn edit(&self, on_disk: &FileState, change: &SettingsChange) -> Result<Rewrite, Refusal> {
+        let (base, keep_invalid) = match on_disk {
+            FileState::Unreadable => return Err(Refusal::Unreadable),
+            FileState::Missing => (EMPTY_FILE, false),
+            FileState::Text(text) if JsonText::parse(text).is_some() => (text.as_str(), false),
+            FileState::Text(_) | FileState::NotUtf8 => {
+                (self.last_valid_text.as_deref().unwrap_or("{}"), true)
+            }
+        };
+        Ok(Rewrite {
+            text: settings_edit::apply(base, &self.profiles, change)?,
+            keep_invalid,
         })
     }
 
@@ -171,6 +141,18 @@ impl Loader {
             return None;
         }
         Some(self.apply(files))
+    }
+
+    /// What the settings window shows. A file that cannot be used leaves the last valid settings
+    /// in place, as it does for the background process.
+    pub fn view(&self) -> SettingsView {
+        let file_is_usable = match self.last_files.as_ref().map(|files| &files.settings) {
+            None | Some(FileState::Missing) => true,
+            // The last valid text is this one only if it could be used.
+            Some(FileState::Text(text)) => self.last_valid_text.as_ref() == Some(text),
+            Some(FileState::NotUtf8 | FileState::Unreadable) => false,
+        };
+        settings_view::view(&self.current, &self.profiles, file_is_usable)
     }
 
     fn apply(&mut self, files: Files) -> Loaded {
@@ -205,6 +187,7 @@ impl Loader {
         let mut layers = app_layers(&settings.app_profiles, &self.profiles, &mut problems);
         layers.extend(self.profiles.values().cloned());
         let configuration = configuration(&settings, layers);
+        self.current = settings;
         self.last_files = Some(files);
         Loaded {
             configuration,
@@ -310,16 +293,6 @@ fn dead_bindings(file: &str, profile: &ActionProfile) -> Vec<Problem> {
         .collect()
 }
 
-/// The profile file of an app: the user's first by file name, else the bundled one.
-fn file_profile(app: &str, user: &BTreeMap<String, ActionProfile>) -> Option<ActionProfile> {
-    let key = app.to_lowercase();
-    let same_app = |profile: &ActionProfile| profile.bundle_identifier.to_lowercase() == key;
-    user.values()
-        .find(|profile| same_app(profile))
-        .cloned()
-        .or_else(|| bundled_profiles().find(|profile| same_app(profile)))
-}
-
 /// One app's profile: the file profile with the entry's changes on top. A switched off or
 /// deleted app gets an empty profile, which hides its file profile and so uses the global
 /// gestures. A switched off flag without a file profile has no effect.
@@ -338,88 +311,39 @@ fn app_layer(
             unbound: Vec::new(),
         };
     }
-    let mut layer: HashMap<Gesture, BoundAction> = base
-        .as_ref()
-        .map(|profile| {
-            profile
-                .bindings
-                .iter()
-                .map(|(gesture, action)| (gesture.clone(), action.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    for change in &entry.changes {
+        if let Change::ProfileShortcut(title) = &change.change
+            && base
+                .as_ref()
+                .and_then(|profile| shortcut_titled(profile, title))
+                .is_none()
+        {
+            problems.push(Problem::new(
+                FILE,
+                format!("appProfiles[{}].bindingOverrides", entry.position.index),
+                "profile shortcut refers to no shortcut of the app's profile",
+            ));
+        }
+    }
+    let empty = ActionBindings::new([]);
+    let own = base.as_ref().map_or(&empty, |profile| &profile.bindings);
+    let mut bound = Vec::new();
     let mut unbound = Vec::new();
-    for (gesture, change) in &entry.changes {
-        match change {
-            Change::Bind(action) => {
-                layer.insert(gesture.clone(), action.clone());
-            }
-            Change::ProfileShortcut(title) => {
-                match base
-                    .as_ref()
-                    .and_then(|profile| shortcut_titled(profile, title))
-                {
-                    Some(action) => {
-                        layer.insert(gesture.clone(), action);
-                    }
-                    None => {
-                        layer.remove(gesture);
-                        unbound.push(gesture.clone());
-                        problems.push(Problem::new(
-                            FILE,
-                            format!("appProfiles[{}].bindingOverrides", entry.index),
-                            "profile shortcut refers to no shortcut of the app's profile",
-                        ));
-                    }
-                }
-            }
-            Change::Remove => {
-                layer.remove(gesture);
-            }
-            Change::Unsupported(_) => {
-                layer.remove(gesture);
-                unbound.push(gesture.clone());
-            }
+    for row in layered(own, base.as_ref(), &entry.changes) {
+        match row.effect {
+            Some(action) => bound.push((row.gesture, action)),
+            None => unbound.push(row.gesture),
         }
     }
     ActionProfile {
         bundle_identifier,
-        bindings: ActionBindings::new(layer),
+        bindings: ActionBindings::new(bound),
         templates: base.as_ref().map_or_else(
             || ActionBindings::new([]),
             |profile| profile.templates.clone(),
         ),
         menu: base.and_then(|profile| profile.menu),
         unbound,
-    }
-}
-
-/// The shortcut with `title` that a profile offers. Active bindings come before templates, then
-/// shorter gestures, then the directions in the order up, down, left, right.
-fn shortcut_titled(profile: &ActionProfile, title: &str) -> Option<BoundAction> {
-    let mut found: Vec<(u8, usize, Vec<u8>, BoundAction)> = Vec::new();
-    for (group, bindings) in [(0_u8, &profile.bindings), (1_u8, &profile.templates)] {
-        for (gesture, action) in bindings.iter() {
-            if matches!(action, BoundAction::Custom(custom) if custom.title == title) {
-                let ranks = gesture
-                    .directions()
-                    .iter()
-                    .map(|direction| rank(*direction))
-                    .collect();
-                found.push((group, gesture.directions().len(), ranks, action.clone()));
-            }
-        }
-    }
-    found.sort_by(|left, right| (left.0, left.1, &left.2).cmp(&(right.0, right.1, &right.2)));
-    found.into_iter().next().map(|(_, _, _, action)| action)
-}
-
-fn rank(direction: Direction) -> u8 {
-    match direction {
-        Direction::Up => 0,
-        Direction::Down => 1,
-        Direction::Left => 2,
-        Direction::Right => 3,
     }
 }
 
@@ -458,9 +382,11 @@ fn check_profiles(profiles: &BTreeMap<String, ActionProfile>, problems: &mut Vec
 /// of the user over it and then the bundled ones, the disabled actions removed, and the recognizer
 /// with the tolerance.
 fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Configuration {
-    let global = start_set()
-        .retaining(|gesture, _| !settings.removed.contains(gesture))
-        .overlaid(&settings.bindings);
+    let global = ActionBindings::new(
+        layered(&start_set(), None, &settings.changes)
+            .into_iter()
+            .filter_map(|row| row.effect.map(|action| (row.gesture, action))),
+    );
     let catalog = ProfileCatalog::new(global, user_profiles.into_iter().chain(bundled_profiles()))
         .without_actions(&settings.disabled_actions);
     let defaults = RecognizerConfiguration::default();
@@ -476,7 +402,13 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         },
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,
-        excluded_apps: settings.excluded_apps.clone(),
+        trail: settings.trail,
+        excluded_apps: settings
+            .blocked_apps
+            .iter()
+            .filter(|entry| !entry.app.paused)
+            .map(|entry| entry.app.app.clone())
+            .collect(),
     }
 }
 
@@ -1392,7 +1324,10 @@ mod tests {
 
     fn rewritten(on_disk: &str, enabled: bool) -> String {
         Loader::new()
-            .rewrite(&FileState::Text(on_disk.to_owned()), enabled)
+            .edit(
+                &FileState::Text(on_disk.to_owned()),
+                &SettingsChange::GesturesEnabled(enabled),
+            )
             .expect("a readable file gives a rewrite")
             .text
     }
@@ -1471,7 +1406,7 @@ mod tests {
     #[test]
     fn missing_file_gets_a_loadable_object() {
         let rewrite = Loader::new()
-            .rewrite(&FileState::Missing, false)
+            .edit(&FileState::Missing, &SettingsChange::GesturesEnabled(false))
             .expect("a missing file gives a rewrite");
 
         assert!(!rewrite.keep_invalid);
@@ -1480,7 +1415,13 @@ mod tests {
 
     #[test]
     fn unreadable_file_is_not_rewritten() {
-        assert_eq!(Loader::new().rewrite(&FileState::Unreadable, false), None);
+        assert_eq!(
+            Loader::new().edit(
+                &FileState::Unreadable,
+                &SettingsChange::GesturesEnabled(false)
+            ),
+            Err(Refusal::Unreadable)
+        );
     }
 
     #[test]
@@ -1491,7 +1432,10 @@ mod tests {
             .expect("the first load gives a configuration");
 
         let rewrite = loader
-            .rewrite(&FileState::Text("{".to_owned()), false)
+            .edit(
+                &FileState::Text("{".to_owned()),
+                &SettingsChange::GesturesEnabled(false),
+            )
             .expect("a broken file gives a rewrite");
 
         assert!(rewrite.keep_invalid);
@@ -1504,7 +1448,10 @@ mod tests {
     #[test]
     fn broken_file_without_a_last_valid_text_is_built_on_an_empty_object() {
         let rewrite = Loader::new()
-            .rewrite(&FileState::Text("[".to_owned()), true)
+            .edit(
+                &FileState::Text("[".to_owned()),
+                &SettingsChange::GesturesEnabled(true),
+            )
             .expect("a broken file gives a rewrite");
 
         assert!(rewrite.keep_invalid);
@@ -1514,10 +1461,53 @@ mod tests {
     #[test]
     fn file_that_is_not_utf_8_is_kept_aside_too() {
         let rewrite = Loader::new()
-            .rewrite(&FileState::NotUtf8, false)
+            .edit(&FileState::NotUtf8, &SettingsChange::GesturesEnabled(false))
             .expect("a file that is not UTF-8 gives a rewrite");
 
         assert!(rewrite.keep_invalid);
+    }
+
+    #[test]
+    fn missing_file_is_written_with_one_key_per_line() {
+        let rewrite = Loader::new()
+            .edit(&FileState::Missing, &SettingsChange::GesturesEnabled(false))
+            .expect("a missing file gives a rewrite");
+
+        assert_eq!(rewrite.text, "{\n  \"gesturesEnabled\": false\n}\n");
+    }
+
+    #[test]
+    fn empty_file_counts_as_broken() {
+        let rewrite = Loader::new()
+            .edit(
+                &FileState::Text(String::new()),
+                &SettingsChange::GesturesEnabled(false),
+            )
+            .expect("an empty file gives a rewrite");
+
+        assert!(rewrite.keep_invalid);
+        assert_eq!(rewrite.text, "{\"gesturesEnabled\": false}");
+    }
+
+    #[test]
+    fn change_is_built_on_the_file_and_not_on_what_was_loaded() {
+        let mut loader = Loader::new();
+        loader
+            .load(text("{\"directionTolerance\": 30}"))
+            .expect("the first load gives a configuration");
+
+        let rewrite = loader
+            .edit(
+                &FileState::Text("{\"directionTolerance\": 40}".to_owned()),
+                &SettingsChange::GesturesEnabled(false),
+            )
+            .expect("a readable file gives a rewrite");
+
+        assert!(!rewrite.keep_invalid);
+        assert_eq!(
+            rewrite.text,
+            "{\"gesturesEnabled\": false,\"directionTolerance\": 40}"
+        );
     }
 
     fn trigger_of(json: &str) -> (Trigger, Vec<(String, String)>) {

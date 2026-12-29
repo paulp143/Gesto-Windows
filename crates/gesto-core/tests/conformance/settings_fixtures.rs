@@ -1,6 +1,11 @@
 //! Every settings file Gesto ever wrote is read as an object, so none of them is rejected whole.
 
-use gesto_core::{FileState, Files, Loader, Trigger, TriggerButton};
+use std::collections::HashMap;
+
+use gesto_core::{
+    BoundAction, FileState, Files, Gesture, Loader, Rgb, RowState, TrailColor, TrailLook, Trigger,
+    TriggerButton, windows_shortcut,
+};
 
 use crate::support;
 
@@ -76,5 +81,88 @@ fn trigger_fixtures_give_the_expected_trigger() {
             }
             _ => assert_eq!(loaded.configuration.trigger, Trigger::default(), "{name}"),
         }
+    }
+}
+
+/// The settings window calls exactly those gestures active that the background process carries
+/// out.
+#[test]
+fn active_rows_of_the_view_are_the_gestures_that_run() {
+    for file in support::json_files(SETTINGS) {
+        let (loader, loaded) = Loader::start(Files {
+            settings: FileState::Text(support::read(&file)),
+            profiles: Vec::new(),
+        });
+
+        let shown: HashMap<Gesture, BoundAction> = loader
+            .view()
+            .gestures
+            .into_iter()
+            .filter(|row| row.state == RowState::Active)
+            .filter_map(|row| row.action.map(|action| (row.gesture, action)))
+            .collect();
+        let running: HashMap<Gesture, BoundAction> = loaded
+            .configuration
+            .engine
+            .catalog
+            .bindings_for(None)
+            .iter()
+            .filter(|(_, action)| match action {
+                BoundAction::BuiltIn(action) => windows_shortcut(*action).is_some(),
+                BoundAction::Custom(custom) => custom.keys.is_sendable(),
+                BoundAction::System(_) | BoundAction::ActivateApp(_) => false,
+            })
+            .map(|(gesture, action)| (gesture.clone(), action.clone()))
+            .collect();
+
+        assert_eq!(shown, running, "{}", file.display());
+    }
+}
+
+/// The look of the trail that each settings fixture of Gesto gives. The effects exist since
+/// version 1.1.0.
+#[test]
+fn trail_fixtures_give_the_expected_look() {
+    let styled = TrailLook {
+        width: 7,
+        color: TrailColor::Custom(Rgb {
+            red: 0x35,
+            green: 0x84,
+            blue: 0xE4,
+        }),
+        ..TrailLook::default()
+    };
+    for file in support::json_files(SETTINGS) {
+        let name = file
+            .file_name()
+            .expect("a fixture has a name")
+            .to_string_lossy()
+            .into_owned();
+        let (loader, loaded) = Loader::start(Files {
+            settings: FileState::Text(support::read(&file)),
+            profiles: Vec::new(),
+        });
+
+        let expected = match name.as_str() {
+            "settings-v0.0.4-defaults.json" | "settings-v0.7.0-defaults.json" => {
+                TrailLook::default()
+            }
+            "settings-v1.1.0.json" | "settings-v1.4.0.json" | "settings-v1.5.0.json" => TrailLook {
+                arrow: false,
+                arrow_percent: 150,
+                ..styled
+            },
+            _ => styled,
+        };
+        assert_eq!(loaded.configuration.trail, expected, "{name}");
+        assert_eq!(loader.view().trail, expected, "{name}");
+        assert!(
+            loaded
+                .report
+                .problems()
+                .iter()
+                .all(|problem| !problem.place.starts_with("trail")),
+            "{name}"
+        );
     }
 }

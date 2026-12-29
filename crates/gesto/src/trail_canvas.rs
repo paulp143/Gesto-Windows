@@ -271,7 +271,7 @@ impl Drop for Surface {
 
 #[cfg(test)]
 mod tests {
-    use gesto_core::TrailPlanner;
+    use gesto_core::{TrailLook, TrailPlanner};
     use windows::Win32::Graphics::Gdi::{
         BITMAP, GdiFlush, GetCurrentObject, GetObjectW, OBJ_BITMAP,
     };
@@ -308,8 +308,17 @@ mod tests {
 
     impl<'a> Stroke<'a> {
         fn new(renderer: &'a TrailRenderer, scale: f64, start: GesturePoint) -> Self {
+            Self::with_look(renderer, scale, start, &TrailLook::default())
+        }
+
+        fn with_look(
+            renderer: &'a TrailRenderer,
+            scale: f64,
+            start: GesturePoint,
+            look: &TrailLook,
+        ) -> Self {
             Self {
-                planner: TrailPlanner::new(DISPLAY, scale, start),
+                planner: TrailPlanner::new(DISPLAY, scale, start, look),
                 canvas: TrailCanvas::new(renderer, COLOR).expect("the canvas is created"),
                 shown: None,
             }
@@ -495,5 +504,40 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_line_is_as_wide_as_the_look_says() {
+        let renderer = renderer();
+        for width in [1, 12] {
+            let look = TrailLook {
+                width,
+                ..TrailLook::default()
+            };
+            let start = point(-2000.0, 100.0);
+            let mut stroke = Stroke::with_look(&renderer, 1.0, start, &look);
+
+            // Half a pixel down, so that a line of one pixel fills exactly one row.
+            stroke.draw(&[point(-1990.0, 100.5), point(-1700.0, 100.5)]);
+
+            let rows = stroke.covered_rows(-1850);
+            assert!(rows.abs_diff(width as usize) <= 1, "{rows} rows at {width}");
+            assert!(rows > 0);
+        }
+    }
+
+    #[test]
+    fn a_look_without_an_arrow_paints_none() {
+        let renderer = renderer();
+        let look = TrailLook {
+            arrow: false,
+            ..TrailLook::default()
+        };
+        let mut stroke = Stroke::with_look(&renderer, 1.0, point(-2000.0, 100.0), &look);
+
+        stroke.draw(&[point(-1900.0, 100.0)]);
+
+        assert_eq!(stroke.pixel(-1908, 100), OPAQUE);
+        assert_eq!(stroke.pixel(-1908, 94), TRANSPARENT);
     }
 }

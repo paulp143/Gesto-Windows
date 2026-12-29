@@ -6,8 +6,13 @@ Gesto for Windows reads its settings from `settings.json` in the Gesto folder:
 %APPDATA%\Gesto
 ```
 
-The folder is created when Gesto starts. `settings.json` is not created by Gesto, so a missing
-file means the defaults. Gesto writes `settings.json` only to save the pause.
+The easiest way to change settings is the settings window: choose **Settings…** in the tray menu.
+It changes only what you change there. Everything else in the file stays as it is, including
+entries that this version does not know.
+
+The folder is created when Gesto starts. `settings.json` is created with the first change, so a
+missing file means the defaults. If the file is broken when something is saved, the broken text is
+kept as `settings.json.invalid`.
 
 Every start, and every later load, writes `load-report.txt` next to it. The report lists what
 Gesto skipped, replaced or ignored, one line per problem, with the file, the place and the reason.
@@ -162,6 +167,28 @@ integer from 5 to 80, the default is 20. Values outside the range are clamped.
 }
 ```
 
+### Look of the trail
+
+`trailStyle` and `trailEffects` set how the line of a gesture looks. A change applies from the next
+stroke on.
+
+| Field | Meaning | Default |
+|---|---|---|
+| `trailStyle.width` | Width of the line in pixels, 1 to 12 | 4 |
+| `trailStyle.color` | `"accent"` for the accent color of Windows, or a color such as `"#3584E4"` | `"accent"` |
+| `trailEffects.arrow` | Whether an arrow shows the direction | `true` |
+| `trailEffects.arrowSize` | Size of the arrow in percent, 50 to 200 | 100 |
+
+Numbers are rounded, and values outside the range are clamped. `trailEffects.glow` is ignored,
+because the trail has no glow on Windows.
+
+```json
+{
+  "trailStyle": { "width": 6, "color": "#3584E4" },
+  "trailEffects": { "arrowSize": 150 }
+}
+```
+
 ### Trigger
 
 `gestureTrigger` chooses the mouse button that starts a gesture. The default is the right button.
@@ -201,9 +228,9 @@ the next press on.
 
 ### Pause
 
-`gesturesEnabled` is `false` to pause gestures. The pause from the tray menu writes this key, so
-the pause survives a restart. A change of the key in the file takes effect at once, and an
-unchanged key does not undo a pause that could not be saved. If the file cannot be written, Gesto
+`gesturesEnabled` is `false` to pause gestures. The pause from the tray menu and the switch in the
+settings window write this key, so the pause survives a restart. A change of the key in the file
+takes effect at once, and an unchanged key does not undo a pause that could not be saved. If the file cannot be written, Gesto
 shows a message, and the pause lasts until Gesto quits.
 
 ## Changes take effect at once

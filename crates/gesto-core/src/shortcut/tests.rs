@@ -178,3 +178,65 @@ fn letters_and_digits_with_one_modifier_are_sendable() {
         assert!(keys.is_sendable(), "{key}");
     }
 }
+
+#[test]
+fn a_recorded_key_press_becomes_a_shortcut_or_says_why_not() {
+    let control = ShortcutModifiers {
+        control: true,
+        ..ShortcutModifiers::default()
+    };
+    let alt = ShortcutModifiers {
+        option: true,
+        ..ShortcutModifiers::default()
+    };
+    let alt_gr = ShortcutModifiers {
+        option: true,
+        ..control
+    };
+    let letter = Some(ShortcutKey::Character('c'));
+    let tab = Some(ShortcutKey::Special(SpecialKey::Tab));
+    let left = Some(ShortcutKey::Special(SpecialKey::LeftArrow));
+
+    assert!(KeyCombination::recorded(letter, control).is_ok());
+    assert!(KeyCombination::recorded(left, alt).is_ok());
+    for (key, modifiers, problem) in [
+        (None, control, ShortcutProblem::UnsupportedKey),
+        (
+            letter,
+            ShortcutModifiers::default(),
+            ShortcutProblem::NeedsControl,
+        ),
+        (letter, alt, ShortcutProblem::NeedsControl),
+        (
+            tab,
+            ShortcutModifiers::default(),
+            ShortcutProblem::NeedsControl,
+        ),
+        (
+            Some(ShortcutKey::Character('-')),
+            control,
+            ShortcutProblem::Punctuation,
+        ),
+        (letter, alt_gr, ShortcutProblem::AltGr),
+    ] {
+        assert_eq!(KeyCombination::recorded(key, modifiers), Err(problem));
+    }
+}
+
+#[test]
+fn modifier_names_are_those_that_are_read() {
+    let modifiers = ShortcutModifiers {
+        command: true,
+        shift: true,
+        option: true,
+        control: true,
+    };
+
+    let names = modifiers.names();
+
+    assert_eq!(names, ["command", "control", "option", "shift"]);
+    for name in names {
+        assert!(ShortcutModifiers::named(name).is_some(), "{name}");
+    }
+    assert!(ShortcutModifiers::default().names().is_empty());
+}

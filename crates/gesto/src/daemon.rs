@@ -8,15 +8,13 @@ use std::thread;
 
 use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
-    Loader, Platform, PlatformError, PointerEvent, TriggerButton, TriggerModifiers,
+    Loader, Platform, PlatformError, PointerEvent, SettingsChange, TriggerButton, TriggerModifiers,
 };
 use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{Error, HRESULT, HSTRING, Result, h, w};
+use windows::core::{Error, HRESULT, Result, h};
 
 use crate::autostart::Autostart;
 use crate::folder_watch::FolderWatch;
@@ -25,12 +23,14 @@ use crate::hook::MouseHook;
 use crate::input_queue::{InputQueue, Phase, RawEvent};
 use crate::pause::PauseState;
 use crate::retry::Retry;
-use crate::settings_folder::SettingsFolder;
+use crate::settings_folder::{SettingsFolder, error_code};
+use crate::settings_process;
 use crate::single_instance::SingleInstance;
 use crate::trail_overlay::TrailOverlay;
 use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
-use crate::{display, foreground, keyboard, mouse};
+use crate::ui_language::ui_language;
+use crate::{display, foreground, keyboard, message_box, mouse};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -39,8 +39,7 @@ pub static INPUT: InputQueue = InputQueue::new();
 /// Runs until the process is asked to quit. A failure is shown in a message box, because the
 /// process has no console.
 pub fn run() -> ExitCode {
-    // SAFETY: Has no preconditions.
-    let language = Language::from_ui_language(unsafe { GetUserDefaultUILanguage() });
+    let language = ui_language();
     match start(language) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -62,6 +61,8 @@ fn start(language: Language) -> Result<()> {
     // Before the hook is told about recognition: from then on it swallows every right click, so a
     // slow start of the overlay would hold the button up. Without an overlay gestures still work.
     let trail = TrailOverlay::start();
+    // Recognition takes the overlay with it, and this handle passes on how the trail looks.
+    let trail_look = trail.clone();
     // The folder is watched before it is read, so that a change in between is not lost.
     let folder = SettingsFolder::locate().ok();
     let mut watch = folder
@@ -73,6 +74,9 @@ fn start(language: Language) -> Result<()> {
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
     INPUT.set_trigger(loaded.configuration.trigger);
+    if let Some(overlay) = &trail_look {
+        overlay.set_look(loaded.configuration.trail);
+    }
     let mut foreground = ForegroundWatch::new();
     foreground.set_excluded(loaded.configuration.excluded_apps.clone());
     let mut pause = PauseState::new(gestures_enabled);
@@ -115,6 +119,11 @@ fn start(language: Language) -> Result<()> {
     ) {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
+            TrayEvent::Command(Command::OpenSettings) => {
+                if let Err(error) = settings_process::open() {
+                    report(Failure::OpenSettings, &win32_error(error), language);
+                }
+            }
             TrayEvent::Command(Command::OpenSettingsFolder) => {
                 // The watch is set up again, because the folder may have been deleted.
                 restore_watch(folder.as_ref(), &mut watch, &mut tray);
@@ -167,6 +176,9 @@ fn start(language: Language) -> Result<()> {
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
                     INPUT.set_trigger(loaded.configuration.trigger);
+                    if let Some(overlay) = &trail_look {
+                        overlay.set_look(loaded.configuration.trail);
+                    }
                     foreground.set_excluded(loaded.configuration.excluded_apps.clone());
                     // A changed value of gesturesEnabled changes the running state, an unchanged
                     // one does not, so a pause that could not be saved stays in effect.
@@ -235,21 +247,14 @@ fn save_pause(folder: Option<&SettingsFolder>, loader: &Loader, enabled: bool) -
     let folder = folder.ok_or_else(not_saved)?;
     let files = folder.read();
     let rewrite = loader
-        .rewrite(&files.settings, enabled)
-        .ok_or_else(not_saved)?;
+        .edit(&files.settings, &SettingsChange::GesturesEnabled(enabled))
+        .map_err(|_| not_saved())?;
     folder.save(&rewrite).map_err(win32_error)
 }
 
-/// The Windows error of an I/O error that came from a Windows call, or a generic failure. The
-/// code is wrapped the way the `HRESULT_FROM_WIN32` macro does it.
+/// The Windows error of an I/O error that came from a Windows call, or a generic failure.
 fn win32_error(error: io::Error) -> Error {
-    match error.raw_os_error() {
-        Some(code) if code > 0 => {
-            const FACILITY_WIN32: i32 = 0x8007_0000_u32 as i32;
-            Error::from_hresult(HRESULT(FACILITY_WIN32 | (code & 0xFFFF)))
-        }
-        _ => Error::from_hresult(E_FAIL),
-    }
+    Error::from_hresult(HRESULT(error_code(&error)))
 }
 
 /// Writes the load report. A report that cannot be written changes nothing else.
@@ -280,7 +285,7 @@ fn apply(
         Command::DisableAutostart => autostart
             .disable()
             .map_err(|error| (Failure::Autostart, error))?,
-        Command::Quit | Command::OpenSettingsFolder => {}
+        Command::Quit | Command::OpenSettings | Command::OpenSettingsFolder => {}
     }
     Ok(())
 }
@@ -367,9 +372,7 @@ fn pointer_event(event: RawEvent) -> PointerEvent {
 }
 
 fn report(failure: Failure, error: &Error, language: Language) {
-    let text = HSTRING::from(failure_text(failure, error.code().0, language));
-    // SAFETY: Both texts are zero-terminated and outlive the call.
-    unsafe { MessageBoxW(None, &text, w!("Gesto"), MB_OK | MB_ICONERROR) };
+    message_box::show_error(&failure_text(failure, error.code().0, language));
 }
 
 #[cfg(test)]
@@ -378,6 +381,7 @@ mod tests {
 
     use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
+    use windows::core::HSTRING;
 
     use super::*;
 

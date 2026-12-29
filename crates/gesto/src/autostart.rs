@@ -2,20 +2,26 @@
 //! that could disagree with it.
 
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE, HANDLE,
+};
 use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_NOEXPAND, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-    RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_SZ, RRF_NOEXPAND,
+    RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegGetValueW, RegNotifyChangeKeyValue,
+    RegOpenKeyExW, RegSetKeyValueW,
 };
+use windows::Win32::System::Threading::CreateEventW;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 /// Windows starts what the current user has listed here.
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// The name of the value that belongs to Gesto.
 const VALUE: PCWSTR = w!("Gesto");
+/// The background process, which the entry starts.
+const PROGRAM: &str = "gesto.exe";
 /// The longest command that Windows runs from the Run key, in UTF-16 units.
 const MAX_COMMAND: usize = 260;
 
@@ -31,6 +37,13 @@ impl Autostart {
     /// The entry for the running program.
     pub fn for_this_program() -> Result<Self> {
         Ok(Self::new(RUN_KEY, &std::env::current_exe()?))
+    }
+
+    /// The entry for the background process in the folder of the running program. Fails if it is
+    /// not there, because the entry would start nothing.
+    pub fn for_gesto() -> Result<Self> {
+        let program = gesto_beside(&std::env::current_exe()?)?;
+        Ok(Self::new(RUN_KEY, &program))
     }
 
     /// The entry under `key` of the current user that starts `executable`.
@@ -108,15 +121,91 @@ impl Autostart {
     }
 }
 
+/// The background process in the folder of `program`.
+fn gesto_beside(program: &Path) -> Result<PathBuf> {
+    let gesto = program.with_file_name(PROGRAM);
+    if gesto.is_file() {
+        Ok(gesto)
+    } else {
+        Err(ERROR_FILE_NOT_FOUND.into())
+    }
+}
+
+/// A change notification for the entries that start at login. The handle is signaled once after a
+/// change, and again only after `rearm`.
+pub struct AutostartWatch {
+    key: HKEY,
+    changed: HANDLE,
+}
+
+impl AutostartWatch {
+    /// Watches the key that Windows reads at login.
+    pub fn new() -> Result<Self> {
+        Self::on(RUN_KEY)
+    }
+
+    /// Watches `key` of the current user. Fails if it does not exist.
+    pub fn on(key: &str) -> Result<Self> {
+        let name = HSTRING::from(key);
+        // SAFETY: Has no preconditions. The event resets itself after a wait, and `Drop` closes it.
+        let changed = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }?;
+        let mut watch = Self {
+            key: HKEY::default(),
+            changed,
+        };
+        // SAFETY: The name is zero-terminated, and the key is written to a live field. `Drop`
+        // closes it.
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &name, None, KEY_NOTIFY, &mut watch.key) }
+            .ok()?;
+        watch.rearm()?;
+        Ok(watch)
+    }
+
+    /// The handle to wait on.
+    pub fn handle(&self) -> HANDLE {
+        self.changed
+    }
+
+    /// Waits for the next change.
+    pub fn rearm(&self) -> Result<()> {
+        // SAFETY: Key and event are open until `Drop`. The call returns at once and signals the
+        // event later.
+        unsafe {
+            RegNotifyChangeKeyValue(
+                self.key,
+                false,
+                REG_NOTIFY_CHANGE_LAST_SET,
+                Some(self.changed),
+                true,
+            )
+        }
+        .ok()
+    }
+}
+
+impl Drop for AutostartWatch {
+    fn drop(&mut self) {
+        if !self.key.is_invalid() {
+            // SAFETY: The key was opened by `on` and is closed only here. It goes first, because
+            // closing it signals the event.
+            let _ = unsafe { RegCloseKey(self.key) };
+        }
+        // SAFETY: The event was created by `on` and is closed only here.
+        let _ = unsafe { CloseHandle(self.changed) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
-    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE};
+    use windows::Win32::Foundation::{
+        ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE, WAIT_OBJECT_0,
+    };
     use windows::Win32::System::Registry::{
         HKEY_CURRENT_USER, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RRF_NOEXPAND,
         RRF_RT_ANY, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
     };
+    use windows::Win32::System::Threading::WaitForSingleObject;
     use windows::core::{HSTRING, w};
 
     use super::*;
@@ -388,5 +477,74 @@ mod tests {
         assert_eq!(error.code(), ERROR_FILENAME_EXCED_RANGE.to_hresult());
         assert!(!autostart.is_enabled());
         assert_eq!(key.read(), None);
+    }
+
+    /// A folder for one test, removed again when dropped.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("gesto-autostart-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("the temporary folder can be created");
+            Self(path)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn gesto_is_found_next_to_the_settings_program() {
+        let folder = Folder::new("beside");
+        let gesto = folder.0.join("gesto.exe");
+        std::fs::write(&gesto, "").expect("the file is written");
+
+        let found = gesto_beside(&folder.0.join("gesto-settings.exe"));
+
+        assert_eq!(found.expect("gesto.exe is there"), gesto);
+    }
+
+    #[test]
+    fn without_gesto_next_to_it_there_is_no_entry() {
+        let folder = Folder::new("alone");
+
+        let error =
+            gesto_beside(&folder.0.join("gesto-settings.exe")).expect_err("gesto.exe is missing");
+
+        assert_eq!(error.code(), ERROR_FILE_NOT_FOUND.to_hresult());
+    }
+
+    /// Waits up to `millis` for the watch, and tells whether it was signaled.
+    fn signaled(watch: &AutostartWatch, millis: u32) -> bool {
+        // SAFETY: The handle is open for as long as `watch` lives, and the wait is time limited.
+        (unsafe { WaitForSingleObject(watch.handle(), millis) }) == WAIT_OBJECT_0
+    }
+
+    #[test]
+    fn every_change_of_the_entry_signals_the_watch() {
+        let key = TestKey::new("watch");
+        let autostart = key.autostart(EXECUTABLE);
+        autostart.enable().expect("the entry is written");
+        let watch = AutostartWatch::on(&key.0).expect("the key is watched");
+        assert!(!signaled(&watch, 200));
+
+        autostart.disable().expect("the entry is removed");
+        assert!(signaled(&watch, 3_000));
+
+        watch.rearm().expect("the watch is armed again");
+        autostart.enable().expect("the entry is written again");
+        assert!(signaled(&watch, 3_000));
+    }
+
+    #[test]
+    fn key_that_does_not_exist_cannot_be_watched() {
+        let key = TestKey::new("watch-missing");
+
+        assert!(AutostartWatch::on(&key.0).is_err());
     }
 }

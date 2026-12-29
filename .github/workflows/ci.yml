@@ -58,7 +58,7 @@ jobs:
     # windows-latest so a label move cannot change the SDK under the platform layer.
     name: Windows (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       GESTO_REFERENCE_DIR: ${{ github.workspace }}/gesto-reference
     strategy:
@@ -112,15 +112,42 @@ jobs:
       - name: Build release
         run: cargo build --workspace --release --locked
 
-      - name: Report release binary size
+      - name: Report release binary sizes
         run: |
-          echo "gesto.exe (${{ matrix.target }}): $(wc -c < target/release/gesto.exe) bytes" >> "$GITHUB_STEP_SUMMARY"
+          for program in gesto gesto-settings; do
+            echo "$program.exe (${{ matrix.target }}): $(wc -c < "target/release/$program.exe") bytes" >> "$GITHUB_STEP_SUMMARY"
+          done
 
-      # For manual checks on real Windows; the hook and SendInput have no automatic seam.
-      - name: Upload gesto.exe
+      # The settings window has a limit of its own (docs/einstellungsfenster.md).
+      - name: Check the size of the settings program
+        run: |
+          size=$(wc -c < target/release/gesto-settings.exe)
+          limit=$((10 * 1024 * 1024))
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::gesto-settings.exe has $size bytes, the limit is $limit"
+            exit 1
+          fi
+
+      # The runners draw without a graphics card, so these numbers only show changes. A failure is
+      # part of the table and does not fail the job.
+      - name: Measure the settings window
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./scripts/measure-settings.ps1 -Program target/release/gesto-settings.exe |
+            Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      # For manual checks on real Windows; the hook and SendInput have no automatic seam. The
+      # programs lie side by side, because the tray looks for the settings window next to gesto.exe.
+      - name: Collect the programs
+        run: |
+          mkdir package
+          cp target/release/gesto.exe target/release/gesto-settings.exe scripts/measure-settings.ps1 package/
+
+      - name: Upload the programs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gesto-${{ matrix.target }}
-          path: target/release/gesto.exe
+          path: package/
           if-no-files-found: error
           retention-days: 14

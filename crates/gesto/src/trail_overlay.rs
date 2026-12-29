@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Duration;
 
-use gesto_core::{GesturePoint, TrailPlanner};
+use gesto_core::{GesturePoint, TrailColor, TrailLook, TrailPlanner};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -27,7 +27,8 @@ const HIDE_TIMEOUT: Duration = Duration::from_millis(50);
 const WAKE: u32 = WM_APP;
 
 /// The trail on screen. Drawing happens on a thread of its own that lives as long as the process.
-#[derive(Debug)]
+/// Clones speak to the same thread.
+#[derive(Clone, Debug)]
 pub struct TrailOverlay {
     thread: u32,
     mailbox: Arc<TrailMailbox>,
@@ -63,6 +64,11 @@ impl TrailOverlay {
     pub fn hide(&self) {
         // Without a confirmation the action runs anyway.
         self.hide_within(HIDE_TIMEOUT);
+    }
+
+    /// Sets how the trail looks from the next stroke on. Nothing has to be woken for that.
+    pub fn set_look(&self, look: TrailLook) {
+        self.mailbox.set_look(look);
     }
 
     /// `true` once the overlay confirms that the trail is gone, `false` after `timeout`.
@@ -115,7 +121,7 @@ fn run(mailbox: &TrailMailbox, ready: Sender<u32>) {
             continue;
         }
         match mailbox.take(&mut points) {
-            Request::Draw => trail.draw(&renderer, &points),
+            Request::Draw => trail.draw(&renderer, mailbox, &points),
             Request::Hide => {
                 trail = Trail::Idle;
                 mailbox.confirm_hidden();
@@ -136,14 +142,19 @@ enum Trail<'a> {
 
 impl<'a> Trail<'a> {
     /// Adds points. The first point of a stroke is where the button was pressed.
-    fn draw(&mut self, renderer: &'a TrailRenderer, points: &[GesturePoint]) {
+    fn draw(
+        &mut self,
+        renderer: &'a TrailRenderer,
+        mailbox: &TrailMailbox,
+        points: &[GesturePoint],
+    ) {
         let mut rest = points;
         if matches!(self, Self::Idle) {
             let Some((&start, others)) = points.split_first() else {
                 return;
             };
             rest = others;
-            *self = match Stroke::begin(renderer, start) {
+            *self = match Stroke::begin(renderer, start, mailbox.look()) {
                 Some(stroke) => Self::Drawing(Box::new(stroke)),
                 None => Self::Failed,
             };
@@ -164,12 +175,16 @@ struct Stroke<'a> {
 }
 
 impl<'a> Stroke<'a> {
-    /// Takes display and color from the moment the stroke starts; both hold until it ends.
-    fn begin(renderer: &'a TrailRenderer, start: GesturePoint) -> Option<Self> {
+    /// Takes display, color and look from the moment the stroke starts; they hold until it ends.
+    fn begin(renderer: &'a TrailRenderer, start: GesturePoint, look: TrailLook) -> Option<Self> {
         let display = display_at(start.x as i32, start.y as i32)?;
+        let color = match look.color {
+            TrailColor::Accent => accent_color(),
+            TrailColor::Custom(color) => color,
+        };
         Some(Self {
-            planner: TrailPlanner::new(display.bounds, display.scale, start),
-            canvas: TrailCanvas::new(renderer, accent_color()).ok()?,
+            planner: TrailPlanner::new(display.bounds, display.scale, start, &look),
+            canvas: TrailCanvas::new(renderer, color).ok()?,
             window: LayeredWindow::new().ok()?,
         })
     }
