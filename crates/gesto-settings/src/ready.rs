@@ -27,7 +27,7 @@ impl Ready {
         gestures: true,
         shortcuts: true,
         blocked: true,
-        apps: false,
+        apps: true,
         appearance: false,
     };
 }
