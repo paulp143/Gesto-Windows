@@ -11,7 +11,7 @@ use crate::settings_view::{self, SettingsView};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
     Problem, ProfileError, ProfileSection, RecognizerConfiguration, TrailLook, Trigger,
-    decode_profile, start_set, windows_shortcut,
+    decode_profile, start_set, windows_effect,
 };
 
 const FILE: &str = "settings.json";
@@ -284,7 +284,7 @@ fn dead_bindings(file: &str, profile: &ActionProfile) -> Vec<Problem> {
             BoundAction::Custom(custom) if !custom.keys.is_sendable() => {
                 Some("shortcut cannot be sent by Windows")
             }
-            BoundAction::BuiltIn(action) if windows_shortcut(*action).is_none() => {
+            BoundAction::BuiltIn(action) if windows_effect(*action).is_none() => {
                 Some(NO_WINDOWS_SHORTCUT)
             }
             _ => None,

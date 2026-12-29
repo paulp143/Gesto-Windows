@@ -331,6 +331,14 @@ impl Platform for Win32Platform {
         keyboard::mask_menu();
     }
 
+    fn close_window(&mut self) -> std::result::Result<(), PlatformError> {
+        foreground::close_foreground_window().map_err(|_| PlatformError)
+    }
+
+    fn open_gesto_settings(&mut self) -> std::result::Result<(), PlatformError> {
+        settings_process::open().map_err(|_| PlatformError)
+    }
+
     fn replay_click(
         &mut self,
         button: TriggerButton,

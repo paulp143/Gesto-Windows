@@ -1,4 +1,4 @@
-use crate::Direction::{self, Left, Right, Up};
+use crate::Direction::{self, Down, Left, Right, Up};
 use crate::{
     ActionBindings, BoundAction, Gesture, GestureAction, KeyCombination, ShortcutKey,
     ShortcutModifiers, SpecialKey,
@@ -22,16 +22,30 @@ const ALT: ShortcutModifiers = ShortcutModifiers {
     control: false,
 };
 
+/// What Windows does to carry out an action.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WindowsEffect {
+    /// Send this shortcut to the frontmost app.
+    Shortcut(KeyCombination),
+    /// Close the frontmost window, like its close button does.
+    CloseWindow,
+    /// Open the settings of Gesto.
+    OpenGestoSettings,
+}
+
 /// The global gestures Gesto for Windows ships with. Every action in it has a
-/// [`windows_shortcut`].
+/// [`windows_effect`].
 pub fn start_set() -> ActionBindings {
-    let gestures: [(&[Direction], GestureAction); 6] = [
+    let gestures: [(&[Direction], GestureAction); 9] = [
         (&[Left], GestureAction::Back),
         (&[Right], GestureAction::Forward),
         (&[Up, Left], GestureAction::Undo),
         (&[Up, Right], GestureAction::Redo),
         (&[Left, Right], GestureAction::CloseTab),
         (&[Right, Left], GestureAction::ReopenTab),
+        (&[Up, Down], GestureAction::OpenSettings),
+        (&[Down, Right], GestureAction::CloseWindow),
+        (&[Right, Down, Left, Up], GestureAction::OpenGestoSettings),
     ];
     ActionBindings::new(gestures.map(|(directions, action)| {
         (
@@ -41,7 +55,16 @@ pub fn start_set() -> ActionBindings {
     }))
 }
 
-/// The usual Windows shortcut of an action, `None` if this version cannot carry it out.
+/// How Windows carries out an action, `None` if this version cannot.
+pub fn windows_effect(action: GestureAction) -> Option<WindowsEffect> {
+    match action {
+        GestureAction::CloseWindow => Some(WindowsEffect::CloseWindow),
+        GestureAction::OpenGestoSettings => Some(WindowsEffect::OpenGestoSettings),
+        _ => windows_shortcut(action).map(WindowsEffect::Shortcut),
+    }
+}
+
+/// The usual Windows shortcut of an action, `None` if it has none.
 pub fn windows_shortcut(action: GestureAction) -> Option<KeyCombination> {
     use GestureAction::*;
 
@@ -53,9 +76,10 @@ pub fn windows_shortcut(action: GestureAction) -> Option<KeyCombination> {
         Redo => (ShortcutKey::Character('y'), CONTROL),
         CloseTab => (ShortcutKey::Character('w'), CONTROL),
         ReopenTab => (ShortcutKey::Character('t'), CONTROL_SHIFT),
-        CloseWindow | HideApp | OpenSettings | OpenAppMenu | QuitApp | NewWindow | Save
-        | SaveAs | NewFolder | Rename | SelectAll | Copy | Paste | Cut | Italic | ToggleSidebar
-        | OpenHelp | Spotlight | Find | SwitchApp | Screenshot | OpenGestoSettings | SearchMenu
+        OpenSettings => (ShortcutKey::Character(','), CONTROL),
+        CloseWindow | HideApp | OpenAppMenu | QuitApp | NewWindow | Save | SaveAs | NewFolder
+        | Rename | SelectAll | Copy | Paste | Cut | Italic | ToggleSidebar | OpenHelp
+        | Spotlight | Find | SwitchApp | Screenshot | OpenGestoSettings | SearchMenu
         | AppFunctionMenu => return None,
     };
     KeyCombination::new(key, modifiers)
@@ -64,7 +88,6 @@ pub fn windows_shortcut(action: GestureAction) -> Option<KeyCombination> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Direction::Down;
 
     fn bound(directions: &[Direction]) -> Option<BoundAction> {
         start_set()
@@ -73,11 +96,11 @@ mod tests {
     }
 
     #[test]
-    fn binds_exactly_six_gestures_to_windows_shortcuts() {
+    fn binds_exactly_seven_gestures_to_windows_shortcuts() {
         use GestureAction::*;
         let left_arrow = ShortcutKey::Special(SpecialKey::LeftArrow);
         let right_arrow = ShortcutKey::Special(SpecialKey::RightArrow);
-        let expected: [(&[Direction], _, _, _); 6] = [
+        let expected: [(&[Direction], _, _, _); 7] = [
             (&[Left], Back, left_arrow, ALT),
             (&[Right], Forward, right_arrow, ALT),
             (&[Up, Left], Undo, ShortcutKey::Character('z'), CONTROL),
@@ -94,14 +117,41 @@ mod tests {
                 ShortcutKey::Character('t'),
                 CONTROL_SHIFT,
             ),
+            (
+                &[Up, Down],
+                OpenSettings,
+                ShortcutKey::Character(','),
+                CONTROL,
+            ),
         ];
 
-        assert_eq!(start_set().iter().count(), expected.len());
+        // The other two have no shortcut.
+        assert_eq!(start_set().iter().count(), expected.len() + 2);
         for (directions, action, key, modifiers) in expected {
             assert_eq!(bound(directions), Some(BoundAction::BuiltIn(action)));
             let shortcut = windows_shortcut(action).expect("the action has a shortcut");
             assert_eq!(shortcut.key(), key, "{action:?}");
             assert_eq!(shortcut.modifiers(), modifiers, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn binds_two_gestures_to_commands_of_windows() {
+        for (directions, action, effect) in [
+            (
+                &[Down, Right][..],
+                GestureAction::CloseWindow,
+                WindowsEffect::CloseWindow,
+            ),
+            (
+                &[Right, Down, Left, Up],
+                GestureAction::OpenGestoSettings,
+                WindowsEffect::OpenGestoSettings,
+            ),
+        ] {
+            assert_eq!(bound(directions), Some(BoundAction::BuiltIn(action)));
+            assert_eq!(windows_effect(action), Some(effect));
+            assert_eq!(windows_shortcut(action), None, "{action:?}");
         }
     }
 
@@ -117,7 +167,7 @@ mod tests {
             .filter(|&&action| windows_shortcut(action).is_some())
             .count();
 
-        assert_eq!(with_shortcut, 6);
+        assert_eq!(with_shortcut, 7);
         assert_eq!(windows_shortcut(GestureAction::QuitApp), None);
     }
 }

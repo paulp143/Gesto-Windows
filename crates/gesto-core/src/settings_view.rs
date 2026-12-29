@@ -7,7 +7,7 @@ use crate::bundled::bundled_profiles;
 use crate::settings::{AppEntry, Settings};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, CustomAction, Gesture, GestureAction,
-    KeyCombination, TrailLook, Trigger, start_set, windows_shortcut,
+    KeyCombination, TrailLook, Trigger, start_set, windows_effect,
 };
 
 /// The settings as a user sees them, defaults included.
@@ -156,7 +156,7 @@ pub(crate) fn rows(layered: Vec<Layered>, disabled: &[GestureAction]) -> Vec<Ges
 
 fn state(effect: Option<&BoundAction>, disabled: &[GestureAction]) -> RowState {
     match effect {
-        Some(BoundAction::BuiltIn(action)) if windows_shortcut(*action).is_some() => {
+        Some(BoundAction::BuiltIn(action)) if windows_effect(*action).is_some() => {
             if disabled.contains(action) {
                 RowState::SwitchedOff
             } else {
@@ -284,7 +284,7 @@ mod tests {
             assert!(view.file_is_usable);
             assert!(view.gestures_enabled);
             assert_eq!(view.direction_tolerance, 20);
-            assert_eq!(view.gestures.len(), 6);
+            assert_eq!(view.gestures.len(), 9);
             assert!(
                 view.gestures
                     .iter()
@@ -355,7 +355,7 @@ mod tests {
         let view =
             view_of(r#"{"globalBindingOverrides": [{"gesture": ["left"], "removed": true}]}"#);
 
-        assert_eq!(view.gestures.len(), 5);
+        assert_eq!(view.gestures.len(), 8);
     }
 
     #[test]

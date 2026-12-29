@@ -1,7 +1,7 @@
 use crate::{
     BoundAction, Gesture, GesturePoint, KeyCombination, PointerEvent, ProfileCatalog,
     RecognizerConfiguration, StrokeOutcome, StrokeTracker, TriggerButton, TriggerModifiers,
-    windows_shortcut,
+    WindowsEffect, windows_effect,
 };
 
 /// What the engine runs with: the bindings of every app and the recognizer.
@@ -29,6 +29,12 @@ pub trait Platform {
         keys: &KeyCombination,
         trigger: TriggerModifiers,
     ) -> Result<(), PlatformError>;
+
+    /// Closes the frontmost window, like its close button does.
+    fn close_window(&mut self) -> Result<(), PlatformError>;
+
+    /// Opens the settings of Gesto.
+    fn open_gesto_settings(&mut self) -> Result<(), PlatformError>;
 
     /// Repeats the click of `button` that was held back until the stroke was over.
     fn replay_click(
@@ -147,25 +153,31 @@ impl<P: Platform> Engine<P> {
 
     fn perform(&mut self, gesture: &Gesture) -> Outcome {
         let app = self.platform.foreground_app();
-        let built_in;
-        let keys = match self.catalog.bindings_for(app.as_deref()).get(gesture) {
-            Some(BoundAction::Custom(action)) => Some(&action.keys),
-            Some(BoundAction::BuiltIn(action)) => {
-                built_in = windows_shortcut(*action);
-                built_in.as_ref()
+        let trigger = self.stroke_modifiers;
+        let effect = match self.catalog.bindings_for(app.as_deref()).get(gesture) {
+            Some(BoundAction::Custom(action)) => {
+                let sent = self.platform.send_shortcut(&action.keys, trigger);
+                return outcome(sent, Outcome::Performed);
             }
+            Some(BoundAction::BuiltIn(action)) => windows_effect(*action),
             Some(BoundAction::System(_) | BoundAction::ActivateApp(_)) | None => None,
         };
-        match keys {
-            Some(keys) => {
-                let trigger = self.stroke_modifiers;
-                outcome(
-                    self.platform.send_shortcut(keys, trigger),
+        let result = match effect {
+            Some(WindowsEffect::Shortcut(keys)) => {
+                return outcome(
+                    self.platform.send_shortcut(&keys, trigger),
                     Outcome::Performed,
-                )
+                );
             }
-            None => Outcome::Unbound,
+            Some(WindowsEffect::CloseWindow) => self.platform.close_window(),
+            Some(WindowsEffect::OpenGestoSettings) => self.platform.open_gesto_settings(),
+            None => return Outcome::Unbound,
+        };
+        // No key is sent, so releasing Alt alone would open the menu bar.
+        if trigger.alt {
+            self.platform.mask_menu();
         }
+        outcome(result, Outcome::Performed)
     }
 }
 
@@ -228,6 +240,8 @@ mod tests {
         Send(KeyCombination),
         Click(TriggerButton, GesturePoint),
         MaskMenu,
+        CloseWindow,
+        OpenGestoSettings,
     }
 
     #[derive(Default)]
@@ -269,6 +283,14 @@ mod tests {
 
         fn mask_menu(&mut self) {
             self.calls.push(Call::MaskMenu);
+        }
+
+        fn close_window(&mut self) -> Result<(), PlatformError> {
+            self.record(Call::CloseWindow)
+        }
+
+        fn open_gesto_settings(&mut self) -> Result<(), PlatformError> {
+            self.record(Call::OpenGestoSettings)
         }
 
         fn replay_click(
@@ -349,6 +371,24 @@ mod tests {
             alt: false,
         },
     };
+
+    #[test]
+    fn a_command_is_carried_out_without_a_shortcut() {
+        for (directions, call) in [
+            (&[Down, Right][..], Call::CloseWindow),
+            (&[Right, Down, Left, Up], Call::OpenGestoSettings),
+        ] {
+            let mut platform = in_app("notepad.exe");
+
+            let outcome = draw(
+                &mut Engine::new(bundled_configuration(), &mut platform),
+                directions,
+            );
+
+            assert_eq!(outcome, Outcome::Performed);
+            assert_eq!(platform.calls, [Call::ForegroundApp, call]);
+        }
+    }
 
     #[test]
     fn the_trail_starts_where_the_button_was_pressed() {

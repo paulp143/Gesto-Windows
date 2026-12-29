@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use gesto_core::{
     ActionChoice, Direction, Gesture, GestureAction, GestureRow, KeyCombination, NewAction, Scope,
-    SettingsChange, SettingsView, windows_shortcut,
+    SettingsChange, SettingsView, windows_effect,
 };
 
 use crate::app::Shared;
@@ -276,7 +276,7 @@ impl GestureEditor {
         let language = shared.language;
         let built_in = GestureAction::ALL
             .iter()
-            .filter(|action| windows_shortcut(**action).is_some())
+            .filter(|action| windows_effect(**action).is_some())
             .map(|action| ActionChoice::BuiltIn(*action))
             .collect();
         let user = shared

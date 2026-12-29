@@ -1,11 +1,14 @@
 //! Finds out which app is in the foreground.
 
-use windows::Win32::Foundation::{CloseHandle, HWND};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-use windows::core::PWSTR;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SC_CLOSE,
+    WM_SYSCOMMAND,
+};
+use windows::core::{PWSTR, Result};
 
 /// Longest executable path that is read, in UTF-16 units.
 const PATH_CAPACITY: usize = 1024;
@@ -15,6 +18,33 @@ const PATH_CAPACITY: usize = 1024;
 pub fn foreground_app() -> Option<String> {
     // SAFETY: Has no preconditions.
     app_of(unsafe { GetForegroundWindow() })
+}
+
+/// Asks the foreground window to close, the way its close button does. The desktop and the
+/// taskbar are left alone, because closing them offers to shut Windows down.
+pub fn close_foreground_window() -> Result<()> {
+    // SAFETY: Has no preconditions.
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_invalid() || is_shell(window) {
+        return Ok(());
+    }
+    let command = WPARAM(SC_CLOSE as usize);
+    // SAFETY: Takes plain values. Posting does not wait for the window, and a window that is
+    // gone or belongs to an elevated program only yields an error.
+    unsafe { PostMessageW(Some(window), WM_SYSCOMMAND, command, LPARAM(0)) }
+}
+
+/// Whether `window` is the desktop or a taskbar.
+fn is_shell(window: HWND) -> bool {
+    let mut name = [0_u16; 32];
+    // SAFETY: The buffer is live. A window that is gone yields 0.
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    name.get(..length as usize).is_some_and(|name| {
+        matches!(
+            String::from_utf16_lossy(name).as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
+    })
 }
 
 /// The key of the app that owns `window`. `None` if the window does not exist or any step fails.

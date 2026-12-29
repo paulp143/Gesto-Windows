@@ -149,10 +149,13 @@ mod tests {
             [
                 Gesture::new([Left]),
                 Gesture::new([Right]),
+                Gesture::new([Up, Down]),
                 Gesture::new([Up, Left]),
                 Gesture::new([Up, Right]),
+                Gesture::new([Down, Right]),
                 Gesture::new([Left, Right]),
                 Gesture::new([Right, Left]),
+                Gesture::new([Right, Down, Left, Up]),
             ]
         );
     }
@@ -185,7 +188,7 @@ mod tests {
             Some(BoundAction::BuiltIn(GestureAction::Redo))
         );
         assert!(!rows.iter().any(|row| row.gesture == Gesture::new([Right])));
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 9);
     }
 
     #[test]
