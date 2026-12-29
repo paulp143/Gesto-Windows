@@ -1,7 +1,6 @@
 //! Reads `settings.json` field by field, as Gesto does. A faulty entry is skipped and reported,
 //! and the other entries still apply.
 
-use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value};
@@ -9,8 +8,9 @@ use serde_json::{Map, Value};
 use crate::load_report::describe;
 use crate::profile::{decode_gesture, decode_shortcut, trim, wrong_type};
 use crate::{
-    ActionBindings, BoundAction, CustomAction, Gesture, GestureAction, Problem, ProfileErrorReason,
-    SystemFunction, Trigger, TriggerButton, TriggerModifiers, windows_shortcut,
+    ActionChoice, BlockedApp, BoundAction, CustomAction, Gesture, GestureAction, LauncherApp,
+    Problem, ProfileErrorReason, SystemFunction, Trigger, TriggerButton, TriggerModifiers,
+    UserShortcut, windows_shortcut,
 };
 
 const FILE: &str = "settings.json";
@@ -35,54 +35,101 @@ const ACTION_KEYS: [&str; 6] = [
 ];
 
 /// What `settings.json` sets. Every field holds its default unless the file gives a valid value.
+/// Entries keep their place in the file, so that a change can find them again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Settings {
-    /// Gestures whose start binding is removed.
-    pub(crate) removed: HashSet<Gesture>,
-    /// Gestures that get a new action. Never overlaps with `removed`.
-    pub(crate) bindings: ActionBindings,
-    /// Built-in actions that trigger nothing, in every app.
-    pub(crate) disabled_actions: Vec<GestureAction>,
-    /// Smallest segment of a stroke that counts as a direction, in points.
-    pub(crate) direction_tolerance: u32,
     /// `false` while the user has paused gestures.
     pub(crate) gestures_enabled: bool,
-    /// The app-specific changes, in file order. A bundle identifier occurs once.
-    pub(crate) app_profiles: Vec<AppEntry>,
     /// The mouse button that starts a gesture.
     pub(crate) trigger: Trigger,
-    /// The bundle identifiers, in lower case, of the apps in which gestures are off.
-    pub(crate) excluded_apps: Vec<String>,
+    /// Smallest segment of a stroke that counts as a direction, in points.
+    pub(crate) direction_tolerance: u32,
+    /// Built-in actions that trigger nothing, in every app.
+    pub(crate) disabled_actions: Vec<GestureAction>,
+    /// The changes of the global gestures. A gesture occurs once.
+    pub(crate) changes: Vec<GestureEntry>,
+    /// The user's shortcuts. An id occurs once.
+    pub(crate) user_shortcuts: Vec<ShortcutEntry>,
+    /// The apps in which gestures are off, also those that are paused. An app occurs once.
+    pub(crate) blocked_apps: Vec<BlockedEntry>,
+    /// The app-specific changes. A bundle identifier occurs once.
+    pub(crate) app_profiles: Vec<AppEntry>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            removed: HashSet::new(),
-            bindings: ActionBindings::new([]),
-            disabled_actions: Vec::new(),
-            direction_tolerance: DEFAULT_DIRECTION_TOLERANCE,
             gestures_enabled: true,
-            app_profiles: Vec::new(),
             trigger: Trigger::default(),
-            excluded_apps: Vec::new(),
+            direction_tolerance: DEFAULT_DIRECTION_TOLERANCE,
+            disabled_actions: Vec::new(),
+            changes: Vec::new(),
+            user_shortcuts: Vec::new(),
+            blocked_apps: Vec::new(),
+            app_profiles: Vec::new(),
         }
     }
+}
+
+/// Where an entry stands in its array.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Position {
+    /// The entry that counts.
+    pub(crate) index: usize,
+    /// Later valid entries for the same thing, which do not count. Ascending.
+    pub(crate) repeats: Vec<usize>,
+}
+
+impl Position {
+    fn at(index: usize) -> Self {
+        Self {
+            index,
+            repeats: Vec::new(),
+        }
+    }
+}
+
+/// One entry that changes a gesture.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GestureEntry {
+    pub(crate) position: Position,
+    pub(crate) gesture: Gesture,
+    /// What it does.
+    pub(crate) change: Change,
+    /// The action it names, also if that does not exist.
+    pub(crate) choice: Option<ActionChoice>,
+    /// The action it asks for, also if Windows cannot carry it out.
+    pub(crate) shown: Option<BoundAction>,
+}
+
+/// One entry of `userShortcuts`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ShortcutEntry {
+    pub(crate) position: Position,
+    pub(crate) shortcut: UserShortcut,
+}
+
+/// One entry of `disabledApps`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BlockedEntry {
+    pub(crate) position: Position,
+    pub(crate) app: BlockedApp,
 }
 
 /// One entry of `appProfiles`: the changes of one app.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppEntry {
-    /// Position of the entry in `appProfiles`, for the report.
-    pub(crate) index: usize,
+    pub(crate) position: Position,
     /// The app's bundle identifier, trimmed.
     pub(crate) bundle_identifier: String,
+    /// The name to show, if the entry gives one.
+    pub(crate) name: Option<String>,
     /// `false` switches the app's file profile off, so the app uses the global gestures.
     pub(crate) enabled: bool,
     /// `true` removes the app's file profile, as if it were switched off.
     pub(crate) deleted: bool,
-    /// The changes, one per gesture. The first valid entry of a gesture wins.
-    pub(crate) changes: Vec<(Gesture, Change)>,
+    /// The changes. A gesture occurs once.
+    pub(crate) changes: Vec<GestureEntry>,
 }
 
 /// What an entry does to its gesture.
@@ -130,15 +177,25 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
     };
     let mut problems = Vec::new();
     let shortcuts = user_shortcuts(top.get("userShortcuts"), &mut problems);
-    let mut settings =
-        global_overrides(top.get("globalBindingOverrides"), &shortcuts, &mut problems);
-    settings.disabled_actions = disabled_actions(top.get("disabledActions"), &mut problems);
-    settings.direction_tolerance =
-        direction_tolerance(top.get("directionTolerance"), &mut problems);
-    settings.gestures_enabled = gestures_enabled(top.get("gesturesEnabled"), &mut problems);
-    settings.app_profiles = app_profiles(top.get("appProfiles"), &shortcuts, &mut problems);
-    settings.trigger = gesture_trigger(top.get("gestureTrigger"), &mut problems);
-    settings.excluded_apps = excluded_apps(top.get("disabledApps"), &mut problems);
+    let changes = gesture_changes(
+        top.get("globalBindingOverrides"),
+        "globalBindingOverrides",
+        "globalBindingOverrides",
+        &shortcuts,
+        false,
+        &mut problems,
+    );
+    // The fields are read in this order, which is the order of the report.
+    let settings = Settings {
+        changes,
+        disabled_actions: disabled_actions(top.get("disabledActions"), &mut problems),
+        direction_tolerance: direction_tolerance(top.get("directionTolerance"), &mut problems),
+        gestures_enabled: gestures_enabled(top.get("gesturesEnabled"), &mut problems),
+        app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
+        trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),
+        blocked_apps: blocked_apps(top.get("disabledApps"), &mut problems),
+        user_shortcuts: shortcuts,
+    };
     Ok((settings, problems))
 }
 
@@ -160,33 +217,43 @@ fn array_field<'a>(
     }
 }
 
-/// The shortcuts by their trimmed id. A repeated id keeps the first entry.
-fn user_shortcuts(
-    value: Option<&Value>,
-    problems: &mut Vec<Problem>,
-) -> HashMap<String, CustomAction> {
-    let mut shortcuts = HashMap::new();
+/// The shortcuts of the user. A repeated id keeps the first entry.
+fn user_shortcuts(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<ShortcutEntry> {
+    let mut entries: Vec<ShortcutEntry> = Vec::new();
     let Some(items) = array_field(value, "userShortcuts", problems) else {
-        return shortcuts;
+        return entries;
     };
     for (index, item) in items.iter().enumerate() {
         let place = format!("userShortcuts[{index}]");
-        match decode_user_shortcut(item) {
-            Err(fault) => problems.push(Problem::new(FILE, place, fault.text())),
-            Ok((id, _)) if shortcuts.contains_key(&id) => problems.push(Problem::new(
-                FILE,
-                place,
-                "id is repeated, the first entry is kept",
-            )),
-            Ok((id, action)) => {
-                shortcuts.insert(id, action);
+        let shortcut = match decode_user_shortcut(item) {
+            Ok(shortcut) => shortcut,
+            Err(fault) => {
+                problems.push(Problem::new(FILE, place, fault.text()));
+                continue;
             }
+        };
+        match entries
+            .iter_mut()
+            .find(|entry| entry.shortcut.id == shortcut.id)
+        {
+            Some(first) => {
+                first.position.repeats.push(index);
+                problems.push(Problem::new(
+                    FILE,
+                    place,
+                    "id is repeated, the first entry is kept",
+                ));
+            }
+            None => entries.push(ShortcutEntry {
+                position: Position::at(index),
+                shortcut,
+            }),
         }
     }
-    shortcuts
+    entries
 }
 
-fn decode_user_shortcut(item: &Value) -> Result<(String, CustomAction), Fault> {
+fn decode_user_shortcut(item: &Value) -> Result<UserShortcut, Fault> {
     let fields = item
         .as_object()
         .ok_or(Fault::Setting("entry is not an object"))?;
@@ -205,11 +272,21 @@ fn decode_user_shortcut(item: &Value) -> Result<(String, CustomAction), Fault> {
     if !keys.is_sendable() {
         return Err(Fault::Setting("shortcut cannot be sent by Windows"));
     }
-    let action = CustomAction {
+    Ok(UserShortcut {
+        id: id.to_owned(),
         title: title.to_owned(),
         keys,
-    };
-    Ok((id.to_owned(), action))
+    })
+}
+
+/// The `name` of an app. It is only shown, so one that cannot be used is no problem.
+fn display_name(fields: &Map<String, Value>) -> Option<String> {
+    fields
+        .get("name")
+        .and_then(Value::as_str)
+        .map(trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// A string field, trimmed. A missing field and one of the wrong type are reported differently.
@@ -223,36 +300,6 @@ fn text_field<'a>(fields: &'a Map<String, Value>, name: &'static str) -> Result<
     Ok(trim(text))
 }
 
-/// The global entries, as changes of the start set.
-fn global_overrides(
-    value: Option<&Value>,
-    shortcuts: &HashMap<String, CustomAction>,
-    problems: &mut Vec<Problem>,
-) -> Settings {
-    let mut settings = Settings::default();
-    let changes = gesture_changes(
-        value,
-        "globalBindingOverrides",
-        "globalBindingOverrides",
-        shortcuts,
-        false,
-        problems,
-    );
-    let mut bound = Vec::new();
-    for (gesture, change) in changes {
-        match change {
-            Change::Bind(action) => bound.push((gesture, action)),
-            Change::Remove | Change::Unsupported(_) => {
-                settings.removed.insert(gesture);
-            }
-            // Refused by `decode_override` outside of app profiles.
-            Change::ProfileShortcut(_) => {}
-        }
-    }
-    settings.bindings = ActionBindings::new(bound);
-    settings
-}
-
 /// The entries of a field of gesture changes. The first valid entry of a gesture wins. A faulty
 /// entry is reported and leaves the default of its gesture in place. `path` names the field in
 /// the report, and `in_app` allows `profileShortcut`, which only app profiles know.
@@ -260,25 +307,28 @@ fn gesture_changes(
     value: Option<&Value>,
     field: &'static str,
     path: &str,
-    shortcuts: &HashMap<String, CustomAction>,
+    shortcuts: &[ShortcutEntry],
     in_app: bool,
     problems: &mut Vec<Problem>,
-) -> Vec<(Gesture, Change)> {
+) -> Vec<GestureEntry> {
+    let mut entries: Vec<GestureEntry> = Vec::new();
     let Some(items) = array_field(value, field, problems) else {
-        return Vec::new();
+        return entries;
     };
-    let mut seen = HashSet::new();
-    let mut changes = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let place = format!("{path}[{index}]");
-        let (gesture, change) = match decode_override(item, shortcuts, in_app) {
+        let entry = match decode_override(item, shortcuts, in_app, index) {
             Ok(entry) => entry,
             Err(fault) => {
                 problems.push(Problem::new(FILE, place, fault.text()));
                 continue;
             }
         };
-        if !seen.insert(gesture.clone()) {
+        if let Some(first) = entries
+            .iter_mut()
+            .find(|first| first.gesture == entry.gesture)
+        {
+            first.position.repeats.push(index);
             problems.push(Problem::new(
                 FILE,
                 place,
@@ -286,24 +336,25 @@ fn gesture_changes(
             ));
             continue;
         }
-        match &change {
+        match &entry.change {
             Change::Unsupported(text) => problems.push(Problem::new(FILE, place, *text)),
             Change::Bind(BoundAction::BuiltIn(action)) if windows_shortcut(*action).is_none() => {
                 problems.push(Problem::new(FILE, place, NO_WINDOWS_SHORTCUT));
             }
             _ => {}
         }
-        changes.push((gesture, change));
+        entries.push(entry);
     }
-    changes
+    entries
 }
 
-/// One gesture entry: its gesture and its change. Checks the fields in schema order.
+/// One gesture entry. Checks the fields in schema order.
 fn decode_override(
     item: &Value,
-    shortcuts: &HashMap<String, CustomAction>,
+    shortcuts: &[ShortcutEntry],
     in_app: bool,
-) -> Result<(Gesture, Change), Fault> {
+    index: usize,
+) -> Result<GestureEntry, Fault> {
     let fields = item
         .as_object()
         .ok_or(Fault::Setting("entry is not an object"))?;
@@ -317,28 +368,49 @@ fn decode_override(
             "needs exactly one of action, system, userShortcut, profileShortcut, activateApp or removed",
         ));
     };
-    let change = match *key {
+    let (change, choice, shown) = match *key {
         "action" => {
             let name = value
                 .as_str()
                 .ok_or_else(|| Fault::Profile(wrong_type("action", "a string")))?;
             let action = GestureAction::from_name(name).ok_or(Fault::Setting("unknown action"))?;
-            Change::Bind(BoundAction::BuiltIn(action))
+            (
+                Change::Bind(BoundAction::BuiltIn(action)),
+                Some(ActionChoice::BuiltIn(action)),
+                Some(BoundAction::BuiltIn(action)),
+            )
         }
         "system" => {
             let name = value
                 .as_str()
                 .ok_or_else(|| Fault::Profile(wrong_type("system", "a string")))?;
-            SystemFunction::from_name(name).ok_or(Fault::Setting("unknown system function"))?;
-            Change::Unsupported("system functions do not run on Windows")
+            let function =
+                SystemFunction::from_name(name).ok_or(Fault::Setting("unknown system function"))?;
+            (
+                Change::Unsupported("system functions do not run on Windows"),
+                None,
+                Some(BoundAction::System(function)),
+            )
         }
         "userShortcut" => {
             let id = value
                 .as_str()
                 .ok_or_else(|| Fault::Profile(wrong_type("userShortcut", "a string")))?;
-            match shortcuts.get(trim(id)) {
-                Some(action) => Change::Bind(BoundAction::Custom(action.clone())),
-                None => Change::Unsupported("refers to no user shortcut"),
+            let id = trim(id);
+            let choice = Some(ActionChoice::UserShortcut(id.to_owned()));
+            match shortcuts.iter().find(|entry| entry.shortcut.id == id) {
+                Some(entry) => {
+                    let action = BoundAction::Custom(CustomAction {
+                        title: entry.shortcut.title.clone(),
+                        keys: entry.shortcut.keys.clone(),
+                    });
+                    (Change::Bind(action.clone()), choice, Some(action))
+                }
+                None => (
+                    Change::Unsupported("refers to no user shortcut"),
+                    choice,
+                    None,
+                ),
             }
         }
         "profileShortcut" => {
@@ -354,7 +426,12 @@ fn decode_override(
             if title.is_empty() {
                 return Err(Fault::Profile(ProfileErrorReason::MissingTitle));
             }
-            Change::ProfileShortcut(title.to_owned())
+            // Which shortcut that is, only the app's profile knows.
+            (
+                Change::ProfileShortcut(title.to_owned()),
+                Some(ActionChoice::ProfileShortcut(title.to_owned())),
+                None,
+            )
         }
         "activateApp" => {
             let app = value
@@ -365,14 +442,28 @@ fn decode_override(
             if bundle.is_empty() {
                 return Err(Fault::Setting("activateApp needs a bundle identifier"));
             }
-            Change::Unsupported("activating apps does not run on Windows")
+            let launcher = LauncherApp {
+                bundle_identifier: bundle.to_owned(),
+                name: display_name(app).unwrap_or_else(|| bundle.to_owned()),
+            };
+            (
+                Change::Unsupported("activating apps does not run on Windows"),
+                None,
+                Some(BoundAction::ActivateApp(launcher)),
+            )
         }
         _ => match value {
-            Value::Bool(true) => Change::Remove,
+            Value::Bool(true) => (Change::Remove, None, None),
             _ => return Err(Fault::Setting("removed must be true")),
         },
     };
-    Ok((gesture, change))
+    Ok(GestureEntry {
+        position: Position::at(index),
+        gesture,
+        change,
+        choice,
+        shown,
+    })
 }
 
 /// The built-in actions of `disabledActions`. Unknown names are reported and dropped.
@@ -508,32 +599,42 @@ fn trigger_with(
     Trigger::new(button, modifiers).ok_or("the left button needs a modifier key")
 }
 
-/// The apps of `disabledApps`, in lower case. An entry with `"paused": true` is kept in the file
-/// but does not exclude its app. Among the entries of an app, the first one counts, paused or not.
-fn excluded_apps(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<String> {
+/// The apps of `disabledApps`. An entry with `"paused": true` is kept in the file but does not
+/// exclude its app. Among the entries of an app, the first one counts, paused or not.
+fn blocked_apps(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<BlockedEntry> {
+    let mut entries: Vec<BlockedEntry> = Vec::new();
     let Some(items) = array_field(value, "disabledApps", problems) else {
-        return Vec::new();
+        return entries;
     };
-    let mut seen = HashSet::new();
-    let mut apps = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let place = format!("disabledApps[{index}]");
-        match decode_excluded_app(item) {
-            Err(fault) => problems.push(Problem::new(FILE, place, fault.text())),
-            Ok((app, _)) if !seen.insert(app.clone()) => problems.push(Problem::new(
-                FILE,
-                place,
-                "bundle identifier is repeated, the first entry is kept",
-            )),
-            Ok((_, true)) => {}
-            Ok((app, false)) => apps.push(app),
+        let app = match decode_blocked_app(item) {
+            Ok(app) => app,
+            Err(fault) => {
+                problems.push(Problem::new(FILE, place, fault.text()));
+                continue;
+            }
+        };
+        match entries.iter_mut().find(|entry| entry.app.app == app.app) {
+            Some(first) => {
+                first.position.repeats.push(index);
+                problems.push(Problem::new(
+                    FILE,
+                    place,
+                    "bundle identifier is repeated, the first entry is kept",
+                ));
+            }
+            None => entries.push(BlockedEntry {
+                position: Position::at(index),
+                app,
+            }),
         }
     }
-    apps
+    entries
 }
 
-/// The lower-case bundle identifier of an entry of `disabledApps`, and whether it is paused.
-fn decode_excluded_app(item: &Value) -> Result<(String, bool), Fault> {
+/// An entry of `disabledApps`, with the bundle identifier in lower case.
+fn decode_blocked_app(item: &Value) -> Result<BlockedApp, Fault> {
     let fields = item
         .as_object()
         .ok_or(Fault::Setting("entry is not an object"))?;
@@ -551,21 +652,24 @@ fn decode_excluded_app(item: &Value) -> Result<(String, bool), Fault> {
         Some(Value::Bool(paused)) => *paused,
         Some(_) => return Err(Fault::Profile(wrong_type("paused", "a boolean"))),
     };
-    Ok((bundle_identifier.to_lowercase(), paused))
+    Ok(BlockedApp {
+        app: bundle_identifier.to_lowercase(),
+        name: display_name(fields),
+        paused,
+    })
 }
 
 /// The entries of `appProfiles`. A repeated bundle identifier, ignoring case, keeps the first
 /// entry. An entry that cannot be used is reported and dropped.
 fn app_profiles(
     value: Option<&Value>,
-    shortcuts: &HashMap<String, CustomAction>,
+    shortcuts: &[ShortcutEntry],
     problems: &mut Vec<Problem>,
 ) -> Vec<AppEntry> {
     let Some(items) = array_field(value, "appProfiles", problems) else {
         return Vec::new();
     };
-    let mut seen = HashSet::new();
-    let mut entries = Vec::new();
+    let mut entries: Vec<AppEntry> = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let place = format!("appProfiles[{index}]");
         let entry = match decode_app_entry(item, shortcuts, index, problems) {
@@ -575,7 +679,12 @@ fn app_profiles(
                 continue;
             }
         };
-        if !seen.insert(entry.bundle_identifier.to_lowercase()) {
+        let key = entry.bundle_identifier.to_lowercase();
+        if let Some(first) = entries
+            .iter_mut()
+            .find(|first| first.bundle_identifier.to_lowercase() == key)
+        {
+            first.position.repeats.push(index);
             problems.push(Problem::new(
                 FILE,
                 place,
@@ -590,7 +699,7 @@ fn app_profiles(
 
 fn decode_app_entry(
     item: &Value,
-    shortcuts: &HashMap<String, CustomAction>,
+    shortcuts: &[ShortcutEntry],
     index: usize,
     problems: &mut Vec<Problem>,
 ) -> Result<AppEntry, Fault> {
@@ -617,8 +726,9 @@ fn decode_app_entry(
         problems,
     );
     Ok(AppEntry {
-        index,
+        position: Position::at(index),
         bundle_identifier: bundle_identifier.to_owned(),
+        name: display_name(fields),
         enabled,
         deleted,
         changes,
@@ -661,6 +771,108 @@ mod tests {
         let (settings, problems) = decode_settings("{}").expect("an object");
 
         assert_eq!(settings, Settings::default());
+        assert!(problems.is_empty());
+    }
+
+    fn decoded(text: &str) -> Settings {
+        decode_settings(text).expect("an object").0
+    }
+
+    #[test]
+    fn entries_know_their_position_and_their_repeats() {
+        let settings = decoded(
+            r#"{
+                "globalBindingOverrides": [
+                    {"gesture": ["down"], "action": "nonsense"},
+                    {"gesture": ["left"], "action": "undo"},
+                    {"gesture": ["left"], "removed": true},
+                    {"gesture": ["left"], "action": "redo"}
+                ],
+                "disabledApps": [
+                    5,
+                    {"bundleIdentifier": "Game.exe", "name": " Game ", "paused": true},
+                    {"bundleIdentifier": "game.exe"}
+                ],
+                "appProfiles": [
+                    {"bundleIdentifier": "Tool.exe", "name": "Tool"},
+                    {"bundleIdentifier": "tool.exe"}
+                ],
+                "userShortcuts": [
+                    {"id": "a", "title": "A", "shortcut": {"key": "r", "modifiers": ["control"]}},
+                    {"id": "a", "title": "B", "shortcut": {"key": "s", "modifiers": ["control"]}}
+                ]
+            }"#,
+        );
+
+        assert_eq!(settings.changes.len(), 1);
+        assert_eq!(
+            settings.changes[0].position,
+            Position {
+                index: 1,
+                repeats: vec![2, 3]
+            }
+        );
+        assert_eq!(
+            settings.blocked_apps,
+            [BlockedEntry {
+                position: Position {
+                    index: 1,
+                    repeats: vec![2]
+                },
+                app: BlockedApp {
+                    app: "game.exe".to_owned(),
+                    name: Some("Game".to_owned()),
+                    paused: true,
+                },
+            }]
+        );
+        assert_eq!(settings.app_profiles.len(), 1);
+        assert_eq!(settings.app_profiles[0].bundle_identifier, "Tool.exe");
+        assert_eq!(settings.app_profiles[0].name.as_deref(), Some("Tool"));
+        assert_eq!(settings.app_profiles[0].position.repeats, [1]);
+        assert_eq!(settings.user_shortcuts.len(), 1);
+        assert_eq!(settings.user_shortcuts[0].shortcut.title, "A");
+        assert_eq!(settings.user_shortcuts[0].position.repeats, [1]);
+    }
+
+    #[test]
+    fn entries_know_what_they_ask_for() {
+        let settings = decoded(
+            r#"{
+                "globalBindingOverrides": [
+                    {"gesture": ["up"], "userShortcut": " gone "},
+                    {"gesture": ["down"], "activateApp": {"bundleIdentifier": "mail.exe"}},
+                    {"gesture": ["left"], "removed": true}
+                ]
+            }"#,
+        );
+
+        let [missing, app, removed] = settings.changes.as_slice() else {
+            panic!("three entries");
+        };
+        assert_eq!(
+            missing.choice,
+            Some(ActionChoice::UserShortcut("gone".to_owned()))
+        );
+        assert_eq!(missing.shown, None);
+        assert_eq!(app.choice, None);
+        assert_eq!(
+            app.shown,
+            Some(BoundAction::ActivateApp(LauncherApp {
+                bundle_identifier: "mail.exe".to_owned(),
+                name: "mail.exe".to_owned(),
+            }))
+        );
+        assert_eq!((&removed.choice, &removed.shown), (&None, &None));
+    }
+
+    #[test]
+    fn unusable_name_of_an_app_is_ignored_without_a_report() {
+        let (settings, problems) =
+            decode_settings(r#"{"disabledApps": [{"bundleIdentifier": "a.exe", "name": 5}]}"#)
+                .expect("an object");
+
+        assert_eq!(settings.blocked_apps[0].app.name, None);
         assert!(problems.is_empty());
     }
 }

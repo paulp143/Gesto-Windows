@@ -1,16 +1,17 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::Value;
 
+use crate::binding_layers::{file_profile, layered, shortcut_titled};
 use crate::bundled::bundled_profiles;
 use crate::json_text::{JsonText, Step};
 use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_settings};
 use crate::{
-    ActionBindings, ActionProfile, BoundAction, DecodedProfile, Direction, EngineConfiguration,
-    Gesture, LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger,
-    decode_profile, start_set, windows_shortcut,
+    ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
+    Problem, ProfileError, ProfileSection, RecognizerConfiguration, Trigger, decode_profile,
+    start_set, windows_shortcut,
 };
 
 const FILE: &str = "settings.json";
@@ -293,16 +294,6 @@ fn dead_bindings(file: &str, profile: &ActionProfile) -> Vec<Problem> {
         .collect()
 }
 
-/// The profile file of an app: the user's first by file name, else the bundled one.
-fn file_profile(app: &str, user: &BTreeMap<String, ActionProfile>) -> Option<ActionProfile> {
-    let key = app.to_lowercase();
-    let same_app = |profile: &ActionProfile| profile.bundle_identifier.to_lowercase() == key;
-    user.values()
-        .find(|profile| same_app(profile))
-        .cloned()
-        .or_else(|| bundled_profiles().find(|profile| same_app(profile)))
-}
-
 /// One app's profile: the file profile with the entry's changes on top. A switched off or
 /// deleted app gets an empty profile, which hides its file profile and so uses the global
 /// gestures. A switched off flag without a file profile has no effect.
@@ -321,88 +312,39 @@ fn app_layer(
             unbound: Vec::new(),
         };
     }
-    let mut layer: HashMap<Gesture, BoundAction> = base
-        .as_ref()
-        .map(|profile| {
-            profile
-                .bindings
-                .iter()
-                .map(|(gesture, action)| (gesture.clone(), action.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    for change in &entry.changes {
+        if let Change::ProfileShortcut(title) = &change.change
+            && base
+                .as_ref()
+                .and_then(|profile| shortcut_titled(profile, title))
+                .is_none()
+        {
+            problems.push(Problem::new(
+                FILE,
+                format!("appProfiles[{}].bindingOverrides", entry.position.index),
+                "profile shortcut refers to no shortcut of the app's profile",
+            ));
+        }
+    }
+    let empty = ActionBindings::new([]);
+    let own = base.as_ref().map_or(&empty, |profile| &profile.bindings);
+    let mut bound = Vec::new();
     let mut unbound = Vec::new();
-    for (gesture, change) in &entry.changes {
-        match change {
-            Change::Bind(action) => {
-                layer.insert(gesture.clone(), action.clone());
-            }
-            Change::ProfileShortcut(title) => {
-                match base
-                    .as_ref()
-                    .and_then(|profile| shortcut_titled(profile, title))
-                {
-                    Some(action) => {
-                        layer.insert(gesture.clone(), action);
-                    }
-                    None => {
-                        layer.remove(gesture);
-                        unbound.push(gesture.clone());
-                        problems.push(Problem::new(
-                            FILE,
-                            format!("appProfiles[{}].bindingOverrides", entry.index),
-                            "profile shortcut refers to no shortcut of the app's profile",
-                        ));
-                    }
-                }
-            }
-            Change::Remove => {
-                layer.remove(gesture);
-            }
-            Change::Unsupported(_) => {
-                layer.remove(gesture);
-                unbound.push(gesture.clone());
-            }
+    for row in layered(own, base.as_ref(), &entry.changes) {
+        match row.effect {
+            Some(action) => bound.push((row.gesture, action)),
+            None => unbound.push(row.gesture),
         }
     }
     ActionProfile {
         bundle_identifier,
-        bindings: ActionBindings::new(layer),
+        bindings: ActionBindings::new(bound),
         templates: base.as_ref().map_or_else(
             || ActionBindings::new([]),
             |profile| profile.templates.clone(),
         ),
         menu: base.and_then(|profile| profile.menu),
         unbound,
-    }
-}
-
-/// The shortcut with `title` that a profile offers. Active bindings come before templates, then
-/// shorter gestures, then the directions in the order up, down, left, right.
-fn shortcut_titled(profile: &ActionProfile, title: &str) -> Option<BoundAction> {
-    let mut found: Vec<(u8, usize, Vec<u8>, BoundAction)> = Vec::new();
-    for (group, bindings) in [(0_u8, &profile.bindings), (1_u8, &profile.templates)] {
-        for (gesture, action) in bindings.iter() {
-            if matches!(action, BoundAction::Custom(custom) if custom.title == title) {
-                let ranks = gesture
-                    .directions()
-                    .iter()
-                    .map(|direction| rank(*direction))
-                    .collect();
-                found.push((group, gesture.directions().len(), ranks, action.clone()));
-            }
-        }
-    }
-    found.sort_by(|left, right| (left.0, left.1, &left.2).cmp(&(right.0, right.1, &right.2)));
-    found.into_iter().next().map(|(_, _, _, action)| action)
-}
-
-fn rank(direction: Direction) -> u8 {
-    match direction {
-        Direction::Up => 0,
-        Direction::Down => 1,
-        Direction::Left => 2,
-        Direction::Right => 3,
     }
 }
 
@@ -441,9 +383,11 @@ fn check_profiles(profiles: &BTreeMap<String, ActionProfile>, problems: &mut Vec
 /// of the user over it and then the bundled ones, the disabled actions removed, and the recognizer
 /// with the tolerance.
 fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Configuration {
-    let global = start_set()
-        .retaining(|gesture, _| !settings.removed.contains(gesture))
-        .overlaid(&settings.bindings);
+    let global = ActionBindings::new(
+        layered(&start_set(), None, &settings.changes)
+            .into_iter()
+            .filter_map(|row| row.effect.map(|action| (row.gesture, action))),
+    );
     let catalog = ProfileCatalog::new(global, user_profiles.into_iter().chain(bundled_profiles()))
         .without_actions(&settings.disabled_actions);
     let defaults = RecognizerConfiguration::default();
@@ -459,7 +403,12 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         },
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,
-        excluded_apps: settings.excluded_apps.clone(),
+        excluded_apps: settings
+            .blocked_apps
+            .iter()
+            .filter(|entry| !entry.app.paused)
+            .map(|entry| entry.app.app.clone())
+            .collect(),
     }
 }
 

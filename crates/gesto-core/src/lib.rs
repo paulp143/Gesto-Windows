@@ -6,6 +6,7 @@
 
 mod action;
 mod app_key;
+mod binding_layers;
 mod bindings;
 mod bundled;
 mod direction;
