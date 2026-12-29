@@ -8,7 +8,7 @@ use std::thread;
 
 use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, KeyCombination, LoadReport,
-    Loader, Platform, PlatformError, PointerEvent, TriggerButton, TriggerModifiers,
+    Loader, Platform, PlatformError, PointerEvent, SettingsChange, TriggerButton, TriggerModifiers,
 };
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::HiDpi::{
@@ -233,8 +233,8 @@ fn save_pause(folder: Option<&SettingsFolder>, loader: &Loader, enabled: bool) -
     let folder = folder.ok_or_else(not_saved)?;
     let files = folder.read();
     let rewrite = loader
-        .rewrite(&files.settings, enabled)
-        .ok_or_else(not_saved)?;
+        .edit(&files.settings, &SettingsChange::GesturesEnabled(enabled))
+        .map_err(|_| not_saved())?;
     folder.save(&rewrite).map_err(win32_error)
 }
 

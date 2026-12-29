@@ -1,5 +1,8 @@
 //! Changes of the settings that the settings window asks for.
 
+use serde_json::Value;
+
+use crate::json_text::{JsonText, Step};
 use crate::{
     ActionChoice, BoundAction, Gesture, GestureAction, KeyCombination, TrailColor, Trigger,
 };
@@ -168,4 +171,69 @@ pub enum Refusal {
     AppSwitchedOff,
     /// This version cannot make this change yet.
     NotAvailable,
+}
+
+/// The settings text with `change` applied. Everything the change does not concern keeps its
+/// bytes. A refused change has no effect.
+pub(crate) fn apply(text: &str, change: &SettingsChange) -> Result<String, Refusal> {
+    let mut json = JsonText::parse(text).ok_or(Refusal::Unreadable)?;
+    match change {
+        SettingsChange::GesturesEnabled(enabled) => {
+            json.set(&[Step::Key("gesturesEnabled")], &Value::Bool(*enabled));
+        }
+        SettingsChange::Trigger(_)
+        | SettingsChange::Bind { .. }
+        | SettingsChange::Unbind { .. }
+        | SettingsChange::ActionEnabled { .. }
+        | SettingsChange::AddShortcut { .. }
+        | SettingsChange::RenameShortcut { .. }
+        | SettingsChange::ShortcutKeys { .. }
+        | SettingsChange::DeleteShortcut { .. }
+        | SettingsChange::BlockApp { .. }
+        | SettingsChange::BlockedAppPaused { .. }
+        | SettingsChange::UnblockApp { .. }
+        | SettingsChange::AddApp { .. }
+        | SettingsChange::AppEnabled { .. }
+        | SettingsChange::ResetApp { .. }
+        | SettingsChange::DirectionTolerance(_)
+        | SettingsChange::TrailWidth(_)
+        | SettingsChange::TrailColor(_)
+        | SettingsChange::TrailArrow(_)
+        | SettingsChange::TrailArrowSize(_) => return Err(Refusal::NotAvailable),
+    }
+    Ok(json.into_text())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_value_gives_the_same_text() {
+        let text = "{ \"gesturesEnabled\" : false }";
+
+        assert_eq!(
+            apply(text, &SettingsChange::GesturesEnabled(false)),
+            Ok(text.to_owned())
+        );
+    }
+
+    #[test]
+    fn wrong_type_is_replaced() {
+        assert_eq!(
+            apply(
+                "{\"gesturesEnabled\": \"no\"}",
+                &SettingsChange::GesturesEnabled(false)
+            ),
+            Ok("{\"gesturesEnabled\": false}".to_owned())
+        );
+    }
+
+    #[test]
+    fn change_that_this_version_cannot_make_is_refused() {
+        assert_eq!(
+            apply("{}", &SettingsChange::TrailWidth(5)),
+            Err(Refusal::NotAvailable)
+        );
+    }
 }

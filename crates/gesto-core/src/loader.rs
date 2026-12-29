@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, HashSet};
 
-use serde_json::Value;
-
 use crate::binding_layers::{file_profile, layered, shortcut_titled};
 use crate::bundled::bundled_profiles;
-use crate::json_text::{JsonText, Step};
+use crate::json_text::JsonText;
 use crate::load_report::describe;
 use crate::profile_catalog::ProfileCatalog;
 use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_settings};
+use crate::settings_edit::{self, Refusal, SettingsChange};
 use crate::settings_view::{self, SettingsView};
 use crate::{
     ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
@@ -50,7 +49,7 @@ impl Files {
     }
 }
 
-/// The settings file with `gesturesEnabled` changed, to be saved.
+/// The settings file after a change, to be saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewrite {
     /// The complete new text of `settings.json`.
@@ -60,13 +59,8 @@ pub struct Rewrite {
     pub keep_invalid: bool,
 }
 
-/// Sets `gesturesEnabled` in the JSON object `text` and keeps every other byte. `None` if `text`
-/// is not a JSON object.
-fn set_gestures_enabled(text: &str, enabled: bool) -> Option<String> {
-    let mut json = JsonText::parse(text)?;
-    json.set(&[Step::Key("gesturesEnabled")], &Value::Bool(enabled));
-    Some(json.into_text())
-}
+/// The settings file that a change starts from if there is none yet.
+const EMPTY_FILE: &str = "{\n}\n";
 
 /// The effective configuration.
 #[derive(Debug)]
@@ -109,34 +103,21 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// The settings file with `gesturesEnabled` set to `gestures_enabled`. `None` if the file
-    /// cannot be read, because writing over it would lose what it holds.
-    pub fn rewrite(&self, on_disk: &FileState, gestures_enabled: bool) -> Option<Rewrite> {
-        match on_disk {
-            FileState::Unreadable => None,
-            FileState::Missing => Some(Rewrite {
-                text: format!("{{\n  \"gesturesEnabled\": {}\n}}\n", gestures_enabled),
-                keep_invalid: false,
-            }),
-            FileState::Text(text) => match set_gestures_enabled(text, gestures_enabled) {
-                Some(text) => Some(Rewrite {
-                    text,
-                    keep_invalid: false,
-                }),
-                None => self.rewrite_over_last_valid(gestures_enabled),
-            },
-            FileState::NotUtf8 => self.rewrite_over_last_valid(gestures_enabled),
-        }
-    }
-
-    /// A new text for a file that is broken: the last valid text, changed, and the broken file is
-    /// kept aside.
-    fn rewrite_over_last_valid(&self, gestures_enabled: bool) -> Option<Rewrite> {
-        let base = self.last_valid_text.as_deref().unwrap_or("{}");
-        let text = set_gestures_enabled(base, gestures_enabled)?;
-        Some(Rewrite {
-            text,
-            keep_invalid: true,
+    /// The settings file with `change` applied. A change to the value that is already there gives
+    /// the same text. A broken file is built anew on the last valid text. A file that cannot be
+    /// read is refused, because writing over it would lose what it holds.
+    pub fn edit(&self, on_disk: &FileState, change: &SettingsChange) -> Result<Rewrite, Refusal> {
+        let (base, keep_invalid) = match on_disk {
+            FileState::Unreadable => return Err(Refusal::Unreadable),
+            FileState::Missing => (EMPTY_FILE, false),
+            FileState::Text(text) if JsonText::parse(text).is_some() => (text.as_str(), false),
+            FileState::Text(_) | FileState::NotUtf8 => {
+                (self.last_valid_text.as_deref().unwrap_or("{}"), true)
+            }
+        };
+        Ok(Rewrite {
+            text: settings_edit::apply(base, change)?,
+            keep_invalid,
         })
     }
 
@@ -1340,7 +1321,10 @@ mod tests {
 
     fn rewritten(on_disk: &str, enabled: bool) -> String {
         Loader::new()
-            .rewrite(&FileState::Text(on_disk.to_owned()), enabled)
+            .edit(
+                &FileState::Text(on_disk.to_owned()),
+                &SettingsChange::GesturesEnabled(enabled),
+            )
             .expect("a readable file gives a rewrite")
             .text
     }
@@ -1419,7 +1403,7 @@ mod tests {
     #[test]
     fn missing_file_gets_a_loadable_object() {
         let rewrite = Loader::new()
-            .rewrite(&FileState::Missing, false)
+            .edit(&FileState::Missing, &SettingsChange::GesturesEnabled(false))
             .expect("a missing file gives a rewrite");
 
         assert!(!rewrite.keep_invalid);
@@ -1428,7 +1412,13 @@ mod tests {
 
     #[test]
     fn unreadable_file_is_not_rewritten() {
-        assert_eq!(Loader::new().rewrite(&FileState::Unreadable, false), None);
+        assert_eq!(
+            Loader::new().edit(
+                &FileState::Unreadable,
+                &SettingsChange::GesturesEnabled(false)
+            ),
+            Err(Refusal::Unreadable)
+        );
     }
 
     #[test]
@@ -1439,7 +1429,10 @@ mod tests {
             .expect("the first load gives a configuration");
 
         let rewrite = loader
-            .rewrite(&FileState::Text("{".to_owned()), false)
+            .edit(
+                &FileState::Text("{".to_owned()),
+                &SettingsChange::GesturesEnabled(false),
+            )
             .expect("a broken file gives a rewrite");
 
         assert!(rewrite.keep_invalid);
@@ -1452,7 +1445,10 @@ mod tests {
     #[test]
     fn broken_file_without_a_last_valid_text_is_built_on_an_empty_object() {
         let rewrite = Loader::new()
-            .rewrite(&FileState::Text("[".to_owned()), true)
+            .edit(
+                &FileState::Text("[".to_owned()),
+                &SettingsChange::GesturesEnabled(true),
+            )
             .expect("a broken file gives a rewrite");
 
         assert!(rewrite.keep_invalid);
@@ -1462,10 +1458,53 @@ mod tests {
     #[test]
     fn file_that_is_not_utf_8_is_kept_aside_too() {
         let rewrite = Loader::new()
-            .rewrite(&FileState::NotUtf8, false)
+            .edit(&FileState::NotUtf8, &SettingsChange::GesturesEnabled(false))
             .expect("a file that is not UTF-8 gives a rewrite");
 
         assert!(rewrite.keep_invalid);
+    }
+
+    #[test]
+    fn missing_file_is_written_with_one_key_per_line() {
+        let rewrite = Loader::new()
+            .edit(&FileState::Missing, &SettingsChange::GesturesEnabled(false))
+            .expect("a missing file gives a rewrite");
+
+        assert_eq!(rewrite.text, "{\n  \"gesturesEnabled\": false\n}\n");
+    }
+
+    #[test]
+    fn empty_file_counts_as_broken() {
+        let rewrite = Loader::new()
+            .edit(
+                &FileState::Text(String::new()),
+                &SettingsChange::GesturesEnabled(false),
+            )
+            .expect("an empty file gives a rewrite");
+
+        assert!(rewrite.keep_invalid);
+        assert_eq!(rewrite.text, "{\"gesturesEnabled\": false}");
+    }
+
+    #[test]
+    fn change_is_built_on_the_file_and_not_on_what_was_loaded() {
+        let mut loader = Loader::new();
+        loader
+            .load(text("{\"directionTolerance\": 30}"))
+            .expect("the first load gives a configuration");
+
+        let rewrite = loader
+            .edit(
+                &FileState::Text("{\"directionTolerance\": 40}".to_owned()),
+                &SettingsChange::GesturesEnabled(false),
+            )
+            .expect("a readable file gives a rewrite");
+
+        assert!(!rewrite.keep_invalid);
+        assert_eq!(
+            rewrite.text,
+            "{\"gesturesEnabled\": false,\"directionTolerance\": 40}"
+        );
     }
 
     fn trigger_of(json: &str) -> (Trigger, Vec<(String, String)>) {
