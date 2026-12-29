@@ -1725,6 +1725,18 @@ mod tests {
     }
 
     #[test]
+    fn a_command_without_a_shortcut_is_accepted() {
+        let loaded = load(
+            r#"{"globalBindingOverrides":[
+                {"gesture":["down"],"action":"closeWindow"},
+                {"gesture":["up"],"action":"openGestoSettings"}
+            ]}"#,
+        );
+
+        assert_eq!(problems(&loaded), []);
+    }
+
+    #[test]
     fn a_profile_file_reports_what_windows_cannot_carry_out() {
         let json = r#"{"formatVersion":1,"bundleIdentifier":"work.exe","bindings":[
             {"gesture":["up"],"action":"copy"},

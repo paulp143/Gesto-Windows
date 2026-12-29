@@ -336,7 +336,7 @@ impl Platform for Win32Platform {
     }
 
     fn open_gesto_settings(&mut self) -> std::result::Result<(), PlatformError> {
-        settings_process::open().map_err(|_| PlatformError)
+        settings_process::open_in_front().map_err(|_| PlatformError)
     }
 
     fn replay_click(

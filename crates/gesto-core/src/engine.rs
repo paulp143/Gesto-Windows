@@ -391,6 +391,45 @@ mod tests {
     }
 
     #[test]
+    fn a_command_with_alt_masks_the_menu_again() {
+        for (directions, call) in [
+            (&[Down, Right][..], Call::CloseWindow),
+            (&[Right, Down, Left, Up], Call::OpenGestoSettings),
+        ] {
+            let mut platform = in_app("notepad.exe");
+
+            alt_stroke(
+                &mut Engine::new(bundled_configuration(), &mut platform),
+                directions,
+            );
+
+            assert_eq!(
+                platform.calls,
+                [Call::MaskMenu, Call::ForegroundApp, call, Call::MaskMenu]
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_command_is_reported_and_not_retried() {
+        for (directions, call) in [
+            (&[Down, Right][..], Call::CloseWindow),
+            (&[Right, Down, Left, Up], Call::OpenGestoSettings),
+        ] {
+            let mut platform = in_app("notepad.exe");
+            platform.fails = true;
+
+            let outcome = draw(
+                &mut Engine::new(bundled_configuration(), &mut platform),
+                directions,
+            );
+
+            assert_eq!(outcome, Outcome::Failed);
+            assert_eq!(platform.calls, [Call::ForegroundApp, call]);
+        }
+    }
+
+    #[test]
     fn the_trail_starts_where_the_button_was_pressed() {
         let mut platform = in_app("notepad.exe");
         let mut engine = Engine::new(bundled_configuration(), &mut platform);

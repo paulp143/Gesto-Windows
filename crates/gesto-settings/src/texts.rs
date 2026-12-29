@@ -317,8 +317,8 @@ pub fn shortcut_problem(language: Language, problem: ShortcutProblem) -> &'stati
             "This key needs Ctrl. Hold Ctrl with it.",
         ),
         ShortcutProblem::Punctuation => language.pick(
-            "Satzzeichen kann Gesto unter Windows noch nicht senden.",
-            "Gesto cannot send punctuation on Windows yet.",
+            "Von den Satzzeichen kann Gesto unter Windows bisher nur das Komma senden.",
+            "The comma is the only punctuation Gesto can send on Windows yet.",
         ),
         ShortcutProblem::AltGr => language.pick(
             "Strg und Alt zusammen sind für Windows AltGr. Lass eine der beiden Tasten weg.",

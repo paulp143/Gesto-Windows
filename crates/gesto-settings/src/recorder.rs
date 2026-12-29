@@ -310,6 +310,11 @@ mod tests {
             shortcut_key(Key::Comma, Some(Key::Comma)),
             Some(ShortcutKey::Character(','))
         );
+        // Stands for every mark that cannot be sent.
+        assert_eq!(
+            shortcut_key(Key::Period, Some(Key::Period)),
+            Some(ShortcutKey::Character('.'))
+        );
     }
 
     #[test]

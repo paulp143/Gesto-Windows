@@ -58,7 +58,7 @@ one of these keys:
 
 | Key | Meaning |
 |---|---|
-| `action` | A built-in action, by name: `"back"`, `"forward"`, `"undo"`, `"redo"`, `"closeTab"` or `"reopenTab"`. Other names are reported, because this version has no Windows shortcut for them. |
+| `action` | A built-in action, by name: `"back"`, `"forward"`, `"undo"`, `"redo"`, `"closeTab"`, `"reopenTab"`, `"openSettings"`, `"closeWindow"` or `"openGestoSettings"`. Other names are reported, because this version cannot carry them out. |
 | `userShortcut` | The id of an entry in `userShortcuts`. |
 | `removed` | `true` removes the gesture's default. |
 | `system` | Reported and ignored: system functions do not run on Windows yet. |

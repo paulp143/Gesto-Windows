@@ -346,7 +346,9 @@ fn keyboard_input(stroke: KeyStroke, layout: HKL) -> INPUT {
 mod tests {
     use super::*;
     use crate::modifiers::HeldModifiers;
-    use gesto_core::{BoundAction, ShortcutModifiers, bundled_catalog, windows_shortcut};
+    use gesto_core::{
+        BoundAction, ShortcutModifiers, WindowsEffect, bundled_catalog, windows_effect,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         VK_0, VK_7, VK_9, VK_A, VK_LEFT, VK_T, VK_Z,
     };
@@ -491,6 +493,19 @@ mod tests {
     }
 
     #[test]
+    fn the_comma_is_sent_with_its_own_key_code() {
+        assert_eq!(
+            plan(&character("control", ','), NONE_HELD, NO_TRIGGER),
+            Some(vec![
+                down(VK_CONTROL),
+                down(VK_OEM_COMMA),
+                up(VK_OEM_COMMA),
+                up(VK_CONTROL)
+            ])
+        );
+    }
+
+    #[test]
     fn punctuation_is_refused() {
         for key in "-=[]\\;'./`".chars() {
             assert_eq!(
@@ -504,7 +519,7 @@ mod tests {
     #[test]
     fn control_and_alt_are_refused_with_printable_keys_only() {
         for modifiers in ["control option", "command option", "control option shift"] {
-            for key in ['q', 'e', '7'] {
+            for key in ['q', 'e', '7', ','] {
                 assert_eq!(
                     plan(&character(modifiers, key), NONE_HELD, NO_TRIGGER),
                     None
@@ -585,7 +600,14 @@ mod tests {
             for (gesture, action) in catalog.bindings_for(app).iter() {
                 let keys = match action {
                     BoundAction::Custom(action) => Some(action.keys.clone()),
-                    BoundAction::BuiltIn(action) => windows_shortcut(*action),
+                    BoundAction::BuiltIn(action) => match windows_effect(*action) {
+                        Some(WindowsEffect::Shortcut(keys)) => Some(keys),
+                        // Carried out without a key.
+                        Some(WindowsEffect::CloseWindow | WindowsEffect::OpenGestoSettings) => {
+                            continue;
+                        }
+                        None => None,
+                    },
                     BoundAction::System(_) | BoundAction::ActivateApp(_) => None,
                 };
                 let keys = keys.expect("every bundled action has a shortcut");
