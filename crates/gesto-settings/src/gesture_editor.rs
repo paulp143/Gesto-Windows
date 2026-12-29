@@ -145,7 +145,7 @@ impl GestureEditor {
             ui.label(semibold(title, 16.0).color(palette.text));
             trailing(ui, |ui| {
                 let arrows = texts::arrows(self.draft.gesture());
-                ui.label(RichText::new(arrows).size(20.0).color(palette.accent));
+                ui.label(RichText::new(arrows).size(20.0).color(palette.highlight));
             });
         });
     }
@@ -192,7 +192,7 @@ impl GestureEditor {
                 .map(|(x, y)| area.min + Vec2::new(*x, *y))
                 .collect();
             let width = shared.view.trail.width as f32;
-            painter.line(points, Stroke::new(width, palette.accent));
+            painter.line(points, Stroke::new(width, palette.highlight));
         }
     }
 

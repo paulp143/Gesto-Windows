@@ -101,6 +101,9 @@ pub struct Palette {
     pub secondary: Color32,
     /// The accent color of Windows.
     pub accent: Color32,
+    /// The accent color for text and symbols. Brighter on the dark theme, where the accent color
+    /// itself is hard to read.
+    pub highlight: Color32,
     /// Text on the accent color.
     pub on_accent: Color32,
     /// Buttons, fields and badges.
@@ -132,6 +135,7 @@ impl Palette {
                 text: gray(236),
                 secondary: gray(158),
                 accent,
+                highlight: accent.lerp_to_gamma(Color32::WHITE, 0.45),
                 on_accent,
                 control: gray(62),
                 error: Color32::from_rgb(255, 105, 97),
@@ -146,6 +150,7 @@ impl Palette {
                 text: gray(28),
                 secondary: gray(98),
                 accent,
+                highlight: accent,
                 on_accent,
                 control: gray(230),
                 error: Color32::from_rgb(196, 43, 28),
@@ -231,5 +236,20 @@ mod tests {
         // The blue of Windows, and its yellow.
         assert_eq!(on(0x00, 0x78, 0xD4), Color32::WHITE);
         assert_eq!(on(0xFF, 0xB9, 0x00), Color32::BLACK);
+    }
+
+    #[test]
+    fn text_in_the_accent_color_is_brighter_on_the_dark_theme() {
+        let accent = Rgb {
+            red: 0x00,
+            green: 0x78,
+            blue: 0xD4,
+        };
+        let plain = Color32::from_rgb(accent.red, accent.green, accent.blue);
+        let dark = Palette::new(true, accent);
+
+        assert_eq!(dark.accent, plain);
+        assert!(dark.highlight.r() > plain.r() && dark.highlight.g() > plain.g());
+        assert_eq!(Palette::new(false, accent).highlight, plain);
     }
 }

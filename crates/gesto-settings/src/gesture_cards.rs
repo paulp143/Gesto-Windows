@@ -86,7 +86,7 @@ pub fn show(
 fn add_card(ui: &mut Ui, palette: &Palette, language: Language, size: Vec2) -> bool {
     let (area, response) = ui.allocate_exact_size(size, Sense::click());
     let color = if response.hovered() || response.has_focus() {
-        palette.accent
+        palette.highlight
     } else {
         palette.secondary
     };
@@ -150,7 +150,7 @@ fn gesture_card(
 
     // The arrows on a badge of their own.
     let color = if active {
-        palette.accent
+        palette.highlight
     } else {
         palette.secondary
     };

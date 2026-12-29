@@ -409,7 +409,7 @@ fn sidebar_item(
     let (symbol_color, text_color) = if selected {
         (palette.on_accent, palette.on_accent)
     } else {
-        (palette.accent, palette.text)
+        (palette.highlight, palette.text)
     };
     painter.text(
         Pos2::new(area.left() + 19.0, area.center().y),

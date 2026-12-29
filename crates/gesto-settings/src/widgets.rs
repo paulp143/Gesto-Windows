@@ -26,7 +26,7 @@ pub fn section(
 ) {
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        ui.label(icon(glyph, 15.0).color(palette.accent));
+        ui.label(icon(glyph, 15.0).color(palette.highlight));
         ui.label(semibold(title, 14.5).color(palette.text));
     });
     card(ui, palette, content);

@@ -93,7 +93,7 @@ impl GesturesPane {
         let view = shared.view;
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            ui.label(icon(glyph::GESTURES, 15.0).color(palette.accent));
+            ui.label(icon(glyph::GESTURES, 15.0).color(palette.highlight));
             ui.label(semibold(texts::global_gestures(language), 14.5).color(palette.text));
         });
         note(ui, palette, texts::global_hint(language));
