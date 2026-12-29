@@ -2,6 +2,7 @@
 //! and the other entries still apply.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value};
 
@@ -18,8 +19,10 @@ const FILE: &str = "settings.json";
 pub(crate) const NO_WINDOWS_SHORTCUT: &str =
     "this action has no Windows shortcut, the gesture does nothing";
 
-/// Smallest and largest `directionTolerance`, in points, and its default.
-const DIRECTION_TOLERANCE: (u32, u32, u32) = (5, 80, 20);
+/// The values of `directionTolerance` that can be chosen, in pixels.
+pub const DIRECTION_TOLERANCE_RANGE: RangeInclusive<u32> = 5..=80;
+/// The value of `directionTolerance` without a setting.
+pub const DEFAULT_DIRECTION_TOLERANCE: u32 = 20;
 
 /// Keys that describe what a gesture does. Exactly one of them may be present.
 const ACTION_KEYS: [&str; 6] = [
@@ -58,7 +61,7 @@ impl Default for Settings {
             removed: HashSet::new(),
             bindings: ActionBindings::new([]),
             disabled_actions: Vec::new(),
-            direction_tolerance: DIRECTION_TOLERANCE.2,
+            direction_tolerance: DEFAULT_DIRECTION_TOLERANCE,
             gestures_enabled: true,
             app_profiles: Vec::new(),
             trigger: Trigger::default(),
@@ -397,7 +400,8 @@ fn disabled_actions(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<G
 
 /// `directionTolerance`: an integer, clamped to its range. Anything else takes the default.
 fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u32 {
-    let (minimum, maximum, default) = DIRECTION_TOLERANCE;
+    let (minimum, maximum) = DIRECTION_TOLERANCE_RANGE.into_inner();
+    let default = DEFAULT_DIRECTION_TOLERANCE;
     match value {
         None | Some(Value::Null) => default,
         Some(value) => match value.as_i64() {

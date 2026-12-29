@@ -20,11 +20,14 @@ mod profile;
 mod profile_catalog;
 mod recognizer;
 mod settings;
+mod settings_edit;
+mod settings_view;
 mod shortcut;
 mod start_set;
 mod stroke_tracker;
 mod stroke_trail;
 mod trail_arrow;
+mod trail_look;
 mod trail_planner;
 mod trigger;
 
@@ -45,10 +48,16 @@ pub use profile::{
 };
 pub use profile_catalog::ProfileCatalog;
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
+pub use settings::{DEFAULT_DIRECTION_TOLERANCE, DIRECTION_TOLERANCE_RANGE};
+pub use settings_edit::{NewAction, Refusal, Scope, SettingsChange};
+pub use settings_view::{
+    ActionChoice, AppView, BlockedApp, GestureRow, RowState, SettingsView, UserShortcut,
+};
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, SpecialKey};
 pub use start_set::{start_set, windows_shortcut};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
 pub use trail_arrow::{Heading, TrailArrow};
+pub use trail_look::{Rgb, TrailColor, TrailLook};
 pub use trail_planner::{TrailFrame, TrailPlanner};
 pub use trigger::{Trigger, TriggerButton, TriggerModifiers};

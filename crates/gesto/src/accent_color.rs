@@ -3,23 +3,14 @@
 use windows::Win32::Graphics::Dwm::DwmGetColorizationColor;
 use windows::core::{BOOL, Result};
 
+pub use gesto_core::Rgb;
+
 /// Used if Windows cannot say which color the user chose.
 const FALLBACK: Rgb = Rgb {
     red: 0x35,
     green: 0x84,
     blue: 0xE4,
 };
-
-/// A color without opacity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rgb {
-    /// Red share.
-    pub red: u8,
-    /// Green share.
-    pub green: u8,
-    /// Blue share.
-    pub blue: u8,
-}
 
 /// The color of the window composition, which follows the accent color. `#3584E4` if it cannot be
 /// determined.
