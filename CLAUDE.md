@@ -128,7 +128,5 @@ Das Repo ist **öffentlich**. Alles im Repo, in Issues, PRs, Kommentaren und Com
 
 Diese Punkte sind noch nicht entschieden. Vor der Umsetzung nachfragen, nicht selbst festlegen:
 
-- **Oberfläche:** egui oder Win32 über `windows-rs`, entschieden nach Messung (Issue #27).
-- **Slint:** nur, falls die Lizenzfrage für ein Apache-Projekt geklärt ist.
 - **Signierung:** unsigniert bis 1.0, die SmartScreen-Warnung wird in der Anleitung erklärt.
 - **Statische CRT** (`+crt-static`, damit kein VC++-Redistributable nötig ist), frühestens mit Issue #31 entscheiden.
