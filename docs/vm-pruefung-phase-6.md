@@ -4,7 +4,9 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Stand
 
-Teilweise geprüft mit `31d1a5f`, einzelne Punkte mit `56fca7a`. Geprüft hat ein Agent per Skript mit künstlicher Eingabe, nicht der Nutzer. Gesto ignoriert künstliche Mausereignisse, deshalb sind echte Gesten und die gezeichnete Spur ungeprüft.
+Teilweise geprüft mit `31d1a5f`, einzelne Punkte mit `56fca7a`. Die Häkchen und die Anmerkungen „Offen“ stammen von einem Agent, der per Skript mit künstlicher Eingabe geprüft hat. Gesto ignoriert künstliche Mausereignisse, deshalb brauchen viele Punkte eine echte Geste.
+
+Danach hat der Nutzer `31d1a5f` am 29.12.2026 mit echter Maus geprüft: Gesten in Edge, eine neue Geste ohne Neustart, die Darstellung der Spur, eine gesperrte App und das Aussehen aller fünf Reiter. Der SPICE-Dienst war dafür angehalten. Gemeldet ist das Gesamtergebnis „passt alles“, deshalb sind die einzelnen Punkte unten nicht nachträglich abgehakt.
 
 ## Prüfung 1: Öffnen und Aussehen
 
