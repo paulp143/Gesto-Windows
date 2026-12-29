@@ -22,6 +22,8 @@ pub mod hook;
 #[cfg(windows)]
 pub mod hud_canvas;
 pub mod hud_layout;
+#[cfg(windows)]
+pub mod hud_overlay;
 pub mod hud_text;
 pub mod input_queue;
 #[cfg(windows)]
