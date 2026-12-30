@@ -18,6 +18,7 @@ impl Browser {
     pub fn of_app(app: &str) -> Option<Self> {
         match app {
             "chrome.exe" | "msedge.exe" | "brave.exe" => Some(Self::Chromium),
+            "firefox.exe" => Some(Self::Firefox),
             _ => None,
         }
     }
@@ -248,9 +249,12 @@ mod tests {
     }
 
     #[test]
-    fn brave_is_a_chromium_browser_and_firefox_is_not_yet() {
-        assert_eq!(Browser::of_app("brave.exe"), Some(Browser::Chromium));
-        assert_eq!(Browser::of_app("firefox.exe"), None);
+    fn the_four_browsers_are_known() {
+        for app in ["chrome.exe", "msedge.exe", "brave.exe"] {
+            assert_eq!(Browser::of_app(app), Some(Browser::Chromium), "{app}");
+        }
+        assert_eq!(Browser::of_app("firefox.exe"), Some(Browser::Firefox));
+        assert_eq!(Browser::of_app("opera.exe"), None);
     }
 
     #[test]
