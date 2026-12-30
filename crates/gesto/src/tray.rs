@@ -540,6 +540,7 @@ mod tests {
         MenuState {
             active: true,
             autostart: false,
+            update_available: false,
         }
     }
 

@@ -120,6 +120,7 @@ fn start(language: Language) -> Result<()> {
         || MenuState {
             active: hook.is_some(),
             autostart: autostart.is_enabled(),
+            update_available: false,
         },
         watch.as_ref().map(FolderWatch::handle),
     ) {
@@ -127,6 +128,11 @@ fn start(language: Language) -> Result<()> {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
             TrayEvent::Command(Command::OpenSettings) => {
                 if let Err(error) = settings_process::open(StartPage::Settings) {
+                    report(Failure::OpenSettings, &win32_error(error), language);
+                }
+            }
+            TrayEvent::Command(Command::ShowUpdate) => {
+                if let Err(error) = settings_process::open_in_front(StartPage::Update) {
                     report(Failure::OpenSettings, &win32_error(error), language);
                 }
             }
@@ -291,7 +297,10 @@ fn apply(
         Command::DisableAutostart => autostart
             .disable()
             .map_err(|error| (Failure::Autostart, error))?,
-        Command::Quit | Command::OpenSettings | Command::OpenSettingsFolder => {}
+        Command::Quit
+        | Command::OpenSettings
+        | Command::OpenSettingsFolder
+        | Command::ShowUpdate => {}
     }
     Ok(())
 }
