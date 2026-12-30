@@ -5,7 +5,8 @@ pub use gesto::action_texts::{arrow_of, arrows, bound, built_in};
 use gesto::tray_menu::Language;
 use gesto_core::{
     BoundAction, Gesture, GestureRow, KeyCombination, Refusal, RowState, ShortcutKey,
-    ShortcutProblem, SiteProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
+    ShortcutProblem, SiteProblem, SpecialKey, Trigger, TriggerButton, UpdateFailure,
+    windows_shortcut,
 };
 
 /// Defines one function per text, so that a text without a translation does not compile.
@@ -169,6 +170,27 @@ pub fn button(language: Language, button: TriggerButton) -> &'static str {
         TriggerButton::Middle => language.pick("Mausrad drücken", "Middle button"),
         TriggerButton::X1 => language.pick("Seitentaste zurück", "Back side button"),
         TriggerButton::X2 => language.pick("Seitentaste vor", "Forward side button"),
+    }
+}
+
+/// Says how to draw in the practice field.
+pub fn draw_with(language: Language, trigger: Trigger) -> String {
+    let held = trigger.modifiers();
+    let mut parts = Vec::new();
+    for (is_held, name) in [
+        (held.control, key_control(language)),
+        (held.alt, key_alt(language)),
+        (held.shift, key_shift(language)),
+    ] {
+        if is_held {
+            parts.push(name);
+        }
+    }
+    parts.push(button(language, trigger.button()));
+    let trigger = parts.join("+");
+    match language {
+        Language::German => format!("Hier zeichnen: {trigger} halten und ziehen"),
+        Language::English => format!("Draw here: hold {trigger} and drag"),
     }
 }
 
@@ -485,7 +507,7 @@ pub enum AppQuestion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gesto_core::GestureAction;
+    use gesto_core::{GestureAction, TriggerModifiers};
 
     #[test]
     fn no_text_is_blank_or_padded() {
@@ -591,5 +613,23 @@ mod tests {
         assert!(text(SiteProblem::Empty).starts_with("Enter a website"));
         assert!(text(SiteProblem::UnsupportedScheme).contains("https"));
         assert!(text(SiteProblem::NotAnAddress).contains("not a valid address"));
+    }
+
+    #[test]
+    fn the_field_names_the_trigger_with_its_keys() {
+        assert_eq!(
+            draw_with(Language::German, Trigger::default()),
+            "Hier zeichnen: Rechte Maustaste halten und ziehen"
+        );
+        let keys = TriggerModifiers {
+            control: true,
+            alt: true,
+            ..TriggerModifiers::default()
+        };
+        let trigger = Trigger::new(TriggerButton::Left, keys).expect("a valid trigger");
+        assert_eq!(
+            draw_with(Language::English, trigger),
+            "Draw here: hold Ctrl+Alt+Left button and drag"
+        );
     }
 }

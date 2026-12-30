@@ -24,6 +24,8 @@ pub mod foreground;
 #[cfg(windows)]
 pub mod foreground_watch;
 #[cfg(windows)]
+pub mod gesto_process;
+#[cfg(windows)]
 pub mod hook;
 #[cfg(windows)]
 pub mod hud_canvas;

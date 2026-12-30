@@ -15,6 +15,8 @@ pub mod icon_file;
 #[cfg(windows)]
 pub mod panes;
 #[cfg(windows)]
+pub mod practice_field;
+#[cfg(windows)]
 pub mod program_picker;
 #[cfg(windows)]
 pub mod recorder;

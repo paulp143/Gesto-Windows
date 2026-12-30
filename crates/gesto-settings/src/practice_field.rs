@@ -1,0 +1,289 @@
+//! A field in which the user draws with the real trigger. Nothing is triggered by it.
+//!
+//! It works only while [`gesto::practice::Practice`] lives or Gesto does not run: otherwise Gesto
+//! swallows the trigger before it reaches the window.
+
+use eframe::egui::{
+    Align2, Color32, CornerRadius, Event, FontId, Modifiers, PointerButton, Pos2, Rect, Sense,
+    Stroke, Ui, Vec2,
+};
+use gesto_core::{
+    GesturePoint, PointerEvent, RecognizerConfiguration, Rgb, StrokeOutcome, StrokeTracker,
+    TrailColor, TrailLook, Trigger, TriggerButton, TriggerModifiers,
+};
+
+use crate::style::Palette;
+
+const HEIGHT: f32 = 230.0;
+
+/// The field and its last stroke.
+pub struct PracticeField {
+    tracker: StrokeTracker,
+    /// The button is down, and the press was in the field.
+    drawing: bool,
+    points: Vec<Pos2>,
+}
+
+impl PracticeField {
+    /// `tolerance` is the shortest movement that counts as a direction, so that drawing here
+    /// behaves as everywhere.
+    pub fn new(tolerance: u32) -> Self {
+        let defaults = RecognizerConfiguration::default();
+        Self {
+            tracker: StrokeTracker::new(RecognizerConfiguration::new(
+                f64::from(tolerance),
+                defaults.boundary_tolerance(),
+                defaults.maximum_directions(),
+            )),
+            drawing: false,
+            points: Vec::new(),
+        }
+    }
+
+    /// Forgets the stroke. Call it while the field is not shown.
+    pub fn reset(&mut self) {
+        self.tracker.handle(PointerEvent::Cancel);
+        self.drawing = false;
+        self.points.clear();
+    }
+
+    /// Draws the field, with `hint` in it until the first stroke. Gives a stroke once it ended.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        trigger: Trigger,
+        look: &TrailLook,
+        palette: &Palette,
+        hint: &str,
+    ) -> Option<StrokeOutcome> {
+        let size = Vec2::new(ui.available_width(), HEIGHT);
+        // It takes the clicks, so that nothing behind it does.
+        let (area, _) = ui.allocate_exact_size(size, Sense::drag());
+        let events = ui.input(|input| input.events.clone());
+        let ended = self.take(&events, area, trigger);
+
+        let painter = ui.painter_at(area);
+        painter.rect_filled(area, CornerRadius::same(8), palette.control);
+        if self.points.is_empty() {
+            painter.text(
+                area.center(),
+                Align2::CENTER_CENTER,
+                hint,
+                FontId::proportional(13.5),
+                palette.secondary,
+            );
+        } else {
+            let color = match look.color {
+                TrailColor::Accent => palette.highlight,
+                TrailColor::Custom(Rgb { red, green, blue }) => Color32::from_rgb(red, green, blue),
+            };
+            painter.line(self.points.clone(), Stroke::new(look.width as f32, color));
+        }
+        ended
+    }
+
+    /// Feeds the events of one frame. An interrupted stroke gives nothing.
+    fn take(&mut self, events: &[Event], area: Rect, trigger: Trigger) -> Option<StrokeOutcome> {
+        let button = pointer_button(trigger.button());
+        let mut ended = None;
+        for event in events {
+            let outcome = match event {
+                Event::PointerButton {
+                    pos,
+                    button: changed,
+                    pressed: true,
+                    modifiers,
+                } if *changed == button
+                    && area.contains(*pos)
+                    && are_held(trigger.modifiers(), *modifiers) =>
+                {
+                    self.drawing = true;
+                    self.points = vec![*pos];
+                    // Points of the window already contain the display scale.
+                    self.tracker.handle(PointerEvent::Down {
+                        at: point(*pos),
+                        scale: 1.0,
+                        button: trigger.button(),
+                        modifiers: trigger.modifiers(),
+                    })
+                }
+                Event::PointerButton {
+                    pos,
+                    button: changed,
+                    pressed: false,
+                    ..
+                } if self.drawing && *changed == button => {
+                    self.drawing = false;
+                    self.points.push(*pos);
+                    self.tracker.handle(PointerEvent::Up { at: point(*pos) })
+                }
+                Event::PointerMoved(pos) if self.drawing => {
+                    self.points.push(*pos);
+                    self.tracker.handle(PointerEvent::Move { at: point(*pos) })
+                }
+                Event::WindowFocused(false) => {
+                    self.reset();
+                    continue;
+                }
+                _ => continue,
+            };
+            if outcome != StrokeOutcome::Pending {
+                ended = Some(outcome);
+            }
+        }
+        ended
+    }
+}
+
+fn point(pos: Pos2) -> GesturePoint {
+    GesturePoint {
+        x: f64::from(pos.x),
+        y: f64::from(pos.y),
+    }
+}
+
+fn pointer_button(button: TriggerButton) -> PointerButton {
+    match button {
+        TriggerButton::Left => PointerButton::Primary,
+        TriggerButton::Right => PointerButton::Secondary,
+        TriggerButton::Middle => PointerButton::Middle,
+        TriggerButton::X1 => PointerButton::Extra1,
+        TriggerButton::X2 => PointerButton::Extra2,
+    }
+}
+
+/// The same rule as in the background process: without keys in the trigger, held ones do not
+/// matter; otherwise exactly these must be held.
+fn are_held(wanted: TriggerModifiers, held: Modifiers) -> bool {
+    wanted.is_empty()
+        || (held.ctrl == wanted.control && held.shift == wanted.shift && held.alt == wanted.alt)
+}
+
+#[cfg(test)]
+mod tests {
+    use gesto_core::{Direction, Gesture};
+
+    use super::*;
+
+    const AREA: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, 200.0));
+    const START: Pos2 = Pos2::new(100.0, 100.0);
+
+    fn press(pos: Pos2, button: PointerButton, pressed: bool, modifiers: Modifiers) -> Event {
+        Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        }
+    }
+
+    /// A stroke of 80 points to the right.
+    fn stroke(button: PointerButton, modifiers: Modifiers) -> [Event; 4] {
+        [
+            press(START, button, true, modifiers),
+            Event::PointerMoved(Pos2::new(140.0, 100.0)),
+            Event::PointerMoved(Pos2::new(180.0, 100.0)),
+            press(Pos2::new(180.0, 100.0), button, false, modifiers),
+        ]
+    }
+
+    fn right() -> Option<StrokeOutcome> {
+        Some(StrokeOutcome::Recognized(Gesture::new([Direction::Right])))
+    }
+
+    #[test]
+    fn every_button_can_draw() {
+        for (button, pointer) in [
+            (TriggerButton::Right, PointerButton::Secondary),
+            (TriggerButton::Middle, PointerButton::Middle),
+            (TriggerButton::X1, PointerButton::Extra1),
+            (TriggerButton::X2, PointerButton::Extra2),
+        ] {
+            let trigger = Trigger::new(button, TriggerModifiers::default()).expect("valid");
+            let mut field = PracticeField::new(20);
+
+            assert_eq!(
+                field.take(&stroke(pointer, Modifiers::NONE), AREA, trigger),
+                right(),
+                "{button:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_button_draws_nothing() {
+        let mut field = PracticeField::new(20);
+        let events = stroke(PointerButton::Primary, Modifiers::NONE);
+
+        assert_eq!(field.take(&events, AREA, Trigger::default()), None);
+        assert!(field.points.is_empty());
+    }
+
+    #[test]
+    fn the_keys_of_the_trigger_must_be_held_exactly() {
+        let control = TriggerModifiers {
+            control: true,
+            ..TriggerModifiers::default()
+        };
+        let trigger = Trigger::new(TriggerButton::Left, control).expect("valid");
+        for (held, outcome) in [
+            (Modifiers::CTRL, right()),
+            (Modifiers::NONE, None),
+            (Modifiers::CTRL | Modifiers::SHIFT, None),
+        ] {
+            let events = stroke(PointerButton::Primary, held);
+
+            let drawn = PracticeField::new(20).take(&events, AREA, trigger);
+
+            assert_eq!(drawn, outcome, "{held:?}");
+        }
+        // Without keys in the trigger, held ones do not matter, as in every other window.
+        let events = stroke(PointerButton::Secondary, Modifiers::SHIFT);
+        let drawn = PracticeField::new(20).take(&events, AREA, Trigger::default());
+        assert_eq!(drawn, right());
+    }
+
+    #[test]
+    fn a_stroke_starts_in_the_field_and_may_end_outside() {
+        let mut field = PracticeField::new(20);
+        let small = Rect::from_min_max(Pos2::ZERO, Pos2::new(120.0, 120.0));
+        let events = stroke(PointerButton::Secondary, Modifiers::NONE);
+        assert_eq!(field.take(&events, small, Trigger::default()), right());
+
+        let elsewhere = Rect::from_min_max(Pos2::ZERO, Pos2::new(50.0, 50.0));
+        assert_eq!(field.take(&events, elsewhere, Trigger::default()), None);
+    }
+
+    #[test]
+    fn a_click_is_told_and_an_interruption_is_not() {
+        let mut field = PracticeField::new(20);
+        let button = PointerButton::Secondary;
+        let click = [
+            press(START, button, true, Modifiers::NONE),
+            press(START, button, false, Modifiers::NONE),
+        ];
+        assert!(matches!(
+            field.take(&click, AREA, Trigger::default()),
+            Some(StrokeOutcome::Click { .. })
+        ));
+
+        let interrupted = [
+            press(START, button, true, Modifiers::NONE),
+            Event::PointerMoved(Pos2::new(180.0, 100.0)),
+            Event::WindowFocused(false),
+            press(START, button, false, Modifiers::NONE),
+        ];
+        assert_eq!(field.take(&interrupted, AREA, Trigger::default()), None);
+        assert!(field.points.is_empty());
+    }
+
+    #[test]
+    fn a_stroke_goes_on_over_several_frames() {
+        let mut field = PracticeField::new(20);
+        let events = stroke(PointerButton::Secondary, Modifiers::NONE);
+        let (first, second) = events.split_at(2);
+
+        assert_eq!(field.take(first, AREA, Trigger::default()), None);
+        assert_eq!(field.take(second, AREA, Trigger::default()), right());
+    }
+}
