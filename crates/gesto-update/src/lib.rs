@@ -8,4 +8,6 @@ pub mod http;
 #[cfg(windows)]
 pub mod run;
 #[cfg(windows)]
+pub mod setup;
+#[cfg(windows)]
 pub mod signature;

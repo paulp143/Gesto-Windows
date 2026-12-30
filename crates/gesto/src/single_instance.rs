@@ -11,6 +11,13 @@ use windows::core::{HSTRING, Result};
 pub struct SingleInstance(HANDLE);
 
 impl SingleInstance {
+    /// Makes `name` known as long as the value lives, even if others hold it too. The setup waits
+    /// until nobody does.
+    pub fn announce(name: &HSTRING) -> Result<Self> {
+        // SAFETY: An `HSTRING` is zero-terminated, and the name is only read during the call.
+        unsafe { CreateMutexW(None, false, name) }.map(Self)
+    }
+
     /// Claims `name`. `None` if another instance holds it.
     pub fn acquire(name: &HSTRING) -> Result<Option<Self>> {
         // Nobody takes ownership: that the mutex exists is all that counts.
@@ -69,6 +76,19 @@ mod tests {
         let name = test_name("again");
         drop(acquire(&name).expect("nobody holds it yet"));
 
+        assert!(acquire(&name).is_some());
+    }
+
+    #[test]
+    fn several_programs_can_announce_the_same_name() {
+        let name = test_name("announce");
+        let first = SingleInstance::announce(&name).expect("the mutex can be made");
+        let second = SingleInstance::announce(&name).expect("the mutex can be opened");
+
+        drop(first);
+        // The name is known as long as one of them lives.
+        assert!(acquire(&name).is_none());
+        drop(second);
         assert!(acquire(&name).is_some());
     }
 }
