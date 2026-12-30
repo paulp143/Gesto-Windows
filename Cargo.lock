@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "gesto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gesto-core",
  "windows 0.101.0",
@@ -626,14 +626,14 @@ dependencies = [
 
 [[package]]
 name = "gesto-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "gesto-settings"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "gesto",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "gesto-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gesto",
  "gesto-core",

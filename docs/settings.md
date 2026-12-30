@@ -10,8 +10,8 @@ The easiest way to change settings is the settings window: choose **Settings…*
 It changes only what you change there. Everything else in the file stays as it is, including
 entries that this version does not know.
 
-The folder is created when Gesto starts. `settings.json` is created with the first change, so a
-missing file means the defaults. If the file is broken when something is saved, the broken text is
+The folder is created when Gesto starts. `settings.json` is created at the first start, because Gesto notes there which news you have seen.
+A missing file means the defaults. If the file is broken when something is saved, the broken text is
 kept as `settings.json.invalid`.
 
 Every start, and every later load, writes `load-report.txt` next to it. The report lists what
@@ -276,6 +276,8 @@ else is sent.
 ```
 
 Gesto writes `announcedUpdate` itself: the newest version it has told you about, so that each version is announced once.
+
+Gesto writes `releaseNotesSeen` and `tutorialFinished` itself. `releaseNotesSeen` is the newest version whose news you have seen. `tutorialFinished` is `true` once you have finished or skipped the tutorial.
 
 ### Pause
 

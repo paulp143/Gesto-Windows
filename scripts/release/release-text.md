@@ -11,7 +11,7 @@ Mausgesten für Windows 11. Eine Setup-Datei für x64 und ARM64, ohne Administra
 - Ziehen mit der rechten Maustaste geht nicht, solange sie Gesten auslöst. Abhilfe: einen anderen Auslöser wählen, die App sperren oder Gesten pausieren.
 - Ist Smart App Control aktiv, kann Windows die Installation blockieren.
 - Das Einstellungsfenster unterstützt noch keine Bildschirmleser.
-- Gesto sucht nicht selbst nach Updates.
+- Von 0.1.0 aus muss dieses Update einmal von Hand installiert werden. Danach kann Gesto sich auf Klick selbst aktualisieren.
 
 # English
 
@@ -26,7 +26,7 @@ Mouse gestures for Windows 11. One setup file for x64 and ARM64, no administrato
 - Dragging with the right mouse button does not work while it triggers gestures. Choose another trigger, block the app or pause gestures.
 - If Smart App Control is on, Windows may block the installation.
 - The settings window does not support screen readers yet.
-- Gesto does not look for updates by itself.
+- From 0.1.0 this update has to be installed by hand once. After that Gesto can update itself when you click.
 
 # SHA-256
 

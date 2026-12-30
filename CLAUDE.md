@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 7 (Installer und Release v0.1.0), VM-Prüfung siehe `docs/vm-pruefung-phase-7.md`. Der Umfang steht im Issue #29 mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 8 und 9 (v0.2.0), VM-Prüfung siehe `docs/vm-pruefung-phase-8.md`. Der Umfang steht im Issue #29 mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -19,6 +19,7 @@ crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Ori
 crates/gesto/       Win32-Adapter und Binary, ergibt gesto.exe (Hintergrundprozess)
 crates/gesto/build.rs, icons/  Bettet die Icons beim Windows-Build in gesto.exe ein
 crates/gesto-settings/  Einstellungsfenster mit egui, ergibt gesto-settings.exe (läuft nur, solange es offen ist)
+crates/gesto-update/  Update-Helfer, ergibt gesto-update.exe (einziges Programm mit Netzwerkcode, läuft nur beim Prüfen und Installieren)
 installer/          Inno-Setup-Skript, ergibt Gesto-Setup-X.Y.Z.exe für x64 und ARM64
 scripts/            Messung, Installationstest, Lizenztexte und Release-Entwurf
 rust-toolchain.toml Fest gepinnte Toolchain
@@ -33,8 +34,8 @@ docs/               Interne Doku (deutsch), Doku für Nutzer (englisch)
 - **Profile sind reine Daten** im Gesto-Format. Im Feld `bundleIdentifier` steht der kleingeschriebene EXE-Name, zum Beispiel `chrome.exe`.
 - **Fixtures** aus Gesto werden bei einem festen Tag eingelesen, nie kopiert.
 - **Kernänderungen** an GestoCore laufen im Gesto-Repo über Pull Requests, das neue Repo folgt ihnen nach.
-- **Netzwerkcode nur im Update-Helfer.** Der Daemon bleibt ohne Netzwerkzugriff.
-- **`unsafe` nur in der Win32-Schicht**, jeder Block mit einem `// SAFETY:`-Kommentar. `gesto-core` hat `#![forbid(unsafe_code)]`.
+- **Netzwerkcode nur im Update-Helfer.** Der Daemon bleibt ohne Netzwerkzugriff. Die CI prüft, dass nur `gesto-update.exe` `winhttp.dll` einbindet.
+- **`unsafe` nur in der Win32-Schicht** (`crates/gesto` und `crates/gesto-update`), jeder Block mit einem `// SAFETY:`-Kommentar. `gesto-core` hat `#![forbid(unsafe_code)]`.
 - **`eframe` und `wgpu` nur in `gesto-settings`**, nie in `gesto` oder `gesto-core`. Neue Win32-Aufrufe für das Fenster stehen als Module in `crates/gesto`, `gesto-settings` hat `#![forbid(unsafe_code)]`.
 
 ## Rust und Code-Stil
@@ -93,12 +94,12 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Strg beim Klick:** Wer Strg vor der Maustaste loslässt, macht aus Strg+Klick einen einfachen Klick.
 - **Store-Apps:** Sie können als `applicationframehost.exe` erscheinen. Ausnahmen für eine solche App greifen dann nicht, sie muss unter diesem Namen eingetragen werden.
 - **Ausnahmen beim Wechsel:** Der erste Druck auf eine ausgenommene App kurz nach dem Wechsel zählt noch für die App davor.
-- **Website-Sperre:** Der erste Druck direkt nach dem Wechsel von Browser, Tab oder Seite kann noch für den Stand davor zählen. Solange der Cursor in der Adressleiste steht, gilt der bisherige Stand. Wer die Leiste auf einer gesperrten Seite ganz leert, hat dort Gesten, bis die Seite neu geladen oder gewechselt wird. Ändert ein Browser den Aufbau seiner Adressleiste, sind Gesten dort wieder an.
+- **Website-Sperre:** Der erste Druck direkt nach dem Wechsel von Browser, Tab oder Seite kann noch für den Stand davor zählen. Solange der Cursor in der Adressleiste steht, gilt der bisherige Stand. Wer die Leiste auf einer gesperrten Seite ganz leert, hat dort Gesten, bis die Seite neu geladen oder gewechselt wird. Ändert ein Browser den Aufbau seiner Adressleiste, ist er nicht mehr gesperrt. `www.` wird weggelassen, deshalb deckt `www.gov.uk` ganz `gov.uk` ab. Umlautdomains stehen in ihrer technischen Form (Punycode) in der Liste.
 - **Einstellungen beim Speichern:** Tray, Einstellungsfenster und Editor schreiben dieselbe Datei. Eine Änderung, die genau zwischen Lesen und Schreiben eines anderen gespeichert wird, geht verloren. Die nächste Änderung wird übernommen.
 - **Bildschirmleser:** Das Einstellungsfenster unterstützt keine. Die `eframe`-Funktion `accesskit` ist aus, weil sie die Programmdatei vergrößert. `settings.json` bleibt der Weg ohne Fenster.
 - **Kürzelaufnahme:** Kombinationen, die Windows selbst abfängt (etwa Win+L), kommen im Einstellungsfenster nicht an.
 - **Beide Programme nebeneinander:** Das Tray sucht `gesto-settings.exe` im Ordner von `gesto.exe`, und der Autostart aus dem Fenster zeigt auf `gesto.exe` im selben Ordner. Der Installer legt beide in denselben Ordner.
-- **Namen im Installer:** `installer/gesto.iss` kennt Mutexe, die Fensterklasse des Trays und beide Fenstertitel der Einstellungen. Wer sie im Rust-Code ändert, muss sie dort nachziehen. Den deutschen Titel prüft kein CI-Test.
+- **Namen im Installer:** `installer/gesto.iss` kennt Mutexe (auch `Local\Gesto.Update.Running` des Update-Helfers), die Fensterklasse des Trays und beide Fenstertitel der Einstellungen. Wer sie im Rust-Code ändert, muss sie dort nachziehen. Den deutschen Titel prüft kein CI-Test.
 - **Setup als Administrator:** Das Setup lehnt „Als Administrator ausführen“ ab, weil Gesto sonst erhöht aus einem Ordner liefe, in den jedes Programm des Nutzers schreiben kann. Nicht erkannt wird es, wenn ein Standardnutzer dabei die Zugangsdaten des eingebauten Administratorkontos eingibt. Das Konto ist ab Werk aus. Das ist aus dem Code abgeleitet.
 - **Zusatztaste:** Sie kann in einem sehr kurzen Zeitfenster hängen bleiben, bis man sie antippt. Das ist aus dem Code abgeleitet.
 - **Fenster schließen per Geste:** Es trifft das aktive Fenster, nicht unbedingt das unter dem Strich. Programme ohne Rückfrage (etwa ein Terminal) sind dann sofort zu. Administratorfenster bleiben offen. Ob Startmenü, Suche oder Info-Center auf die Meldung reagieren, ist ungeprüft.
@@ -107,13 +108,14 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **HUD beim Wechsel der App:** Wechselt die App mitten im Strich, zeigen Name und Vorschläge noch die alte App. Nach dem Loslassen steht dort, was wirklich ausgelöst wurde. Das ist aus dem Code abgeleitet.
 - **HUD und verlorenes Loslassen:** Kommt das Loslassen nie an, bleibt das HUD wie die Spur bis zum nächsten Druck stehen. Das ist aus dem Code abgeleitet.
 - **HUD und Taskleiste:** Blendet Windows die Taskleiste automatisch aus, kann das HUD sie beim Einblenden überdecken. Das ist aus dem Code abgeleitet.
-
+- **Signaturschlüssel:** Geht er verloren, können sich installierte Versionen nicht mehr selbst aktualisieren. Der öffentliche Teil liegt in `installer/update-key.hex`.
+- **Repo-Name:** Der Update-Helfer folgt bei der Abfrage keiner Weiterleitung. Wird das Repo umbenannt oder verschoben, finden installierte Versionen keine Updates mehr.
 
 ## Datenschutz
 
 - Gesto erhebt und überträgt **keine Daten**. Keine Telemetrie, keine Analytics-Bibliotheken.
 - Tastencodes, Texte und Eingaben werden **nie gespeichert, protokolliert oder übertragen**.
-- Der Hintergrunddienst hat keinen Netzwerkzugriff. Die Update-Prüfung ist eine optionale Benachrichtigung, standardmäßig aus, und liegt nur im Helfer.
+- Der Hintergrunddienst hat keinen Netzwerkzugriff. Die Update-Prüfung ist standardmäßig aus und liegt nur im Helfer. Eingeschaltet fragt er per HTTPS bei GitHub nach, ohne Cookies und Kennungen. Ein Setup lädt er nur nach „Jetzt installieren“. Adressen aus dem Browser werden nur im Speicher verglichen. Die Zwischenablage liest das Einstellungsfenster nur bei Strg+V.
 - Einstellungen liegen unter `%APPDATA%\Gesto`, nur für den Nutzer lesbar, atomar geschrieben.
 - Dritt-Abhängigkeiten und fremde GitHub-Actions nur mit Nutzen, Performance-Kosten und Freigabe. Actions werden per SHA gepinnt.
 - macOS-spezifische Funktionen (Wrapped, Such-Menü, Accessibility-Lesen) gehören nicht zum Umfang.
@@ -126,7 +128,7 @@ Entwicklungsaufgaben laufen über die Skills `/plan` → `/build auto` → `/rev
 - **Build:** Im Red-Green-Refactor-Takt. Nach jedem Schritt die CI prüfen. Saubere, atomare Commits.
 - **Review:** Vor jedem Merge.
 - **Ship:** GO/NO-GO mit Rollback-Plan. Bei Änderungen an UI, UX, Styling oder Abläufen zuerst eine Zusammenfassung vorlegen und auf Freigabe warten.
-- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor. Ein Tag `vX.Y.Z` auf `main` startet `release.yml` und legt einen Entwurf an. Version in `Cargo.toml` und Abschnitt in beiden ReleaseNotes-Dateien müssen vorher stimmen. Veröffentlicht wird von Hand.
+- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor. Ein Tag `vX.Y.Z` auf `main` startet `release.yml` und legt einen Entwurf an. Version in `Cargo.toml` und Abschnitt in beiden ReleaseNotes-Dateien müssen vorher stimmen. Veröffentlicht wird von Hand. Der Job `sign` läuft in der GitHub-Umgebung `release`, die der Nutzer freigibt. Schlüssel und Ablauf stehen in `docs/update-signatur.md`.
 
 ## Git
 
