@@ -13,9 +13,9 @@ use crate::settings::{
     ACTION_KEYS, AppEntry, GestureEntry, Position, Settings, ShortcutEntry, decode_settings,
 };
 use crate::{
-    ActionBindings, ActionChoice, ActionProfile, BoundAction, DIRECTION_TOLERANCE_RANGE, Gesture,
-    GestureAction, KeyCombination, RecognizerConfiguration, TrailColor, TrailLook, Trigger,
-    TriggerButton, start_set, windows_effect,
+    ActionBindings, ActionChoice, ActionProfile, BlockedSite, BoundAction,
+    DIRECTION_TOLERANCE_RANGE, Gesture, GestureAction, KeyCombination, RecognizerConfiguration,
+    SiteProblem, TrailColor, TrailLook, Trigger, TriggerButton, start_set, windows_effect,
 };
 
 /// Where a gesture applies.
@@ -118,6 +118,16 @@ pub enum SettingsChange {
         /// The name of its program file.
         app: String,
     },
+    /// Turns gestures off on a website and its subdomains.
+    BlockSite {
+        /// Its address, as the user entered it.
+        address: String,
+    },
+    /// Removes a website from the blocked ones.
+    UnblockSite {
+        /// Its host, as the view shows it.
+        host: String,
+    },
     /// Adds an app for gestures of its own.
     AddApp {
         /// The name of its program file.
@@ -184,6 +194,8 @@ pub enum Refusal {
     ShortcutGone,
     /// The name of the program file is blank or contains control characters.
     InvalidApp,
+    /// The text names no website.
+    InvalidSite(SiteProblem),
     /// The profile of the app is switched off.
     AppSwitchedOff,
 }
@@ -235,6 +247,8 @@ pub(crate) fn apply(
             return pause_blocked_app(text, app, *paused);
         }
         SettingsChange::UnblockApp { app } => return unblock_app(text, app),
+        SettingsChange::BlockSite { address } => return block_site(text, address),
+        SettingsChange::UnblockSite { host } => return unblock_site(text, host),
         SettingsChange::AddApp { app, name } => {
             return add_app(text, profiles, app, name.as_deref());
         }
@@ -852,6 +866,38 @@ fn unblock_app(text: &str, app: &str) -> Result<String, Refusal> {
     Ok(json.into_text())
 }
 
+/// The array of the blocked websites.
+const BLOCKED_SITES: Step<'static> = Step::Key("disabledSites");
+
+/// Blocks a website. One that is listed already stays as it is.
+fn block_site(text: &str, address: &str) -> Result<String, Refusal> {
+    let site = BlockedSite::parse(address).map_err(Refusal::InvalidSite)?;
+    let settings = settings_of(text)?;
+    let mut json = json_of(text)?;
+    if !settings
+        .blocked_sites
+        .iter()
+        .any(|entry| entry.site == site)
+    {
+        json.push(&[BLOCKED_SITES], &Value::from(site.host()));
+    }
+    Ok(json.into_text())
+}
+
+/// Removes all entries of a website.
+fn unblock_site(text: &str, host: &str) -> Result<String, Refusal> {
+    let site = BlockedSite::parse(host).map_err(Refusal::InvalidSite)?;
+    let settings = settings_of(text)?;
+    let mut json = json_of(text)?;
+    let positions = settings
+        .blocked_sites
+        .iter()
+        .filter(|entry| entry.site == site)
+        .map(|entry| &entry.position);
+    remove_entries(&mut json, &[BLOCKED_SITES], positions);
+    Ok(json.into_text())
+}
+
 /// The array of the app profiles.
 const APP_PROFILES: Step<'static> = Step::Key("appProfiles");
 
@@ -974,6 +1020,8 @@ mod blocked_app_tests;
 mod gesture_tests;
 #[cfg(test)]
 mod shortcut_tests;
+#[cfg(test)]
+mod site_tests;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

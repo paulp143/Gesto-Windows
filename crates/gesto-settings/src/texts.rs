@@ -5,7 +5,7 @@ pub use gesto::action_texts::{arrow_of, arrows, bound, built_in};
 use gesto::tray_menu::Language;
 use gesto_core::{
     BoundAction, Gesture, GestureRow, KeyCombination, Refusal, RowState, ShortcutKey,
-    ShortcutProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
+    ShortcutProblem, SiteProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
 };
 
 /// Defines one function per text, so that a text without a translation does not compile.
@@ -391,6 +391,18 @@ pub fn refusal(language: Language, refusal: &Refusal) -> String {
             "Dieser Programmname ist nicht gültig.",
             "This program name is not valid.",
         ),
+        Refusal::InvalidSite(SiteProblem::Empty) => language.pick(
+            "Gib eine Website ein, zum Beispiel figma.com.",
+            "Enter a website, for example figma.com.",
+        ),
+        Refusal::InvalidSite(SiteProblem::UnsupportedScheme) => language.pick(
+            "Nur Adressen mit http oder https gehen.",
+            "Only addresses with http or https work.",
+        ),
+        Refusal::InvalidSite(SiteProblem::NotAnAddress) => language.pick(
+            "Das ist keine gültige Adresse. Gib eine Website wie figma.com ein.",
+            "This is not a valid address. Enter a website such as figma.com.",
+        ),
         Refusal::AppSwitchedOff => language.pick(
             "Das Profil dieser App ist ausgeschaltet. Schalte es zuerst ein.",
             "The profile of this app is switched off. Switch it on first.",
@@ -564,5 +576,14 @@ mod tests {
     fn the_switch_says_what_github_sees() {
         assert!(update_check_hint(Language::German).contains("IP-Adresse"));
         assert!(update_check_hint(Language::English).contains("IP address"));
+    }
+
+    #[test]
+    fn a_refused_website_says_what_is_wrong() {
+        let text = |problem| refusal(Language::English, &Refusal::InvalidSite(problem));
+
+        assert!(text(SiteProblem::Empty).starts_with("Enter a website"));
+        assert!(text(SiteProblem::UnsupportedScheme).contains("https"));
+        assert!(text(SiteProblem::NotAnAddress).contains("not a valid address"));
     }
 }
