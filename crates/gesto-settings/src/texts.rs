@@ -3,6 +3,7 @@
 use crate::update_status::UpdateStatus;
 pub use gesto::action_texts::{arrow_of, arrows, bound, built_in};
 use gesto::tray_menu::Language;
+use gesto_core::{Attempt, Direction, Exercise};
 use gesto_core::{
     BoundAction, Gesture, GestureRow, KeyCombination, Refusal, RowState, ShortcutKey,
     ShortcutProblem, SiteProblem, SpecialKey, Trigger, TriggerButton, UpdateFailure,
@@ -141,6 +142,22 @@ texts! {
     add_site: "Website sperren", "Block website";
     remove_site: "Website entfernen", "Remove website";
     unblock_text: "Gesto erkennt in dieser App danach wieder Gesten.", "Gesto recognizes gestures in this app again.";
+    tutorial: "Tutorial", "Tutorial";
+    tutorial_hint: "Zeigt die Grundgesten und die Einstellungen.", "Shows the basic gestures and the settings.";
+    tutorial_start: "Tutorial starten", "Start tutorial";
+    tutorial_gestures: "Grundgesten", "Basic gestures";
+    tutorial_gestures_hint: "Halte den Auslöser, zeichne und lass los. Hier wird keine Aktion ausgeführt.", "Hold the trigger, draw and release. No action is carried out here.";
+    tutorial_solved: "Geschafft! Das sind die Grundgesten.", "Well done! Those are the basic gestures.";
+    tutorial_settings: "Einstellungen", "Settings";
+    tutorial_settings_hint: "Alles lässt sich später ändern. Du öffnest die Einstellungen über das Symbol im Infobereich.", "You can change everything later. Open the settings from the icon in the notification area.";
+    tutorial_skip: "Überspringen", "Skip";
+    tutorial_next: "Weiter", "Next";
+    tutorial_done: "Fertig", "Done";
+    practice_paused: "Gesten sind pausiert. Schalte sie ein, um zu üben.", "Gestures are paused. Switch them on to practice.";
+    practice_resume: "Gesten einschalten", "Switch gestures on";
+    practice_not_running: "Gesto läuft nicht. Starte es, um zu üben.", "Gesto is not running. Start it to practice.";
+    practice_start: "Gesto starten", "Start Gesto";
+    gesto_not_started: "Gesto konnte nicht gestartet werden.", "Gesto could not be started.";
 }
 
 /// Shown when the window cannot open. `reason` comes from the system or the graphics library.
@@ -504,6 +521,50 @@ pub enum AppQuestion {
     Unblock,
 }
 
+/// Which step of the tutorial this is, counted from 1.
+pub fn step(language: Language, number: usize, count: usize) -> String {
+    match language {
+        Language::German => format!("Schritt {number} von {count}"),
+        Language::English => format!("Step {number} of {count}"),
+    }
+}
+
+/// What to draw in an exercise.
+pub fn exercise(language: Language, exercise: &Exercise) -> String {
+    let what = match exercise {
+        Exercise::Direction(Direction::Right) => {
+            language.pick("Zeichne nach rechts", "Draw to the right")
+        }
+        Exercise::Direction(Direction::Left) => {
+            language.pick("Zeichne nach links", "Draw to the left")
+        }
+        Exercise::Direction(Direction::Up) => language.pick("Zeichne nach oben", "Draw up"),
+        Exercise::Direction(Direction::Down) => language.pick("Zeichne nach unten", "Draw down"),
+        Exercise::Action(action, _) => built_in(language, *action),
+    };
+    format!("{what}: {}", arrows(&exercise.gesture()))
+}
+
+/// What an attempt at an exercise says. `None` if there is nothing to say.
+pub fn attempt(language: Language, attempt: Attempt) -> Option<&'static str> {
+    match attempt {
+        Attempt::Solved => Some(language.pick("Richtig!", "Correct!")),
+        Attempt::Wrong => Some(language.pick(
+            "Das war eine andere Geste. Versuch es noch einmal.",
+            "That was another gesture. Try again.",
+        )),
+        Attempt::NoGesture => Some(language.pick(
+            "Das war nur ein Klick. Halte die Taste und zieh weiter.",
+            "That was only a click. Hold the button and drag further.",
+        )),
+        Attempt::TooManyDirections => Some(language.pick(
+            "Das waren zu viele Richtungen. Zeichne in einem kurzen Zug.",
+            "Those were too many directions. Draw one short stroke.",
+        )),
+        Attempt::Ignored => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,5 +692,38 @@ mod tests {
             draw_with(Language::English, trigger),
             "Draw here: hold Ctrl+Alt+Left button and drag"
         );
+    }
+
+    #[test]
+    fn an_exercise_says_what_to_draw() {
+        let right = Exercise::Direction(Direction::Right);
+        assert_eq!(exercise(Language::German, &right), "Zeichne nach rechts: →");
+        assert_eq!(exercise(Language::English, &right), "Draw to the right: →");
+
+        let undo = Exercise::Action(
+            GestureAction::Undo,
+            Gesture::new([Direction::Up, Direction::Left]),
+        );
+        assert_eq!(exercise(Language::German, &undo), "Rückgängig: ↑ ←");
+    }
+
+    #[test]
+    fn every_failed_attempt_has_a_hint() {
+        for language in [Language::German, Language::English] {
+            for failed in [
+                Attempt::Wrong,
+                Attempt::NoGesture,
+                Attempt::TooManyDirections,
+            ] {
+                assert!(attempt(language, failed).is_some());
+            }
+            assert_eq!(attempt(language, Attempt::Ignored), None);
+        }
+    }
+
+    #[test]
+    fn steps_are_counted_from_one() {
+        assert_eq!(step(Language::German, 1, 2), "Schritt 1 von 2");
+        assert_eq!(step(Language::English, 2, 2), "Step 2 of 2");
     }
 }

@@ -35,8 +35,11 @@ pub const RESET: char = '\u{E7A7}';
 /// Arrow into a tray: updates.
 pub const UPDATE: char = '\u{E896}';
 
+/// Mortarboard: the tutorial.
+pub const TUTORIAL: char = '\u{E7BE}';
+
 /// All symbols, for the sample that the first version of the window shows.
-pub const ALL: [char; 17] = [
+pub const ALL: [char; 18] = [
     GENERAL,
     APPEARANCE,
     GESTURES,
@@ -54,4 +57,5 @@ pub const ALL: [char; 17] = [
     SEARCH,
     RESET,
     UPDATE,
+    TUTORIAL,
 ];

@@ -29,6 +29,8 @@ pub mod store;
 pub mod style;
 pub mod texts;
 pub mod trigger_choice;
+#[cfg(windows)]
+pub mod tutorial_view;
 pub mod update_status;
 #[cfg(windows)]
 pub mod widgets;

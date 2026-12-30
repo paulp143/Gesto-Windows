@@ -21,4 +21,8 @@ pub enum Request {
     CancelUpdate,
     /// Open the page of this version, or of the latest one, in the browser.
     OpenReleasePage(Option<ReleaseVersion>),
+    /// Start the tutorial from the beginning.
+    StartTutorial,
+    /// Start the background process.
+    StartGesto,
 }

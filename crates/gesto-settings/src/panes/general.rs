@@ -30,6 +30,7 @@ impl GeneralPane {
             .show(ui, |ui| {
                 gestures(ui, shared);
                 login(ui, shared);
+                tutorial(ui, shared);
                 if std::mem::take(&mut self.scroll_to_update) {
                     ui.scroll_to_cursor(Some(Align::TOP));
                 }
@@ -138,6 +139,22 @@ fn gestures(ui: &mut Ui, shared: &mut Shared<'_>) {
         }
         if chosen != trigger {
             requests.push(Request::Change(SettingsChange::Trigger(chosen)));
+        }
+    });
+}
+
+fn tutorial(ui: &mut Ui, shared: &mut Shared<'_>) {
+    let language = shared.language;
+    let palette = shared.palette;
+    let requests = &mut *shared.requests;
+    let title = texts::tutorial(language);
+    section(ui, palette, glyph::TUTORIAL, title, |ui| {
+        let start = texts::tutorial_start(language);
+        let hint = texts::tutorial_hint(language);
+        if row(ui, palette, start, Some(hint), |ui| {
+            ui.button(start).clicked()
+        }) {
+            requests.push(Request::StartTutorial);
         }
     });
 }
