@@ -4,6 +4,7 @@ use eframe::egui::{ComboBox, ScrollArea, Ui};
 use gesto_core::{SettingsChange, Trigger, TriggerModifiers};
 
 use crate::app::Shared;
+use crate::panes::update;
 use crate::request::Request;
 use crate::trigger_choice::{BUTTONS, with_button, with_modifiers};
 use crate::widgets::{icon_button, note, row, section, separator, switch};
@@ -26,6 +27,7 @@ impl GeneralPane {
             .show(ui, |ui| {
                 gestures(ui, shared);
                 login(ui, shared);
+                update::section(ui, shared);
                 note(ui, shared.palette, &texts::version());
             });
     }

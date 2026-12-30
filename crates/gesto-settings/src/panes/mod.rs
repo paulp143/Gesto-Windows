@@ -5,3 +5,4 @@ pub mod apps;
 pub mod blocked;
 pub mod general;
 pub mod gestures;
+pub mod update;

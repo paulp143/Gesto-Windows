@@ -30,9 +30,11 @@ pub const DELETE: char = '\u{E74D}';
 pub const SEARCH: char = '\u{E721}';
 /// Arrow turning back: reset to the default.
 pub const RESET: char = '\u{E7A7}';
+/// Arrow into a tray: updates.
+pub const UPDATE: char = '\u{E896}';
 
 /// All symbols, for the sample that the first version of the window shows.
-pub const ALL: [char; 15] = [
+pub const ALL: [char; 16] = [
     GENERAL,
     APPEARANCE,
     GESTURES,
@@ -48,4 +50,5 @@ pub const ALL: [char; 15] = [
     DELETE,
     SEARCH,
     RESET,
+    UPDATE,
 ];
