@@ -30,7 +30,7 @@ CI-Lauf vom 28.12.2026, je ein verworfener und fünf gemessene Starts, Mediane. 
 
 **Startzeit von egui:** Das Skript meldete 34 / 15 ms. Das ist falsch. `winit`, auf dem egui aufbaut, legt vor dem eigentlichen Fenster ein sichtbar geschaltetes Hilfsfenster ohne Inhalt an, und das Skript hat dessen Erscheinen gemessen. Eine gültige Messung steht noch aus (Issue #51).
 
-**RAM von egui:** Die CI-Rechner zeichnen vermutlich ohne echte Grafikkarte. Auf einem normalen PC kann der Wert anders sein (Issue #33).
+**RAM von egui:** Die CI-Rechner zeichnen vermutlich ohne echte Grafikkarte. Auf einem normalen PC kann der Wert anders sein (Issue #65).
 
 ## Grenzen
 
@@ -49,7 +49,7 @@ CI-Lauf vor dem Merge von Phase 6, ein verworfener und fünf gemessene Starts, M
 | Working Set | 55,4 MB | 53,2 MB | – |
 | Programmdatei | 6,55 MB | 7,97 MB | 10 MB |
 
-Die CI-Rechner zeichnen ohne Grafikkarte. Die Werte aus der ARM-VM stehen in [vm-pruefung-phase-6.md](vm-pruefung-phase-6.md), die vom x64-PC folgen mit Issue #33.
+Die CI-Rechner zeichnen ohne Grafikkarte. Die Werte aus der ARM-VM stehen in [vm-pruefung-phase-6.md](vm-pruefung-phase-6.md), die vom x64-PC folgen mit Issue #65.
 
 Den Speicher senkt die Einstellung `MemoryHints::MemoryUsage`: `wgpu` reserviert damit Blöcke ab 4 MB statt ab 64 MB. Die CI scheitert, wenn `gesto-settings.exe` größer als 10 MB ist.
 
