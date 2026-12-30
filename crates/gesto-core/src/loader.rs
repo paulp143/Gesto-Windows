@@ -75,8 +75,6 @@ pub struct Configuration {
     pub trigger: Trigger,
     /// How the trail of a stroke looks.
     pub trail: TrailLook,
-    /// The bundle identifiers, in lower case, of the apps in which gestures are off.
-    pub excluded_apps: Vec<String>,
     /// The apps and websites in which gestures are off.
     pub block_rules: BlockRules,
 }
@@ -399,7 +397,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         defaults.boundary_tolerance(),
         defaults.maximum_directions(),
     );
-    let excluded_apps: Vec<String> = settings
+    let apps: Vec<String> = settings
         .blocked_apps
         .iter()
         .filter(|entry| !entry.app.paused)
@@ -420,8 +418,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         checks_for_updates: settings.checks_for_updates,
         trigger: settings.trigger,
         trail: settings.trail,
-        block_rules: BlockRules::new(excluded_apps.clone(), sites),
-        excluded_apps,
+        block_rules: BlockRules::new(apps, sites),
     }
 }
 
@@ -1704,7 +1701,7 @@ mod tests {
     fn disabled_app_is_excluded_in_lower_case() {
         let loaded = load(r#"{"disabledApps": [{"bundleIdentifier": "Game.EXE"}]}"#);
 
-        assert_eq!(loaded.configuration.excluded_apps, ["game.exe"]);
+        assert!(loaded.configuration.block_rules.blocks_app("game.exe"));
         assert!(loaded.report.problems().is_empty());
     }
 
@@ -1713,7 +1710,7 @@ mod tests {
         let loaded =
             load(r#"{"disabledApps": [{"bundleIdentifier": "game.exe", "paused": true}]}"#);
 
-        assert!(loaded.configuration.excluded_apps.is_empty());
+        assert!(loaded.configuration.block_rules.is_empty());
     }
 
     #[test]
@@ -1725,7 +1722,7 @@ mod tests {
             ]}"#,
         );
 
-        assert!(loaded.configuration.excluded_apps.is_empty());
+        assert!(loaded.configuration.block_rules.is_empty());
         assert_eq!(loaded.report.problems().len(), 1);
     }
 
@@ -1734,14 +1731,14 @@ mod tests {
         let loaded =
             load(r#"{"disabledApps": [{"bundleIdentifier": "My Game.exe", "name": "My Game"}]}"#);
 
-        assert_eq!(loaded.configuration.excluded_apps, ["my game.exe"]);
+        assert!(loaded.configuration.block_rules.blocks_app("my game.exe"));
     }
 
     #[test]
     fn blank_identifier_is_reported_and_dropped() {
         let loaded = load(r#"{"disabledApps": [{"bundleIdentifier": "  "}]}"#);
 
-        assert!(loaded.configuration.excluded_apps.is_empty());
+        assert!(loaded.configuration.block_rules.is_empty());
         assert_eq!(loaded.report.problems().len(), 1);
     }
 

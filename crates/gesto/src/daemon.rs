@@ -86,7 +86,7 @@ fn start(language: Language) -> Result<()> {
         overlay.set_look(loaded.configuration.trail);
     }
     let mut foreground = ForegroundWatch::new();
-    foreground.set_excluded(loaded.configuration.excluded_apps.clone());
+    foreground.set_rules(loaded.configuration.block_rules.clone());
     let mut pause = PauseState::new(gestures_enabled);
     let (updates, configurations) = mpsc::channel();
 
@@ -217,7 +217,7 @@ fn start(language: Language) -> Result<()> {
                     if let Some(overlay) = &trail_look {
                         overlay.set_look(loaded.configuration.trail);
                     }
-                    foreground.set_excluded(loaded.configuration.excluded_apps.clone());
+                    foreground.set_rules(loaded.configuration.block_rules.clone());
                     // A changed value of gesturesEnabled changes the running state, an unchanged
                     // one does not, so a pause that could not be saved stays in effect.
                     if let Some(enabled) = pause.loaded(loaded.configuration.gestures_enabled) {
