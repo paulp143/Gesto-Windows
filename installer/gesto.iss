@@ -1,0 +1,109 @@
+; Builds the setup file for x64 and Arm64. Called by ci.yml:
+;   ISCC /DAppVersion=X.Y.Z /DPrograms=<folder with x64 and arm64> /O<output folder> gesto.iss
+#ifndef AppVersion
+  #error AppVersion is missing
+#endif
+#ifndef Programs
+  #error Programs is missing
+#endif
+#define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
+
+[Setup]
+; Never change the ID: Windows and later versions find the installation by it.
+AppId={{5D9F3A73-9210-4A69-95AA-DEEAFCEF4F92}
+AppName=Gesto
+AppVersion={#AppVersion}
+AppPublisher=paulp143
+AppPublisherURL=https://github.com/paulp143/Gesto-Windows
+AppUpdatesURL=https://github.com/paulp143/Gesto-Windows/releases
+VersionInfoVersion={#AppVersion}
+OutputBaseFilename=Gesto-Setup-{#AppVersion}
+SetupIconFile=..\crates\gesto\icons\gesto.ico
+WizardStyle=modern dynamic
+UninstallDisplayName=Gesto
+UninstallDisplayIcon={app}\gesto.exe
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64os arm64
+ArchitecturesInstallIn64BitMode=x64os arm64
+; Windows 11
+MinVersion=10.0.22000
+DefaultDirName={autopf}\Gesto
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+; The language follows Windows every time. English comes first: it is the fallback.
+ShowLanguageDialog=no
+UsePreviousLanguage=no
+; The only task belongs to the first installation, see [Tasks].
+UsePreviousTasks=no
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+
+[CustomMessages]
+en.SettingsName=Gesto Settings
+de.SettingsName=Gesto-Einstellungen
+en.Autostart=Launch at login
+de.Autostart=Bei Anmeldung starten
+
+[Tasks]
+; An update leaves the entry as it is, on or off.
+Name: "autostart"; Description: "{cm:Autostart}"; Flags: unchecked; Check: IsFirstInstallation
+
+[InstallDelete]
+; The name depends on the language, which may have changed since the last installation.
+Type: files; Name: "{autoprograms}\Gesto Settings.lnk"
+Type: files; Name: "{autoprograms}\Gesto-Einstellungen.lnk"
+
+[Files]
+; ignoreversion: otherwise a file of the same version would not be replaced.
+Source: "{#Programs}\x64\gesto.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsX64OS
+Source: "{#Programs}\x64\gesto-settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsX64OS
+Source: "{#Programs}\arm64\gesto.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
+Source: "{#Programs}\arm64\gesto-settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\Gesto"; Filename: "{app}\gesto.exe"
+Name: "{autoprograms}\{cm:SettingsName}"; Filename: "{app}\gesto-settings.exe"
+
+[Registry]
+; Exactly what crates/gesto/src/autostart.rs writes. The uninstaller removes it in RemoveAutostart.
+Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "Gesto"; ValueData: """{app}\gesto.exe"""; Tasks: autostart
+
+[Run]
+Filename: "{app}\gesto.exe"; Description: "{cm:LaunchProgram,Gesto}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  FirstInstallation: Boolean;
+
+function IsFirstInstallation: Boolean;
+begin
+  Result := FirstInstallation;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  FirstInstallation := not RegKeyExists(HKCU,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D9F3A73-9210-4A69-95AA-DEEAFCEF4F92}_is1');
+  Result := True;
+end;
+
+// An entry that starts something else is not ours and stays.
+procedure RemoveAutostart;
+var
+  Command: String;
+begin
+  if RegQueryStringValue(HKCU, '{#RunKey}', 'Gesto', Command)
+    and SameText(Command, '"' + ExpandConstant('{app}\gesto.exe') + '"') then
+    RegDeleteValue(HKCU, '{#RunKey}', 'Gesto');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  case CurUninstallStep of
+    usUninstall:
+      RemoveAutostart;
+  end;
+end;
