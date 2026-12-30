@@ -94,8 +94,8 @@ impl BlockRules {
         match address {
             Address::Unreadable => false,
             Address::Editing => before,
-            Address::Shown(text) => BlockedSite::parse(text)
-                .is_ok_and(|page| self.sites.iter().any(|site| site.covers(&page))),
+            Address::Shown(text) => BlockedSite::of_address(text)
+                .is_some_and(|page| self.sites.iter().any(|site| site.covers(&page))),
         }
     }
 }
@@ -251,5 +251,29 @@ mod tests {
     fn brave_is_a_chromium_browser_and_firefox_is_not_yet() {
         assert_eq!(Browser::of_app("brave.exe"), Some(Browser::Chromium));
         assert_eq!(Browser::of_app("firefox.exe"), None);
+    }
+
+    #[test]
+    fn a_page_with_blanks_in_its_path_is_blocked() {
+        let rules = rules(&[], &["figma.com"]);
+        let shown =
+            |text: &str| rules.blocks("chrome.exe", &Address::Shown(text.to_owned()), false);
+
+        for text in [
+            "figma.com/files/My File",
+            "https://www.figma.com/a b?x=c d",
+            "FIGMA.com/ä ö",
+        ] {
+            assert!(shown(text), "{text}");
+        }
+        for text in [
+            "how to use figma.com",
+            "how to use figma.com/a b",
+            "example.org/figma.com x",
+            "about:figma.com",
+            "ftp://figma.com/a",
+        ] {
+            assert!(!shown(text), "{text}");
+        }
     }
 }
