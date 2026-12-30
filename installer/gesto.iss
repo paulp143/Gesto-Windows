@@ -94,6 +94,9 @@ const
   // The names in crates/gesto/src/daemon.rs and settings_process.rs.
   GestoMutex = 'Local\Gesto.SingleInstance';
   SettingsMutex = 'Local\Gesto.Settings.SingleInstance';
+  // The name in crates/gesto-update/src/main.rs.
+  UpdateMutex = 'Local\Gesto.Update.Running';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D9F3A73-9210-4A69-95AA-DEEAFCEF4F92}_is1';
   SYNCHRONIZE = $00100000;
   ERROR_ACCESS_DENIED = 5;
   WM_CLOSE = $0010;
@@ -105,6 +108,10 @@ var
   FirstInstallation: Boolean;
   GestoWasRunning: Boolean;
   GestoPath: String;
+  // Started by gesto-update.exe, see crates/gesto-update/src/setup.rs.
+  IsUpdate: Boolean;
+  Installed: Boolean;
+  UpdateHelper: String;
 
 function OpenMutex(Access: LongWord; Inherit: BOOL; Name: String): LongWord;
 external 'OpenMutexW@kernel32.dll stdcall';
@@ -164,13 +171,35 @@ begin
 end;
 
 // If Gesto still runs, the second instance ends at once. An uninstaller started as administrator
-// would pass its rights on to Gesto, so it leaves Gesto closed.
+// would pass its rights on to Gesto, so it leaves Gesto closed. After an update that the user
+// started in the settings window, Gesto runs in any case.
 procedure StartGestoAgain;
 var
   ResultCode: Integer;
 begin
-  if GestoWasRunning and not IsElevatedByUser and FileExists(GestoPath) then
+  if (GestoWasRunning or (IsUpdate and Installed)) and not IsElevatedByUser and FileExists(GestoPath) then
     Exec(GestoPath, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+// Lets gesto-update.exe delete the setup file and report a failure. It waits until this setup has
+// ended. After a failure it is the old program, which knows the same call.
+procedure FinishUpdate;
+var
+  Parameters: String;
+  ResultCode: Integer;
+begin
+  if not IsUpdate or IsElevatedByUser or not FileExists(UpdateHelper) then
+    Exit;
+  if Installed then
+    Parameters := 'finish ok'
+  else
+    Parameters := 'finish failed';
+  Exec(UpdateHelper, Parameters, '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+function AnyRuns: Boolean;
+begin
+  Result := IsRunning(GestoMutex) or IsRunning(SettingsMutex) or IsRunning(UpdateMutex);
 end;
 
 procedure AskToClose(const Window: HWND);
@@ -179,12 +208,13 @@ begin
     PostMessage(Window, WM_CLOSE, 0, 0);
 end;
 
-// Asks both programs to close and waits up to ten seconds. Nothing is forced.
+// Asks both programs to close and waits up to ten seconds. Nothing is forced. gesto-update.exe ends
+// by itself when the program that started it does.
 function ClosePrograms: Boolean;
 var
   Attempt: Integer;
 begin
-  Result := not IsRunning(GestoMutex) and not IsRunning(SettingsMutex);
+  Result := not AnyRuns;
   Attempt := 0;
   while not Result and (Attempt < 20) do begin
     AskToClose(FindWindowByClassName('GestoTray'));
@@ -193,7 +223,7 @@ begin
     AskToClose(FindWindow('Window Class', 'Gesto Settings'));
     Sleep(500);
     Attempt := Attempt + 1;
-    Result := not IsRunning(GestoMutex) and not IsRunning(SettingsMutex);
+    Result := not AnyRuns;
     // A process ends a moment after it has released its mutex.
     if Result then
       Sleep(500);
@@ -212,7 +242,16 @@ end;
 procedure DeinitializeSetup;
 begin
   StartGestoAgain;
+  FinishUpdate;
 end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // From here on the new files are in place.
+  if CurStep = ssPostInstall then
+    Installed := True;
+end;
+
 
 function IsFirstInstallation: Boolean;
 begin
@@ -228,8 +267,14 @@ begin
     Result := False;
     Exit;
   end;
-  FirstInstallation := not RegKeyExists(HKCU,
-    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D9F3A73-9210-4A69-95AA-DEEAFCEF4F92}_is1');
+  FirstInstallation := not RegKeyExists(HKCU, UninstallKey);
+  // {app} is not known before the files are prepared, but a failure may come earlier.
+  IsUpdate := (ExpandConstant('{param:GestoUpdate|0}') = '1')
+    and RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', UpdateHelper);
+  if IsUpdate then begin
+    GestoPath := AddBackslash(UpdateHelper) + 'gesto.exe';
+    UpdateHelper := AddBackslash(UpdateHelper) + 'gesto-update.exe';
+  end;
   Result := True;
 end;
 
