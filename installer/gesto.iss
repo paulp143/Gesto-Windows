@@ -35,6 +35,9 @@ ShowLanguageDialog=no
 UsePreviousLanguage=no
 ; The only task belongs to the first installation, see [Tasks].
 UsePreviousTasks=no
+; The code below closes both programs itself.
+CloseApplications=no
+RestartApplications=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -45,6 +48,8 @@ en.SettingsName=Gesto Settings
 de.SettingsName=Gesto-Einstellungen
 en.Autostart=Launch at login
 de.Autostart=Bei Anmeldung starten
+en.CannotClose=Gesto could not be closed. It may be running as administrator, or a message from Gesto may still be open. Quit Gesto from its icon in the notification area, close the settings window and try again.
+de.CannotClose=Gesto konnte nicht geschlossen werden. Vielleicht läuft es als Administrator, oder eine Meldung von Gesto ist noch offen. Bitte Gesto über das Symbol im Infobereich beenden, das Einstellungsfenster schließen und es noch einmal versuchen.
 
 [Tasks]
 ; An update leaves the entry as it is, on or off.
@@ -73,11 +78,106 @@ Name: "{autoprograms}\{cm:SettingsName}"; Filename: "{app}\gesto-settings.exe"
 Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "Gesto"; ValueData: """{app}\gesto.exe"""; Tasks: autostart
 
 [Run]
-Filename: "{app}\gesto.exe"; Description: "{cm:LaunchProgram,Gesto}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\gesto.exe"; Description: "{cm:LaunchProgram,Gesto}"; Flags: nowait postinstall skipifsilent; Check: not WasRunning
 
 [Code]
+const
+  // The names in crates/gesto/src/daemon.rs and settings_process.rs.
+  GestoMutex = 'Local\Gesto.SingleInstance';
+  SettingsMutex = 'Local\Gesto.Settings.SingleInstance';
+  SYNCHRONIZE = $00100000;
+  ERROR_ACCESS_DENIED = 5;
+  WM_CLOSE = $0010;
+
 var
   FirstInstallation: Boolean;
+  GestoWasRunning: Boolean;
+  GestoPath: String;
+
+function OpenMutex(Access: LongWord; Inherit: BOOL; Name: String): LongWord;
+external 'OpenMutexW@kernel32.dll stdcall';
+function CloseHandle(Handle: LongWord): BOOL;
+external 'CloseHandle@kernel32.dll stdcall';
+function FindWindow(ClassName, Title: String): HWND;
+external 'FindWindowW@user32.dll stdcall';
+
+function WasRunning: Boolean;
+begin
+  Result := GestoWasRunning;
+end;
+
+// CheckForMutexes would miss a program that runs as administrator: its mutex may refuse access.
+function IsRunning(const Mutex: String): Boolean;
+var
+  Handle: LongWord;
+begin
+  Handle := OpenMutex(SYNCHRONIZE, False, Mutex);
+  if Handle <> 0 then begin
+    CloseHandle(Handle);
+    Result := True;
+  end else
+    Result := DLLGetLastError() = ERROR_ACCESS_DENIED;
+end;
+
+// Remembers a running Gesto, for StartGestoAgain. Not reset: after a failed attempt the user may try
+// again with Gesto already closed.
+procedure RememberGesto;
+begin
+  if IsRunning(GestoMutex) then begin
+    GestoWasRunning := True;
+    GestoPath := ExpandConstant('{app}\gesto.exe');
+  end;
+end;
+
+// If Gesto still runs, the second instance ends at once.
+procedure StartGestoAgain;
+var
+  ResultCode: Integer;
+begin
+  if GestoWasRunning and FileExists(GestoPath) then
+    Exec(GestoPath, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+procedure AskToClose(const Window: HWND);
+begin
+  if Window <> 0 then
+    PostMessage(Window, WM_CLOSE, 0, 0);
+end;
+
+// Asks both programs to close and waits up to ten seconds. Nothing is forced.
+function ClosePrograms: Boolean;
+var
+  Attempt: Integer;
+begin
+  Result := not IsRunning(GestoMutex) and not IsRunning(SettingsMutex);
+  Attempt := 0;
+  while not Result and (Attempt < 20) do begin
+    AskToClose(FindWindowByClassName('GestoTray'));
+    // The titles in crates/gesto-settings/src/texts.rs. The class is that of every winit window.
+    AskToClose(FindWindow('Window Class', 'Gesto-Einstellungen'));
+    AskToClose(FindWindow('Window Class', 'Gesto Settings'));
+    Sleep(500);
+    Attempt := Attempt + 1;
+    Result := not IsRunning(GestoMutex) and not IsRunning(SettingsMutex);
+    // A process ends a moment after it has released its mutex.
+    if Result then
+      Sleep(500);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  RememberGesto;
+  if not ClosePrograms then
+    Result := CustomMessage('CannotClose');
+end;
+
+// Also called after a failure, so that Gesto is not left closed.
+procedure DeinitializeSetup;
+begin
+  StartGestoAgain;
+end;
 
 function IsFirstInstallation: Boolean;
 begin
@@ -104,6 +204,16 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   case CurUninstallStep of
+    // The user has confirmed, and nothing has been removed yet.
+    usAppMutexCheck:
+      begin
+        RememberGesto;
+        if not ClosePrograms then begin
+          SuppressibleMsgBox(CustomMessage('CannotClose'), mbError, MB_OK, IDOK);
+          StartGestoAgain;
+          Abort;
+        end;
+      end;
     usUninstall:
       RemoveAutostart;
   end;

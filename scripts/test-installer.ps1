@@ -54,6 +54,7 @@ function Invoke-Program([string] $Path, [string[]] $Extra = @()) {
 }
 # The tray window exists only once Gesto has started completely.
 function Test-GestoWindow { [Gesto.Native]::FindWindow('GestoTray', [NullString]::Value) -ne [IntPtr]::Zero }
+function Test-SettingsWindow { [Gesto.Native]::FindWindow('Window Class', 'Gesto Settings') -ne [IntPtr]::Zero }
 function Start-Gesto {
     Start-Process $Gesto
     Wait-Until { Test-GestoWindow } 'Gesto runs'
@@ -94,16 +95,33 @@ try {
     foreach ($name in 'Gesto.lnk', 'Gesto Settings.lnk') {
         Assert (Test-Path (Join-Path $Menu $name)) "the start menu has $name"
     }
+    Write-Host '--- update while both programs run, autostart off'
+    $null = New-Item -ItemType Directory -Force $Data
+    $settings = Join-Path $Data 'settings.json'
+    Set-Content -LiteralPath $settings -Value '{"gesturesEnabled": true}' -NoNewline
+    $old = [DateTime]::new(2001, 1, 1)
+    foreach ($program in $Gesto, $SettingsProgram) { (Get-Item $program).LastWriteTime = $old }
     Start-Gesto
-    Stop-Process -Name gesto -Force
-    Wait-Until { -not (Get-Process gesto -ErrorAction Ignore) } 'Gesto has ended'
+    $before = (Get-Process gesto).Id
+    Start-Process $SettingsProgram
+    Wait-Until { Test-SettingsWindow } 'the settings window is open'
+    Assert ((Invoke-Program $Setup) -eq 0) 'the update succeeds'
+    Wait-Until { Test-GestoWindow } 'Gesto runs again'
+    Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
+    Assert (-not (Get-Process gesto-settings -ErrorAction Ignore)) 'the settings window is closed'
+    foreach ($program in $Gesto, $SettingsProgram) {
+        Assert ((Get-Item $program).LastWriteTime -ne $old) "$program was replaced"
+    }
+    Assert ($null -eq (Get-Autostart)) 'autostart is still off'
+    Assert ((Get-Content -Raw $settings) -eq '{"gesturesEnabled": true}') 'the settings are unchanged'
 
-    Write-Host '--- removal with an entry of somebody else'
+    Write-Host '--- removal while Gesto runs, with an entry of somebody else'
     if (-not (Test-Path $RunKey)) { $null = New-Item $RunKey }
     $foreign = '"C:\Other\other.exe"'
     Set-ItemProperty $RunKey -Name Gesto -Value $foreign
     Remove-Gesto
     Assert ((Get-Autostart) -eq $foreign) 'the entry of somebody else stays'
+    Assert (Test-Path $settings) 'the settings stay'
     Remove-ItemProperty $RunKey -Name Gesto
 
     Write-Host '--- installation with autostart'
@@ -112,6 +130,16 @@ try {
     Assert ((Get-Item $RunKey).GetValueKind('Gesto') -eq 'String') 'it is a plain string'
     Assert ((Invoke-Program $Setup) -eq 0) 'the update succeeds'
     Assert ((Get-Autostart) -ceq $Command) 'the update keeps the entry'
+
+    Write-Host '--- Gesto cannot be closed'
+    # A mutex without a window stands for a Gesto that does not react.
+    $mutex = [Threading.Mutex]::new($false, 'Local\Gesto.SingleInstance')
+    Assert ((Invoke-Program $Setup) -eq 7) 'the update stops'
+    Assert ((Invoke-Program (Join-Path $App 'unins000.exe')) -ne 0) 'the removal stops'
+    Assert ((Test-Path $Gesto) -and (Get-Autostart) -ceq $Command) 'nothing was removed'
+    # Both runs started a second Gesto, which ends at once.
+    Wait-Until { -not (Get-Process gesto -ErrorAction Ignore) } 'no second Gesto is left'
+    $mutex.Dispose()
 
     Write-Host '--- removal with autostart'
     Remove-Gesto
