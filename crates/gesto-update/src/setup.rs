@@ -66,7 +66,7 @@ pub fn start(version: ReleaseVersion, setup: &[u8]) -> io::Result<()> {
 fn place(folder: &Path, name: &str, setup: &[u8]) -> io::Result<(PathBuf, File)> {
     // Whatever is there may come from an update that was cut off, or from somebody else.
     remove(folder)?;
-    private_file::create_folder(folder)?;
+    private_file::create_new_folder(folder)?;
     let path = folder.join(name);
     private_file::write(&path, setup)?;
     let mut file = OpenOptions::new()
