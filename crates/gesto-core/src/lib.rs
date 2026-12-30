@@ -25,6 +25,7 @@ mod profile;
 mod profile_catalog;
 mod recognizer;
 mod release_feed;
+mod release_notes;
 mod release_version;
 mod settings;
 mod settings_edit;
@@ -61,6 +62,7 @@ pub use profile::{
 };
 pub use profile_catalog::ProfileCatalog;
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
+pub use release_notes::{NotesGroup, NotesGroupKind, NotesLanguage, NotesSection, ReleaseNotes};
 pub use release_version::ReleaseVersion;
 pub use settings::{DEFAULT_DIRECTION_TOLERANCE, DIRECTION_TOLERANCE_RANGE};
 pub use settings_edit::{NewAction, Refusal, Scope, SettingsChange};

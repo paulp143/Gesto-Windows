@@ -4,120 +4,46 @@
 use std::fs;
 use std::path::Path;
 
-type Version = [u32; 3];
-
-/// The headings of the groups in their order, in German and in English.
-const GROUPS: [[&str; 2]; 3] = [
-    ["Neu", "New"],
-    ["Verbessert", "Improved"],
-    ["Behoben", "Fixed"],
-];
-const GERMAN: usize = 0;
-const ENGLISH: usize = 1;
-
-/// One version with its groups: the index into [`GROUPS`] and the number of items.
-#[derive(Debug, PartialEq, Eq)]
-struct Section {
-    version: Version,
-    groups: Vec<(usize, usize)>,
-}
+use gesto_core::{NotesGroupKind, NotesLanguage, ReleaseNotes, ReleaseVersion};
 
 fn check(german: &str, english: &str, version: &str) -> Result<(), String> {
-    let wanted = parse_version(version).ok_or_else(|| format!("{version} is not X.Y.Z"))?;
-    let german = sections(german, GERMAN).map_err(|error| format!("ReleaseNotes.md: {error}"))?;
-    let english =
-        sections(english, ENGLISH).map_err(|error| format!("ReleaseNotes.en.md: {error}"))?;
+    let wanted = ReleaseVersion::parse(version).ok_or_else(|| format!("{version} is not X.Y.Z"))?;
+    let german = ReleaseNotes::parse(german, NotesLanguage::German)
+        .map_err(|error| format!("ReleaseNotes.md: {error}"))?;
+    let english = ReleaseNotes::parse(english, NotesLanguage::English)
+        .map_err(|error| format!("ReleaseNotes.en.md: {error}"))?;
     for (notes, file) in [
         (&german, "ReleaseNotes.md"),
         (&english, "ReleaseNotes.en.md"),
     ] {
-        if !notes.iter().any(|section| section.version == wanted) {
+        if !notes
+            .sections
+            .iter()
+            .any(|section| section.version == wanted)
+        {
             return Err(format!("{file}: no section ## {version}"));
         }
     }
-    if german != english {
+    if structure(&german) != structure(&english) {
         return Err("the files differ in versions, groups or numbers of items".to_owned());
     }
     Ok(())
 }
 
-fn sections(text: &str, language: usize) -> Result<Vec<Section>, String> {
-    let mut lines = (1_usize..)
-        .zip(text.lines().map(str::trim_end))
-        .filter(|(_, line)| !line.is_empty());
-    if !lines.next().is_some_and(|(_, line)| line.starts_with("# ")) {
-        return Err("the title is missing".to_owned());
-    }
-    let mut sections = Vec::new();
-    for (number, line) in lines {
-        add_line(&mut sections, line, language)
-            .map_err(|error| format!("line {number}: {error}"))?;
-    }
-    let is_empty = |section: &Section| {
-        section.groups.is_empty() || section.groups.iter().any(|(_, items)| *items == 0)
-    };
-    if sections.iter().any(is_empty) {
-        return Err("a section or a group is empty".to_owned());
-    }
-    Ok(sections)
-}
-
-fn add_line(sections: &mut Vec<Section>, line: &str, language: usize) -> Result<(), String> {
-    if let Some(name) = line.strip_prefix("### ") {
-        let section = sections.last_mut().ok_or("a group before any version")?;
-        let group = GROUPS
-            .iter()
-            .position(|names| names[language] == name)
-            .ok_or_else(|| format!("unknown group {name}"))?;
-        if section
-            .groups
-            .last()
-            .is_some_and(|(last, _)| *last >= group)
-        {
-            return Err(format!("group {name} is repeated or out of order"));
-        }
-        section.groups.push((group, 0));
-    } else if let Some(heading) = line.strip_prefix("## ") {
-        let version = parse_version(heading).ok_or_else(|| format!("{heading} is not X.Y.Z"))?;
-        if sections
-            .last()
-            .is_some_and(|above| above.version <= version)
-        {
-            return Err(format!("{heading} is not lower than the version above it"));
-        }
-        sections.push(Section {
-            version,
-            groups: Vec::new(),
-        });
-    } else if let Some(item) = line.strip_prefix("- ") {
-        // Gesto shows the text as it is, but GitHub hides `<text>` and turns `*text*` into italics.
-        if ["*", "__", "`", "](", "<"]
-            .iter()
-            .any(|markup| item.contains(markup))
-        {
-            return Err("markup is not allowed".to_owned());
-        }
-        let section = sections.last_mut().ok_or("an item before any version")?;
-        let (_, items) = section.groups.last_mut().ok_or("an item outside a group")?;
-        *items += 1;
-    } else {
-        return Err("unexpected line".to_owned());
-    }
-    Ok(())
-}
-
-fn parse_version(text: &str) -> Option<Version> {
-    let mut version = [0; 3];
-    let mut parts = text.split('.');
-    for number in &mut version {
-        let part = parts.next()?;
-        *number = part.parse().ok()?;
-        // Neither a sign nor a leading zero.
-        if number.to_string() != part {
-            return None;
-        }
-    }
-    parts.next().is_none().then_some(version)
+/// The versions with their groups and the number of items in each.
+fn structure(notes: &ReleaseNotes) -> Vec<(ReleaseVersion, Vec<(NotesGroupKind, usize)>)> {
+    notes
+        .sections
+        .iter()
+        .map(|section| {
+            let groups = section
+                .groups
+                .iter()
+                .map(|group| (group.kind, group.items.len()))
+                .collect();
+            (section.version, groups)
+        })
+        .collect()
 }
 
 const GERMAN_NOTES: &str = "# Titel\n\n## 0.2.0\n\n### Neu\n- Eins\n- Zwei\n\n### Behoben\n- Drei\n\n## 0.1.0\n\n### Neu\n- Vier\n";
