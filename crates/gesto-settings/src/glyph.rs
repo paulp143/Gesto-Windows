@@ -10,6 +10,8 @@ pub const GESTURES: char = '\u{E7C9}';
 pub const APPS: char = '\u{E71D}';
 /// Crossed circle: blocked apps.
 pub const BLOCKED: char = '\u{F140}';
+/// Globe: blocked websites.
+pub const WEBSITES: char = '\u{E774}';
 /// Power switch: starting at login.
 pub const LOGIN: char = '\u{E7E8}';
 /// Pen: the line of the trail.
@@ -34,12 +36,13 @@ pub const RESET: char = '\u{E7A7}';
 pub const UPDATE: char = '\u{E896}';
 
 /// All symbols, for the sample that the first version of the window shows.
-pub const ALL: [char; 16] = [
+pub const ALL: [char; 17] = [
     GENERAL,
     APPEARANCE,
     GESTURES,
     APPS,
     BLOCKED,
+    WEBSITES,
     LOGIN,
     LINE,
     RECOGNITION,

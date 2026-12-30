@@ -133,6 +133,12 @@ texts! {
     delete_profile_text: "Die Gesten dieses Profils gehen verloren. In der App gelten danach wieder die globalen Gesten.", "The gestures of this profile are lost. The global gestures apply in the app again.";
     blocked_hint: "In gesperrten Apps erkennt Gesto keine Gesten. Der Auslöser geht dort direkt an die App. Ausgeschaltete Einträge bleiben in der Liste, sperren aber nichts.", "In blocked apps Gesto recognizes no gestures. The trigger goes straight to the app. Entries that are switched off stay in the list but block nothing.";
     no_blocked: "Keine gesperrten Apps.", "No blocked apps.";
+    sites: "Websites", "Websites";
+    sites_hint: "In Chrome, Edge, Firefox und Brave sind Gesten auf diesen Websites und ihren Subdomains aus. Gesto vergleicht die Adresse nur im Speicher und speichert sie nie.", "In Chrome, Edge, Firefox and Brave, gestures are off on these websites and their subdomains. Gesto compares the address only in memory and never saves it.";
+    no_sites: "Noch keine Website gesperrt.", "No website is blocked yet.";
+    site_example: "figma.com oder eine ganze Adresse", "figma.com or a full address";
+    add_site: "Website sperren", "Block website";
+    remove_site: "Website entfernen", "Remove website";
     unblock_text: "Gesto erkennt in dieser App danach wieder Gesten.", "Gesto recognizes gestures in this app again.";
 }
 
