@@ -53,6 +53,10 @@ pub(crate) struct Settings {
     pub(crate) checks_for_updates: bool,
     /// The newest version that the user was told about.
     pub(crate) announced_update: Option<ReleaseVersion>,
+    /// The last version whose notes the user has seen.
+    pub(crate) release_notes_seen: Option<ReleaseVersion>,
+    /// Whether the user has finished or skipped the tutorial.
+    pub(crate) tutorial_finished: bool,
     /// Built-in actions that trigger nothing, in every app.
     pub(crate) disabled_actions: Vec<GestureAction>,
     /// The changes of the global gestures. A gesture occurs once.
@@ -77,6 +81,8 @@ impl Default for Settings {
             hud_enabled: true,
             checks_for_updates: false,
             announced_update: None,
+            release_notes_seen: None,
+            tutorial_finished: false,
             disabled_actions: Vec::new(),
             changes: Vec::new(),
             user_shortcuts: Vec::new(),
@@ -232,6 +238,17 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
             &mut problems,
         ),
         announced_update: version(top.get("announcedUpdate"), "announcedUpdate", &mut problems),
+        release_notes_seen: version(
+            top.get("releaseNotesSeen"),
+            "releaseNotesSeen",
+            &mut problems,
+        ),
+        tutorial_finished: switch(
+            top.get("tutorialFinished"),
+            "tutorialFinished",
+            false,
+            &mut problems,
+        ),
         app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
         trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),
         blocked_apps: blocked_apps(top.get("disabledApps"), &mut problems),

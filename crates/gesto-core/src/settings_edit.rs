@@ -163,6 +163,10 @@ pub enum SettingsChange {
     ChecksForUpdates(bool),
     /// The user was told about this version.
     AnnouncedUpdate(ReleaseVersion),
+    /// The notes of this version have been shown.
+    ReleaseNotesSeen(ReleaseVersion),
+    /// The user has finished or skipped the tutorial.
+    TutorialFinished,
 }
 
 /// Why a change was not made. Nothing is written then.
@@ -284,6 +288,13 @@ pub(crate) fn apply(
             &[Step::Key("announcedUpdate")],
             &Value::from(version.to_string()),
         ),
+        SettingsChange::ReleaseNotesSeen(version) => json.set(
+            &[Step::Key("releaseNotesSeen")],
+            &Value::from(version.to_string()),
+        ),
+        SettingsChange::TutorialFinished => {
+            json.set(&[Step::Key("tutorialFinished")], &Value::Bool(true));
+        }
     }
     Ok(json.into_text())
 }
@@ -1236,5 +1247,20 @@ mod tests {
         let view = view_after("{}", &SettingsChange::AnnouncedUpdate(version));
 
         assert_eq!(view.announced_update, Some(version));
+    }
+
+    #[test]
+    fn what_gesto_remembers_survives_a_reload_and_keeps_the_rest() {
+        let version = crate::ReleaseVersion::new(0, 2, 0);
+        let seen = view_after("{}", &SettingsChange::ReleaseNotesSeen(version));
+        assert_eq!(seen.release_notes_seen, Some(version));
+        assert!(!seen.tutorial_finished);
+        assert!(view_after("{}", &SettingsChange::TutorialFinished).tutorial_finished);
+
+        let text = r#"{"future":[1, 2],"tutorialFinished":false}"#;
+        assert_eq!(
+            apply(text, &SettingsChange::TutorialFinished).as_deref(),
+            Ok(r#"{"future":[1, 2],"tutorialFinished":true}"#)
+        );
     }
 }

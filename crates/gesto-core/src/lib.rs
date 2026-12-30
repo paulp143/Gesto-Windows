@@ -32,6 +32,7 @@ mod settings_edit;
 mod settings_view;
 mod shortcut;
 mod start_set;
+mod startup;
 mod stroke_tracker;
 mod stroke_trail;
 mod trail_arrow;
@@ -71,6 +72,7 @@ pub use settings_view::{
 };
 pub use shortcut::{KeyCombination, ShortcutKey, ShortcutModifiers, ShortcutProblem, SpecialKey};
 pub use start_set::{WindowsEffect, start_set, windows_effect, windows_shortcut};
+pub use startup::{Startup, Welcome, seen_version, startup};
 pub use stroke_tracker::{PointerEvent, StrokeOutcome, StrokeProgress, StrokeTracker};
 pub use stroke_trail::StrokeTrail;
 pub use trail_arrow::{Heading, TrailArrow};
