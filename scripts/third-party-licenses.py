@@ -45,15 +45,22 @@ def shipped_crates(target):
 
 
 def license_texts(package):
-    """The license files of a crate, also those of code it has copied into a subfolder."""
+    """All license files of a crate, also those of code it has copied into a subfolder.
+
+    Returns the texts and whether the root folder of the crate has a license file.
+    """
     folder = Path(package["manifest_path"]).parent
     files = sorted(
         file for file in folder.rglob("*") if file.is_file() and LICENSE_FILE.match(file.name)
     )
-    # A crate without a license file in its root folder has none, even if a subfolder has one.
-    if not any(file.parent == folder for file in files):
-        return []
-    return [file.read_text(encoding="utf-8").strip() for file in files]
+    texts = [file.read_text(encoding="utf-8").strip() for file in files]
+    in_root = any(file.parent == folder for file in files)
+    return texts, in_root
+
+
+def is_apache_only(license):
+    """Whether the license expression is Apache-2.0 alone or one choice among others."""
+    return "Apache-2.0" in re.split(r" OR |/", license or "")
 
 
 def main():
@@ -66,12 +73,12 @@ def main():
     without_text = []
     for package in sorted(crates.values(), key=lambda package: (package["name"], package["version"])):
         name = f"{package['name']} {package['version']} ({package['license']})"
-        texts = license_texts(package)
+        texts, in_root = license_texts(package)
         for text in texts:
             users.setdefault(text, []).append(name)
-        if not texts:
+        if not in_root:
             # The text of the Apache License 2.0 is in LICENSE.txt, for Gesto itself.
-            if "Apache-2.0" not in (package["license"] or ""):
+            if not is_apache_only(package["license"]):
                 sys.exit(f"error: {name} has no license file")
             without_text.append(f"{name}, {package['repository']}")
 
