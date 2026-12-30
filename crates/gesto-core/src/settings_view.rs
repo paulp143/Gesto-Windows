@@ -35,6 +35,8 @@ pub struct SettingsView {
     pub user_shortcuts: Vec<UserShortcut>,
     /// The apps in which gestures are off, in file order.
     pub blocked_apps: Vec<BlockedApp>,
+    /// The websites in which gestures are off, by host, in file order.
+    pub blocked_sites: Vec<String>,
     /// The apps with gestures of their own.
     pub apps: Vec<AppView>,
 }
@@ -140,6 +142,11 @@ pub(crate) fn view(
             .blocked_apps
             .iter()
             .map(|entry| entry.app.clone())
+            .collect(),
+        blocked_sites: settings
+            .blocked_sites
+            .iter()
+            .map(|entry| entry.site.host().to_owned())
             .collect(),
         apps: app_views(settings, profiles),
     }
