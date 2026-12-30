@@ -1,11 +1,11 @@
 //! Starts the update helper and passes on what it reports. The helper has all network code, and it
 //! ends as soon as its input is closed.
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 use std::process::{ChildStdin, Command, Stdio};
 use std::thread;
 
-use gesto_core::{UpdateFailure, UpdateGoal, UpdateMessage, UpdateResult};
+use gesto_core::{CONFIRM, UpdateFailure, UpdateGoal, UpdateMessage, UpdateResult};
 
 /// The program that asks GitHub. It lies next to `gesto.exe`.
 pub const UPDATE_PROGRAM: &str = "gesto-update.exe";
@@ -13,10 +13,16 @@ pub const UPDATE_PROGRAM: &str = "gesto-update.exe";
 /// A running helper. Dropping it closes the input of the helper, which ends whatever it does.
 #[derive(Debug)]
 pub struct UpdateHelper {
-    _input: ChildStdin,
+    input: ChildStdin,
 }
 
 impl UpdateHelper {
+    /// Tells the helper that the user agreed to close Gesto.
+    pub fn confirm(&mut self) -> io::Result<()> {
+        writeln!(self.input, "{CONFIRM}")?;
+        self.input.flush()
+    }
+
     /// Starts the helper. `report` runs on a thread of its own for every message. The last one is
     /// always a result, also if the helper ends without one or is dropped.
     pub fn start(
@@ -62,13 +68,13 @@ impl UpdateHelper {
                 // The output is closed, so the helper is ending.
                 let _ = child.wait();
             })?;
-        Ok(Self { _input: input })
+        Ok(Self { input })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
     use std::time::Duration;
 
@@ -88,6 +94,13 @@ mod tests {
             }
             Ok("wait") => {
                 let _ = io::stdin().read_to_end(&mut Vec::new());
+            }
+            Ok("confirm") => {
+                let mut line = String::new();
+                io::stdin().read_line(&mut line).expect("a line arrives");
+                if line == format!("{CONFIRM}\n") {
+                    writeln!(io::stdout(), "\nresult installing").expect("the line is written");
+                }
             }
             _ => {}
         }
@@ -148,5 +161,17 @@ mod tests {
         let command = Command::new("gesto-there-is-no-such-program");
 
         assert!(UpdateHelper::run(command, |_| {}).is_err());
+    }
+
+    #[test]
+    fn the_helper_hears_that_the_user_agreed() {
+        let (mut helper, messages) = start("confirm");
+
+        helper.confirm().expect("the helper listens");
+
+        assert_eq!(
+            messages.recv_timeout(EXPECTED),
+            Ok(UpdateMessage::Result(UpdateResult::Installing))
+        );
     }
 }

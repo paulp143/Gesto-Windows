@@ -3,6 +3,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::time::{Duration, Instant};
 
 use gesto_core::{HttpAnswer, ReleaseVersion, UpdateRequest};
 use windows::Win32::Networking::WinHttp::{
@@ -25,6 +26,11 @@ const ANSWER_TIMEOUT_MS: i32 = 30_000;
 const CHUNK: usize = 16 * 1024;
 /// Longest header that is read, in UTF-16 units.
 const HEADER_CAPACITY: usize = 4096;
+/// Longest time for an answer to a request without a known size: the data of a release and the
+/// signature.
+const ANSWER_DEADLINE: Duration = Duration::from_secs(60);
+/// Longest time for a setup file. Slow connections must get through it.
+const SETUP_DEADLINE: Duration = Duration::from_secs(30 * 60);
 
 /// Why there is no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +48,9 @@ impl From<windows::core::Error> for FetchError {
 }
 
 /// Sends `request` and reads the whole answer. It blocks until then.
-pub fn get(request: &UpdateRequest) -> Result<HttpAnswer, FetchError> {
+pub fn get(request: &UpdateRequest, progress: impl FnMut(usize)) -> Result<HttpAnswer, FetchError> {
     let (host, path) = split(&request.url).ok_or(FetchError::Unreachable)?;
-    fetch(host, INTERNET_DEFAULT_HTTPS_PORT, &path, request)
+    fetch(host, INTERNET_DEFAULT_HTTPS_PORT, &path, request, progress)
 }
 
 /// Host and path of an address. Only plain HTTPS addresses without a port or user name.
@@ -63,6 +69,7 @@ pub(crate) fn fetch(
     port: u16,
     path: &str,
     request: &UpdateRequest,
+    progress: impl FnMut(usize),
 ) -> Result<HttpAnswer, FetchError> {
     let agent = HSTRING::from(format!("Gesto/{}", ReleaseVersion::RUNNING));
     // SAFETY: The texts are zero-terminated and outlive the call. Without a flag the session is
@@ -128,6 +135,11 @@ pub(crate) fn fetch(
         || call
             .header(WINHTTP_QUERY_CUSTOM, w!("x-ratelimit-remaining"))
             .is_some_and(|left| left == "0");
+    let deadline = if request.total.is_some() {
+        SETUP_DEADLINE
+    } else {
+        ANSWER_DEADLINE
+    };
     let status = call.status()?;
     Ok(HttpAnswer {
         status,
@@ -135,14 +147,14 @@ pub(crate) fn fetch(
         is_rate_limited,
         // The text of a redirect or an error is not needed, and it may be longer than the limit.
         body: if status == 200 {
-            call.body(request.limit)?
+            call.body(request.limit, deadline, progress)?
         } else {
             Vec::new()
         },
     })
 }
 
-/// A WinHTTP handle. Later ones depend on earlier ones, and Rust drops them in that order.
+/// A WinHTTP handle. Later ones depend on earlier ones, and Rust drops them in reverse order.
 struct Handle(*mut c_void);
 
 impl Handle {
@@ -206,7 +218,13 @@ impl Handle {
     }
 
     /// The content, at most `limit` bytes.
-    fn body(&self, limit: usize) -> Result<Vec<u8>, FetchError> {
+    fn body(
+        &self,
+        limit: usize,
+        deadline: Duration,
+        mut progress: impl FnMut(usize),
+    ) -> Result<Vec<u8>, FetchError> {
+        let started = Instant::now();
         let mut body = Vec::new();
         let mut chunk = vec![0_u8; CHUNK];
         loop {
@@ -221,6 +239,11 @@ impl Handle {
                 return Err(FetchError::TooLarge);
             }
             body.extend_from_slice(part);
+            progress(body.len());
+            // The limit of one read does not bound the whole answer, so the time of all reads does.
+            if started.elapsed() > deadline {
+                return Err(FetchError::Unreachable);
+            }
         }
     }
 }
