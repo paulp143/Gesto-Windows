@@ -11,7 +11,7 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
     IUIAutomationElement, IUIAutomationValuePattern, TreeScope_Children,
     UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_ValuePatternId,
+    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_TabItemControlTypeId, UIA_ValuePatternId,
 };
 use windows::core::Result;
 
@@ -103,16 +103,20 @@ impl AddressBar {
             // SAFETY: The array is alive.
             let count = unsafe { children.Length() }?;
             for index in 0..count {
+                // SAFETY: The index is within the array.
+                let child = unsafe { children.GetElement(index) }?;
+                let kind = kind_of(&child, browser)?;
+                // Pages and tabs are not searched, so they do not use up the limit either.
+                if matches!(kind, Kind::Skip) {
+                    continue;
+                }
                 seen += 1;
                 if seen > SEARCH_LIMIT {
                     return Ok(None);
                 }
-                // SAFETY: The index is within the array.
-                let child = unsafe { children.GetElement(index) }?;
-                match kind_of(&child, browser)? {
+                match kind {
                     Kind::AddressBar => return Ok(Some(child)),
-                    Kind::Page => {}
-                    Kind::Other => parents.push_back(child),
+                    _ => parents.push_back(child),
                 }
             }
         }
@@ -140,22 +144,23 @@ impl AddressBar {
 #[derive(Debug)]
 enum Kind {
     AddressBar,
-    Page,
+    /// A page or a tab. Nothing in it is the address bar, so it is not searched.
+    Skip,
     Other,
 }
 
 fn kind_of(element: &IUIAutomationElement, browser: Browser) -> Result<Kind> {
     // SAFETY: The element is alive and was fetched with this property.
     let control = unsafe { element.CachedControlType() }?;
-    if control == UIA_DocumentControlTypeId {
-        return Ok(Kind::Page);
+    if control == UIA_DocumentControlTypeId || control == UIA_TabItemControlTypeId {
+        return Ok(Kind::Skip);
     }
     let is_address_bar = match browser {
         Browser::Chromium => {
             // SAFETY: As above.
             let class = unsafe { element.CachedClassName() }?.display().to_string();
             if class == CHROMIUM_PAGE_CLASS {
-                return Ok(Kind::Page);
+                return Ok(Kind::Skip);
             }
             control == UIA_EditControlTypeId && class.ends_with(CHROMIUM_CLASS)
         }
@@ -186,7 +191,7 @@ fn address_in(field: &IUIAutomationElement) -> Option<Address> {
     Some(if text.is_empty() {
         Address::Unreadable
     } else if is_focused {
-        Address::Editing
+        Address::Editing(text)
     } else {
         Address::Shown(text)
     })

@@ -67,9 +67,8 @@ impl SiteWatch {
         Self::default()
     }
 
-    /// Reads the address of `window` now and whenever its page may have
-    /// changed. `ticket` is the question
-    /// that the first answer belongs to.
+    /// Reads the address of `window` now and whenever its page may have changed. `ticket` is the
+    /// question that the first answer belongs to.
     pub fn follow(
         &mut self,
         window: HWND,
@@ -220,10 +219,13 @@ fn read_all(received: &Receiver<Reading>) {
         return;
     };
     let mut states = States::default();
+    let mut rules_seen = None;
     let mut current = None;
     let mut failures = 0;
     let mut next = received.recv().ok();
     while let Some(reading) = next.take() {
+        // What was remembered is only true for the rules it was found under.
+        states.follow_rules(&mut rules_seen, &reading.rules);
         if current != Some(reading.ticket) {
             current = Some(reading.ticket);
             failures = 0;
@@ -238,12 +240,13 @@ fn read_all(received: &Receiver<Reading>) {
             states.remember(reading.window, blocked);
             blocked
         });
-        GATE.settle(&INPUT, reading.ticket, blocked);
+        let counts = GATE.settle(&INPUT, reading.ticket, blocked);
         failures = if is_found { 0 } else { failures + 1 };
         let pause = if is_found { PAUSE } else { RETRY_AFTER };
         next = match newest_after(received, reading.ticket, pause) {
             Ok(Some(newer)) => Some(newer),
-            Ok(None) if !is_found && failures <= RETRIES => Some(reading),
+            // Only for the window that is still in front. Another window has its own questions.
+            Ok(None) if counts && !is_found && failures <= RETRIES => Some(reading),
             Ok(None) => received.recv().ok(),
             Err(_) => None,
         };
@@ -278,11 +281,21 @@ fn newest_after(
 struct States(Vec<(isize, bool)>);
 
 impl States {
-    /// `false` for a window that is not known.
-    fn of(&self, window: isize) -> bool {
+    /// Whether gestures were off in `window` the last time, `None` if that is not known.
+    fn of(&self, window: isize) -> Option<bool> {
         self.0
             .iter()
-            .any(|(known, blocked)| *known == window && *blocked)
+            .find(|(known, _)| *known == window)
+            .map(|(_, blocked)| *blocked)
+    }
+
+    /// Forgets everything when the rules differ from the ones of the last question. Compared by
+    /// value, because each load of the settings builds new rules.
+    fn follow_rules(&mut self, last: &mut Option<Arc<BlockRules>>, rules: &Arc<BlockRules>) {
+        if last.as_deref() != Some(rules.as_ref()) {
+            self.0.clear();
+            *last = Some(Arc::clone(rules));
+        }
     }
 
     fn remember(&mut self, window: isize, blocked: bool) {
@@ -296,6 +309,8 @@ impl States {
 
 #[cfg(test)]
 mod tests {
+    use gesto_core::BlockedSite;
+
     use super::*;
     use crate::input_queue::InputQueue;
     use crate::site_gate::SiteGate;
@@ -332,18 +347,38 @@ mod tests {
         let mut states = States::default();
         states.remember(1, true);
         states.remember(2, false);
-        assert!(states.of(1));
-        assert!(!states.of(2));
-        assert!(!states.of(3));
+        assert_eq!(states.of(1), Some(true));
+        assert_eq!(states.of(2), Some(false));
+        assert_eq!(states.of(3), None);
 
         states.remember(1, false);
-        assert!(!states.of(1));
+        assert_eq!(states.of(1), Some(false));
 
         states.remember(1, true);
         for window in 10..10 + REMEMBERED as isize {
             states.remember(window, false);
         }
-        assert!(!states.of(1));
+        assert_eq!(states.of(1), None);
         assert_eq!(states.0.len(), REMEMBERED);
+    }
+
+    #[test]
+    fn new_rules_forget_what_was_remembered() {
+        let rules = Arc::new(BlockRules::new(
+            Vec::new(),
+            vec![BlockedSite::parse("figma.com").expect("an address")],
+        ));
+        let mut states = States::default();
+        let mut last = None;
+        states.follow_rules(&mut last, &rules);
+        states.remember(1, true);
+
+        // The same rules in a new Arc keep the state.
+        states.follow_rules(&mut last, &Arc::new((*rules).clone()));
+        assert_eq!(states.of(1), Some(true));
+
+        // Other rules forget it.
+        states.follow_rules(&mut last, &Arc::new(BlockRules::default()));
+        assert_eq!(states.of(1), None);
     }
 }
