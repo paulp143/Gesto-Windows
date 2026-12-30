@@ -1,4 +1,5 @@
-"""Writes the license texts of all third-party crates in the Windows programs into one file.
+"""Writes the license texts of all third-party crates in the Windows programs into one file. The
+notices of the Rust standard library are copied next to it.
 
 Usage: python scripts/third-party-licenses.py OUTPUT
 
@@ -8,6 +9,7 @@ license cannot be shown, so that no release leaves one out.
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +17,7 @@ from pathlib import Path
 TARGETS = ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")
 PROGRAMS = ("gesto", "gesto-settings")
 LICENSE_FILE = re.compile(r"(licen[sc]e|unlicense|copying|copyright|notice)", re.IGNORECASE)
+RUST_LIBRARY = "RUST-LIBRARY-LICENSES.html"
 RULE = "=" * 80
 
 
@@ -30,6 +33,8 @@ def shipped_crates(target):
     open_ids = [
         id for id in metadata["workspace_members"] if packages[id]["name"] in PROGRAMS
     ]
+    if len(open_ids) != len(PROGRAMS):
+        sys.exit(f"error: the workspace does not have all of {', '.join(PROGRAMS)}")
     seen = set()
     while open_ids:
         id = open_ids.pop()
@@ -54,13 +59,26 @@ def license_texts(package):
         file for file in folder.rglob("*") if file.is_file() and LICENSE_FILE.match(file.name)
     )
     texts = [file.read_text(encoding="utf-8").strip() for file in files]
-    in_root = any(file.parent == folder for file in files)
-    return texts, in_root
+    # A notice alone is not a license.
+    in_root = any(
+        text and file.parent == folder and not re.match("copyright|notice", file.name, re.IGNORECASE)
+        for file, text in zip(files, texts)
+    )
+    return [text for text in texts if text], in_root
 
 
-def is_apache_only(license):
-    """Whether the license expression is Apache-2.0 alone or one choice among others."""
+def can_use_apache(license):
+    """Whether the Apache License 2.0 alone is enough: the only license or one of the choices."""
     return "Apache-2.0" in re.split(r" OR |/", license or "")
+
+
+def copy_rust_library_licenses(folder):
+    """The notices of the Rust standard library, which cargo metadata does not know."""
+    sysroot = subprocess.run(
+        ["rustc", "--print", "sysroot"], check=True, stdout=subprocess.PIPE, text=True
+    ).stdout.strip()
+    source = Path(sysroot) / "share" / "doc" / "rust" / "COPYRIGHT-library.html"
+    shutil.copyfile(source, folder / RUST_LIBRARY)
 
 
 def main():
@@ -78,19 +96,21 @@ def main():
             users.setdefault(text, []).append(name)
         if not in_root:
             # The text of the Apache License 2.0 is in LICENSE.txt, for Gesto itself.
-            if not is_apache_only(package["license"]):
+            if not can_use_apache(package["license"]):
                 sys.exit(f"error: {name} has no license file")
             without_text.append(f"{name}, {package['repository']}")
 
     parts = [
         "Gesto contains the following third-party software.",
-        "The Rust standard library (MIT OR Apache-2.0), https://github.com/rust-lang/rust, and the\n"
-        "crates in this list are used under the Apache License 2.0. Its text is in LICENSE.txt.\n\n"
+        f"The licenses of the Rust standard library are in {RUST_LIBRARY}.\n\n"
+        "The crates in this list are used under the Apache License 2.0. Its text is in LICENSE.txt.\n\n"
         + "\n".join(without_text),
     ]
     parts += ["\n".join(names) + "\n\n" + text for text, names in users.items()]
     output = f"\n\n{RULE}\n\n".join(parts) + "\n"
-    Path(sys.argv[1]).write_text(output, encoding="utf-8", newline="\r\n")
+    target = Path(sys.argv[1])
+    target.write_text(output, encoding="utf-8", newline="\r\n")
+    copy_rust_library_licenses(target.parent)
     print(f"{len(crates)} crates, {len(users)} license texts, {len(without_text)} without a file")
 
 

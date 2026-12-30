@@ -35,7 +35,7 @@ use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 use crate::retry::Retry;
 use crate::tray_menu::{Command, Language, MenuState, menu, tooltip};
 
-/// Name of the window class.
+/// Name of the window class. `installer/gesto.iss` closes Gesto by it, also older versions.
 const CLASS_NAME: PCWSTR = w!("GestoTray");
 /// The shell tells an icon apart by its window and this number.
 const ICON_ID: u16 = 1;

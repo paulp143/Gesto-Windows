@@ -43,6 +43,7 @@ fn program() -> io::Result<PathBuf> {
 /// Claims to be the only settings program. `None` if another one runs. Its window, which has the
 /// title `title`, is then brought forward.
 pub fn claim(title: &str) -> Result<Option<SingleInstance>> {
+    // installer/gesto.iss knows this name. After a change it needs the old one as well.
     let instance = SingleInstance::acquire(h!("Local\\Gesto.Settings.SingleInstance"))?;
     if instance.is_none() {
         bring_forward(title);

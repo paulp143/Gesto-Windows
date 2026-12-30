@@ -72,6 +72,7 @@ Source: "{#Programs}\arm64\gesto.exe"; DestDir: "{app}"; Flags: ignoreversion; C
 Source: "{#Programs}\arm64\gesto-settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Programs}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Programs}\RUST-LIBRARY-LICENSES.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Gesto"; Filename: "{app}\gesto.exe"

@@ -77,6 +77,9 @@ function Remove-Gesto {
 foreach ($path in $App, $Data, $UninstallKey) {
     if (Test-Path $path) { throw "Gesto is already here: $path" }
 }
+if ((Get-Autostart) -or (Get-Process gesto, gesto-settings -ErrorAction Ignore)) {
+    throw 'Gesto already runs or starts at login'
+}
 
 try {
     Write-Host '--- first installation'
@@ -88,12 +91,16 @@ try {
         Assert ((Get-Machine $program) -eq $machine) "$program is built for $Architecture"
         Assert ((Get-Item $program).VersionInfo.ProductVersion -eq $version) "$program has version $version"
     }
-    foreach ($name in 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt') {
+    foreach ($name in 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt', 'RUST-LIBRARY-LICENSES.html') {
         Assert (Test-Path (Join-Path $App $name)) "$name is there"
     }
     Assert ($null -eq (Get-Autostart)) 'autostart is off'
-    foreach ($name in 'Gesto.lnk', 'Gesto Settings.lnk') {
-        Assert (Test-Path (Join-Path $Menu $name)) "the start menu has $name"
+    $shell = New-Object -ComObject WScript.Shell
+    $links = @{ 'Gesto.lnk' = $Gesto; 'Gesto Settings.lnk' = $SettingsProgram }
+    foreach ($name in $links.Keys) {
+        $link = Join-Path $Menu $name
+        # CreateShortcut would also accept a missing file.
+        Assert ((Test-Path $link) -and $shell.CreateShortcut($link).TargetPath -eq $links[$name]) "the start menu has $name"
     }
     Write-Host '--- update while both programs run, autostart off'
     $null = New-Item -ItemType Directory -Force $Data
@@ -124,21 +131,35 @@ try {
     Assert (Test-Path $settings) 'the settings stay'
     Remove-ItemProperty $RunKey -Name Gesto
 
-    Write-Host '--- installation with autostart'
-    Assert ((Invoke-Program $Setup '/TASKS=autostart') -eq 0) 'the installation succeeds'
+    Write-Host '--- installation in German with autostart, update in English'
+    Assert ((Invoke-Program $Setup '/TASKS=autostart', '/LANG=de') -eq 0) 'the installation succeeds'
+    Assert (Test-Path (Join-Path $Menu 'Gesto-Einstellungen.lnk')) 'the start menu is German'
     Assert ((Get-Autostart) -ceq $Command) 'the entry is the one Gesto writes'
     Assert ((Get-Item $RunKey).GetValueKind('Gesto') -eq 'String') 'it is a plain string'
     Assert ((Invoke-Program $Setup) -eq 0) 'the update succeeds'
     Assert ((Get-Autostart) -ceq $Command) 'the update keeps the entry'
+    Assert (-not (Test-Path (Join-Path $Menu 'Gesto-Einstellungen.lnk'))) 'the German entry is gone'
+    Assert (Test-Path (Join-Path $Menu 'Gesto Settings.lnk')) 'the English entry is there'
+    # What turning it off in Gesto does.
+    Remove-ItemProperty $RunKey -Name Gesto
+    Assert ((Invoke-Program $Setup) -eq 0) 'the next update succeeds'
+    Assert ($null -eq (Get-Autostart)) 'the update does not turn autostart on again'
+    Set-ItemProperty $RunKey -Name Gesto -Value $Command
 
-    Write-Host '--- Gesto cannot be closed'
-    # A mutex without a window stands for a Gesto that does not react.
-    $mutex = [Threading.Mutex]::new($false, 'Local\Gesto.SingleInstance')
+    Write-Host '--- the settings window cannot be closed'
+    Start-Gesto
+    # A mutex without a window stands for a settings window that does not react.
+    $mutex = [Threading.Mutex]::new($false, 'Local\Gesto.Settings.SingleInstance')
+    $before = (Get-Process gesto).Id
     Assert ((Invoke-Program $Setup) -eq 7) 'the update stops'
+    Wait-Until { Test-GestoWindow } 'Gesto runs again after the failed update'
+    Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
+    $before = (Get-Process gesto).Id
     Assert ((Invoke-Program (Join-Path $App 'unins000.exe')) -ne 0) 'the removal stops'
-    Assert ((Test-Path $Gesto) -and (Get-Autostart) -ceq $Command) 'nothing was removed'
-    # Both runs started a second Gesto, which ends at once.
-    Wait-Until { -not (Get-Process gesto -ErrorAction Ignore) } 'no second Gesto is left'
+    Wait-Until { Test-GestoWindow } 'Gesto runs again after the failed removal'
+    Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
+    Assert ((Test-Path $Gesto) -and (Test-Path $SettingsProgram) -and (Test-Path $UninstallKey)) 'nothing was removed'
+    Assert ((Get-Autostart) -ceq $Command) 'autostart is still on'
     $mutex.Dispose()
 
     Write-Host '--- removal with autostart'
