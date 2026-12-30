@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 TARGETS = ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")
-PROGRAMS = ("gesto", "gesto-settings")
+PROGRAMS = ("gesto", "gesto-settings", "gesto-update")
 LICENSE_FILE = re.compile(r"(licen[sc]e|unlicense|copying|copyright|notice)", re.IGNORECASE)
 RUST_LIBRARY = "RUST-LIBRARY-LICENSES.html"
 RULE = "=" * 80
