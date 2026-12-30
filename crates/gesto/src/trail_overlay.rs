@@ -25,6 +25,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(2);
 const HIDE_TIMEOUT: Duration = Duration::from_millis(50);
 /// Tells the overlay thread that its mailbox holds something.
 const WAKE: u32 = WM_APP;
+/// Opacity of the trail, 85 %. It applies once to the finished picture, so places where line and
+/// arrow overlap are not darker.
+const OPACITY: u8 = 217;
 
 /// The trail on screen. Drawing happens on a thread of its own that lives as long as the process.
 /// Clones speak to the same thread.
@@ -185,7 +188,7 @@ impl<'a> Stroke<'a> {
         Some(Self {
             planner: TrailPlanner::new(display.bounds, display.scale, start, &look),
             canvas: TrailCanvas::new(renderer, color).ok()?,
-            window: LayeredWindow::new().ok()?,
+            window: LayeredWindow::new(OPACITY).ok()?,
         })
     }
 

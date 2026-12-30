@@ -1,4 +1,4 @@
-//! The page for the look of the trail and the tolerance of recognition.
+//! The page for the look of the trail, the HUD and the tolerance of recognition.
 
 use eframe::egui::{ComboBox, ScrollArea, Ui};
 use gesto_core::{
@@ -33,6 +33,7 @@ impl AppearancePane {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 self.line(ui, shared);
+                hud(ui, shared);
                 self.recognition(ui, shared);
             });
     }
@@ -214,4 +215,23 @@ impl AppearancePane {
         let change = chosen.map(SettingsChange::DirectionTolerance);
         shared.requests.extend(change.map(Request::Change));
     }
+}
+
+/// The switch for the HUD.
+fn hud(ui: &mut Ui, shared: &mut Shared<'_>) {
+    let language = shared.language;
+    let palette = shared.palette;
+    let is_on = shared.view.hud_enabled;
+    let mut change = None;
+    section(ui, palette, glyph::HUD, texts::hud(language), |ui| {
+        let title = texts::hud_enabled(language);
+        let hint = texts::hud_hint(language);
+        let clicked = row(ui, palette, title, Some(hint), |ui| {
+            switch(ui, palette, is_on, title)
+        });
+        if clicked {
+            change = Some(SettingsChange::HudEnabled(!is_on));
+        }
+    });
+    shared.requests.extend(change.map(Request::Change));
 }

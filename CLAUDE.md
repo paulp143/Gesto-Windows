@@ -2,11 +2,11 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 6 (Einstellungsfenster), VM-Prüfung siehe `docs/vm-pruefung-phase-6.md`, nicht veröffentlicht. Der Umfang steht im Issue #26 und in seinen Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 6b (HUD beim Zeichnen), VM-Prüfung siehe `docs/vm-pruefung-phase-6b.md`, nicht veröffentlicht. Offene Punkte der VM-Prüfung von Phase 6 stehen in `docs/vm-pruefung-phase-6.md`. Der Umfang von Phase 6 steht im Issue #26, der von Phase 6b in #54, jeweils mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
-1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: die Taste des Auslösers runter und hoch verschlucken (Standard rechts, einstellbar), das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Gelesen werden alle Maustasten, die Seitentasten über `mouseData`. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread. Die Spur zeichnet ein eigener Overlay-Thread, auf den der Hook nie wartet.
+1. **Performance vor Features.** Die App muss mit sehr wenig RAM und CPU auskommen. Der Hook-Pfad bleibt unter 1 ms: Der `WH_MOUSE_LL`-Hook tut nur drei Dinge: die Taste des Auslösers runter und hoch verschlucken (Standard rechts, einstellbar), das Ereignis in einen Ringpuffer schreiben und den Erkennungs-Thread wecken. Gelesen werden alle Maustasten, die Seitentasten über `mouseData`. Bewegung, injizierte und alle anderen Ereignisse gehen unverändert durch. Erkennung und `SendInput` laufen im Erkennungs-Thread. Die Spur zeichnet ein eigener Overlay-Thread, auf den der Hook nie wartet. Das HUD zeichnet ein weiterer Thread, auf den auch die Erkennung nie wartet.
 2. Bei jeder Entscheidung zuerst prüfen, ob sie Performance kostet. Keine unnötigen Timer, keine Polling-Schleifen, wenn Events reichen.
 3. Das Release-Profil ist auf Geschwindigkeit und kleine Binärgröße ausgelegt (LTO, `panic = "abort"`). Die Größe wird in der CI in die Step Summary geschrieben. Für `gesto-settings.exe` gilt eine Grenze von 10 MB, die CI scheitert darüber.
 
@@ -100,6 +100,9 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Fenster schließen per Geste:** Es trifft das aktive Fenster, nicht unbedingt das unter dem Strich. Programme ohne Rückfrage (etwa ein Terminal) sind dann sofort zu. Administratorfenster bleiben offen. Ob Startmenü, Suche oder Info-Center auf die Meldung reagieren, ist ungeprüft.
 - **Gesto-Einstellungen per Geste:** Fehlt `gesto-settings.exe`, passiert nichts und es erscheint keine Meldung.
 - **AltGr:** Beim Loslassen von AltGr löst Windows auch Strg. Ein Kürzel mit Strg drückt Strg deshalb nach dem Loslassen neu.
+- **HUD beim Wechsel der App:** Wechselt die App mitten im Strich, zeigen Name und Vorschläge noch die alte App. Nach dem Loslassen steht dort, was wirklich ausgelöst wurde. Das ist aus dem Code abgeleitet.
+- **HUD und verlorenes Loslassen:** Kommt das Loslassen nie an, bleibt das HUD wie die Spur bis zum nächsten Druck stehen. Das ist aus dem Code abgeleitet.
+- **HUD und Taskleiste:** Blendet Windows die Taskleiste automatisch aus, kann das HUD sie beim Einblenden überdecken. Das ist aus dem Code abgeleitet.
 
 
 ## Datenschutz

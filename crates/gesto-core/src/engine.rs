@@ -1,4 +1,4 @@
-use crate::hud::hud_content;
+use crate::hud::{MAXIMUM_CONTINUATIONS, hud_content};
 use crate::{
     BoundAction, Gesture, GesturePoint, HudContent, HudUpdate, KeyCombination, PointerEvent,
     ProfileCatalog, RecognizerConfiguration, StrokeOutcome, StrokeProgress, StrokeTracker,
@@ -169,7 +169,9 @@ impl<P: Platform> Engine<P> {
                 let result = self.perform(&gesture, app.as_deref());
                 // Only now, so that the HUD never holds an action up.
                 if let Some(hud) = self.hud.take() {
-                    let content = hud_content(self.catalog.bindings_for(app.as_deref()), gesture);
+                    // The stroke is over, so nothing can follow.
+                    let content =
+                        hud_content(self.catalog.bindings_for(app.as_deref()), gesture, 0);
                     self.platform.update_hud(HudUpdate::Linger {
                         start: hud.start,
                         content,
@@ -226,7 +228,11 @@ impl<P: Platform> Engine<P> {
             None => self.platform.foreground_app(),
         };
         let content = match gesture {
-            Some(gesture) => hud_content(self.catalog.bindings_for(app.as_deref()), gesture),
+            Some(gesture) => hud_content(
+                self.catalog.bindings_for(app.as_deref()),
+                gesture,
+                MAXIMUM_CONTINUATIONS,
+            ),
             None => HudContent::TooManyDirections,
         };
         self.hud = Some(StrokeHud {
@@ -1207,5 +1213,29 @@ mod tests {
         draw(&mut engine, &[Left]);
 
         assert_eq!(platform.hud.len(), 2);
+    }
+
+    #[test]
+    fn next_gestures_are_suggested_only_while_drawing() {
+        let mut platform = in_app("notepad.exe");
+
+        draw(&mut Engine::new(with_hud(), &mut platform), &[Up]);
+
+        let suggestions: Vec<usize> = platform
+            .hud
+            .iter()
+            .map(|update| match update {
+                HudUpdate::Show {
+                    content: HudContent::Gesture { continuations, .. },
+                    ..
+                }
+                | HudUpdate::Linger {
+                    content: HudContent::Gesture { continuations, .. },
+                    ..
+                } => continuations.len(),
+                _ => panic!("{update:?}"),
+            })
+            .collect();
+        assert_eq!(suggestions, [3, 0]);
     }
 }

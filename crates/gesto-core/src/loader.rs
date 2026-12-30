@@ -399,7 +399,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         engine: EngineConfiguration {
             catalog,
             recognizer,
-            hud_enabled: true,
+            hud_enabled: settings.hud_enabled,
         },
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,
@@ -885,6 +885,39 @@ mod tests {
 
         assert!(loaded.configuration.gestures_enabled);
         assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn the_hud_is_on_unless_the_file_switches_it_off() {
+        assert!(load("{}").configuration.engine.hud_enabled);
+        assert!(
+            !load(r#"{"hudEnabled":false}"#)
+                .configuration
+                .engine
+                .hud_enabled
+        );
+    }
+
+    #[test]
+    fn a_null_hud_setting_counts_as_on_without_a_report() {
+        let loaded = load(r#"{"hudEnabled":null}"#);
+
+        assert!(loaded.configuration.engine.hud_enabled);
+        assert!(problems(&loaded).is_empty());
+    }
+
+    #[test]
+    fn a_hud_value_of_the_wrong_type_is_reported_and_counts_as_on() {
+        let loaded = load(r#"{"hudEnabled":"no"}"#);
+
+        assert!(loaded.configuration.engine.hud_enabled);
+        assert_eq!(
+            problems(&loaded),
+            [(
+                "hudEnabled".to_owned(),
+                "hudEnabled must be a boolean".to_owned()
+            )]
+        );
     }
 
     #[test]

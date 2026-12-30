@@ -189,6 +189,17 @@ because the trail has no glow on Windows.
 }
 ```
 
+### HUD
+
+While you draw, a small box at the bottom center of the screen on which the stroke starts shows the recognized directions,
+the action and up to three gestures that continue from there. It stays for a moment after the
+release. `hudEnabled` set to `false` switches it off, the default is `true`. The trail does not
+depend on it. A change applies from the next stroke on. Gesto for macOS and Linux does not know this key and ignores it.
+
+```json
+{ "hudEnabled": false }
+```
+
 ### Trigger
 
 `gestureTrigger` chooses the mouse button that starts a gesture. The default is the right button.

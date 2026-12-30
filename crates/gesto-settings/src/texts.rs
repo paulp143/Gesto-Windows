@@ -52,6 +52,9 @@ texts! {
     arrow: "Pfeil an der Spitze", "Arrow at the tip";
     arrow_hint: "Zeigt die Richtung der Bewegung.", "Shows the direction of movement.";
     arrow_size: "Pfeilgröße", "Arrow size";
+    hud: "HUD", "HUD";
+    hud_enabled: "Beim Zeichnen anzeigen", "Show while drawing";
+    hud_hint: "Zeigt die erkannten Richtungen, die Aktion und mögliche weitere Gesten.", "Shows the recognized directions, the action and possible further gestures.";
     recognition: "Erkennung", "Recognition";
     tolerance: "Toleranz", "Tolerance";
     tolerance_hint: "Strecke, die die Maus zurücklegen muss, bevor eine neue Richtung zählt. Kürzere Bewegungen gelten als Klick.", "Distance the mouse must travel before a new direction counts. Shorter movements count as a click.";

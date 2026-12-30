@@ -17,9 +17,6 @@ use windows::core::{Error, HRESULT, PCWSTR, Result, w};
 
 /// Name of the window class.
 pub const CLASS_NAME: PCWSTR = w!("GestoTrail");
-/// Opacity of the whole window, 85 %. It applies once to the finished picture, so places where
-/// line and arrow overlap are not darker.
-const OPACITY: u8 = 217;
 /// Transparent to the mouse, never active, not in the taskbar and above all other windows.
 const STYLES: WINDOW_EX_STYLE = WINDOW_EX_STYLE(
     WS_EX_LAYERED.0
@@ -35,11 +32,14 @@ const STYLES: WINDOW_EX_STYLE = WINDOW_EX_STYLE(
 pub struct LayeredWindow {
     window: HWND,
     shown: bool,
+    /// Applies to the whole window: 255 is opaque.
+    opacity: u8,
 }
 
 impl LayeredWindow {
-    /// Creates a hidden window without a size.
-    pub fn new() -> Result<Self> {
+    /// Creates a hidden window without a size. The opacity applies to the whole window once, to the
+    /// finished picture, so places where two parts of it overlap are not darker. 255 is opaque.
+    pub fn new(opacity: u8) -> Result<Self> {
         register_class()?;
         // SAFETY: Without a name it returns the handle of the running program.
         let module = unsafe { GetModuleHandleW(None) }?;
@@ -63,6 +63,7 @@ impl LayeredWindow {
         Ok(Self {
             window,
             shown: false,
+            opacity,
         })
     }
 
@@ -81,7 +82,7 @@ impl LayeredWindow {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
-            SourceConstantAlpha: OPACITY,
+            SourceConstantAlpha: self.opacity,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         let changed = RECT {
@@ -267,7 +268,7 @@ mod tests {
 
     fn presented(area: PixelRect) -> (LayeredWindow, OpaquePicture) {
         let picture = OpaquePicture::new(area.width(), area.height());
-        let mut window = LayeredWindow::new().expect("the window is created");
+        let mut window = LayeredWindow::new(255).expect("the window is created");
         window
             .present(picture.dc, area, area)
             .expect("the picture is shown");
@@ -301,7 +302,7 @@ mod tests {
 
     #[test]
     fn the_window_has_all_styles_that_keep_it_out_of_the_way() {
-        let window = LayeredWindow::new().expect("the window is created");
+        let window = LayeredWindow::new(255).expect("the window is created");
 
         let styles = extended_style(window.window);
 
@@ -312,7 +313,7 @@ mod tests {
     fn the_window_is_visible_only_with_a_picture_and_gone_after_the_drop() {
         let area = square(400, 100);
         let picture = OpaquePicture::new(area.width(), area.height());
-        let mut window = LayeredWindow::new().expect("the window is created");
+        let mut window = LayeredWindow::new(255).expect("the window is created");
         let handle = window.window;
         assert!(!is_visible(handle));
 

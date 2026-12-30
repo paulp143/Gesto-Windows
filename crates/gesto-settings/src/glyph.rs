@@ -16,6 +16,8 @@ pub const LOGIN: char = '\u{E7E8}';
 pub const LINE: char = '\u{E76D}';
 /// Sliders: recognition.
 pub const RECOGNITION: char = '\u{E9E9}';
+/// Screen: the HUD.
+pub const HUD: char = '\u{E7F4}';
 /// Keyboard: shortcuts.
 pub const KEYBOARD: char = '\u{E765}';
 /// Plus: add.
@@ -30,7 +32,7 @@ pub const SEARCH: char = '\u{E721}';
 pub const RESET: char = '\u{E7A7}';
 
 /// All symbols, for the sample that the first version of the window shows.
-pub const ALL: [char; 14] = [
+pub const ALL: [char; 15] = [
     GENERAL,
     APPEARANCE,
     GESTURES,
@@ -39,6 +41,7 @@ pub const ALL: [char; 14] = [
     LOGIN,
     LINE,
     RECOGNITION,
+    HUD,
     KEYBOARD,
     ADD,
     CLOSE,
