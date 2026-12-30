@@ -269,8 +269,13 @@ impl App {
 
     /// Shows the place that the start of the program asked for.
     fn open_page(&mut self, page: StartPage) {
+        // The tutorial may not come back once the update page is opened from its notice.
+        if page == StartPage::Update && self.tutorial.take().is_some() {
+            self.store.note(&SettingsChange::TutorialFinished);
+        }
         match page {
             StartPage::Settings => {}
+            StartPage::Tutorial => self.requests.push(Request::StartTutorial),
             // The tutorial goes first. The news then wait for the next start.
             StartPage::News if self.tutorial.is_none() => self.show_news(),
             StartPage::News => {}
@@ -357,6 +362,7 @@ impl App {
         update::question(&ui.ctx().clone(), &mut shared);
         if is_over {
             self.tutorial = None;
+            self.store.note(&SettingsChange::TutorialFinished);
             ui.ctx().request_repaint();
         }
     }
@@ -812,6 +818,10 @@ impl eframe::App for App {
                 // The window is gone, so there is nowhere left to show a failure.
                 let _ = self.store.change(&change);
             }
+        }
+        // Closing the window skips the tutorial.
+        if self.tutorial.take().is_some() {
+            self.store.note(&SettingsChange::TutorialFinished);
         }
     }
 }

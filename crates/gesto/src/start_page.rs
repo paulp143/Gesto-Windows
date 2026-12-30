@@ -10,11 +10,13 @@ pub enum StartPage {
     Update,
     /// What is new after an update.
     News,
+    /// The tutorial, for a new user.
+    Tutorial,
 }
 
 impl StartPage {
     /// Every place.
-    pub const ALL: [Self; 3] = [Self::Settings, Self::Update, Self::News];
+    pub const ALL: [Self; 4] = [Self::Settings, Self::Update, Self::News, Self::Tutorial];
 
     /// The argument that opens the window there. The first page needs none.
     pub fn argument(self) -> Option<&'static str> {
@@ -22,6 +24,7 @@ impl StartPage {
             Self::Settings => None,
             Self::Update => Some("--update"),
             Self::News => Some("--news"),
+            Self::Tutorial => Some("--tutorial"),
         }
     }
 
@@ -56,6 +59,15 @@ mod tests {
         assert_eq!(
             StartPage::from_arguments(["--news".to_owned()]),
             StartPage::News
+        );
+    }
+
+    #[test]
+    fn the_tutorial_has_an_argument() {
+        assert_eq!(StartPage::Tutorial.argument(), Some("--tutorial"));
+        assert_eq!(
+            StartPage::from_arguments(["--tutorial".to_owned()]),
+            StartPage::Tutorial
         );
     }
 
