@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 6b (HUD beim Zeichnen), VM-Prüfung siehe `docs/vm-pruefung-phase-6b.md`, nicht veröffentlicht. Offene Punkte der VM-Prüfung von Phase 6 stehen in `docs/vm-pruefung-phase-6.md`. Der Umfang von Phase 6 steht im Issue #26, der von Phase 6b in #54, jeweils mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 7 (Installer und Release v0.1.0), VM-Prüfung siehe `docs/vm-pruefung-phase-7.md`. Der Umfang steht im Issue #29 mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -19,6 +19,8 @@ crates/gesto-core/tests/conformance/  Ein Test-Crate, das den Kern gegen die Ori
 crates/gesto/       Win32-Adapter und Binary, ergibt gesto.exe (Hintergrundprozess)
 crates/gesto/build.rs, icons/  Bettet die Icons beim Windows-Build in gesto.exe ein
 crates/gesto-settings/  Einstellungsfenster mit egui, ergibt gesto-settings.exe (läuft nur, solange es offen ist)
+installer/          Inno-Setup-Skript, ergibt Gesto-Setup-X.Y.Z.exe für x64 und ARM64
+scripts/            Messung, Installationstest, Lizenztexte und Release-Entwurf
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
 docs/               Interne und Einrichtungsdoku (deutsch)
@@ -43,6 +45,7 @@ docs/               Interne und Einrichtungsdoku (deutsch)
 - Keine `dbg!`, `todo!`, `unimplemented!` und keine `print!`-Makros im Code. Der Hintergrundprozess hat keine Konsole, und Eingaben dürfen nie ausgegeben werden.
 - **Sprache:** Quellcode, Tests, Kommentare, Bezeichner, Workflows und Konfigurationsdateien sind englisch. Diese `CLAUDE.md` und die interne Doku sind deutsch. `README.md` und öffentliche Doku sind englisch.
 - Bestehende Kommentare, Docstrings und Tests nicht ohne Grund löschen oder kürzen.
+- Die Visual-C++-Laufzeit ist fest eingebaut (`.cargo/config.toml`). Ein gesetztes `RUSTFLAGS` hebt das auf, die CI prüft es.
 
 ## Befehle
 
@@ -80,12 +83,11 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
 - **Spur auf einem Monitor:** Die Spur erscheint nur auf dem Monitor, auf dem der Strich beginnt, und endet an dessen Rand. Die Erkennung läuft weiter. Gemischte Skalierung ist auf echter Hardware ungeprüft (Issue #17).
 - **Verlorenes Loslassen:** Kommt das Loslassen der rechten Taste nie bei Gesto an, bleibt der Strich offen, und die Spur kann bis zum nächsten Rechtsklick stehen bleiben. Das ist aus dem Code abgeleitet. Beim Sperren mit Win+L mitten im Strich trat es in der VM nicht auf: Nach dem Entsperren war die Spur weg.
-- **Visual-C++-Laufzeit:** `gesto.exe` startet ohne `VCRUNTIME140.dll` nicht.
 - **Task-Manager-Sperre:** Ein dort deaktivierter Autostart wird nicht erkannt. Das Häkchen bleibt gesetzt, Gesto startet aber nicht bei der Anmeldung.
 - **Pause mitten im Strich:** Das folgende Loslassen der rechten Taste geht an das Fenster darunter und kann ein Kontextmenü öffnen. Das ist aus dem Code abgeleitet.
 - **Fokus nach dem Menü:** Wird das Tray-Menü mit Esc geschlossen, bleibt das unsichtbare Fenster von Gesto im Vordergrund. Nach der Wahl eines Eintrags gilt das vermutlich auch (aus dem Code abgeleitet). Kürzel erreichen die App darunter vermutlich erst nach einem Klick in ihr Fenster.
-- **`taskkill` bei offenem Menü:** `taskkill` ohne `/F` schließt dann nur das Menü. Erst ein zweiter Aufruf beendet Gesto. Das betrifft auch den Installer (Issue #30).
-- **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen einschließlich der Anführungszeichen. Der Installer (Issue #30) muss genau das schreiben, sonst gilt der Eintrag als fremd.
+- **`taskkill` bei offenem Menü:** `taskkill` ohne `/F` schließt dann nur das Menü. Erst ein zweiter Aufruf beendet Gesto. Der Installer ist nicht betroffen, er schickt `WM_CLOSE` direkt an das Tray-Fenster.
+- **Autostart-Format:** Wert `Gesto` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `REG_SZ`, voller Pfad in Anführungszeichen, höchstens 260 Zeichen einschließlich der Anführungszeichen. Der Installer schreibt genau das. Wer das Format ändert, muss auch `installer/gesto.iss` anpassen.
 - **Autostart mit fremdem Administratorkonto:** Den Autostart nicht aus einer Instanz einschalten, die mit den Zugangsdaten eines anderen Kontos als Administrator gestartet wurde. Der Eintrag landet sonst in dessen Konto. Das ist aus dem Code abgeleitet.
 - **Alt als Auslöser:** Die Maske `0xE8` hält das Menü geschlossen, in klassischen Programmen und im Explorer. Im neuen Windows-Editor bleiben die Tastenhinweise der Menüleiste offen. Das ist akzeptiert (Phase 5, Task 13).
 - **Strg beim Klick:** Wer Strg vor der Maustaste loslässt, macht aus Strg+Klick einen einfachen Klick.
@@ -95,7 +97,9 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Zwischenablage im Einstellungsfenster:** Einfügen geht nur mit Text, der im Fenster kopiert wurde. Für andere Programme bräuchte es die `eframe`-Funktion `clipboard` und damit eine weitere Abhängigkeit.
 - **Bildschirmleser:** Das Einstellungsfenster unterstützt keine. Die `eframe`-Funktion `accesskit` ist aus, weil sie die Programmdatei vergrößert. `settings.json` bleibt der Weg ohne Fenster.
 - **Kürzelaufnahme:** Kombinationen, die Windows selbst abfängt (etwa Win+L), kommen im Einstellungsfenster nicht an.
-- **Beide Programme nebeneinander:** Das Tray sucht `gesto-settings.exe` im Ordner von `gesto.exe`, und der Autostart aus dem Fenster zeigt auf `gesto.exe` im selben Ordner. Der Installer (Issue #30) muss beide in denselben Ordner legen.
+- **Beide Programme nebeneinander:** Das Tray sucht `gesto-settings.exe` im Ordner von `gesto.exe`, und der Autostart aus dem Fenster zeigt auf `gesto.exe` im selben Ordner. Der Installer legt beide in denselben Ordner.
+- **Namen im Installer:** `installer/gesto.iss` kennt Mutexe, die Fensterklasse des Trays und beide Fenstertitel der Einstellungen. Wer sie im Rust-Code ändert, muss sie dort nachziehen. Den deutschen Titel prüft kein CI-Test.
+- **Setup als Administrator:** Das Setup lehnt „Als Administrator ausführen“ ab, weil Gesto sonst erhöht aus einem Ordner liefe, in den jedes Programm des Nutzers schreiben kann.
 - **Zusatztaste:** Sie kann in einem sehr kurzen Zeitfenster hängen bleiben, bis man sie antippt. Das ist aus dem Code abgeleitet.
 - **Fenster schließen per Geste:** Es trifft das aktive Fenster, nicht unbedingt das unter dem Strich. Programme ohne Rückfrage (etwa ein Terminal) sind dann sofort zu. Administratorfenster bleiben offen. Ob Startmenü, Suche oder Info-Center auf die Meldung reagieren, ist ungeprüft.
 - **Gesto-Einstellungen per Geste:** Fehlt `gesto-settings.exe`, passiert nichts und es erscheint keine Meldung.
@@ -122,7 +126,7 @@ Entwicklungsaufgaben laufen über die Skills `/plan` → `/build auto` → `/rev
 - **Build:** Im Red-Green-Refactor-Takt. Nach jedem Schritt die CI prüfen. Saubere, atomare Commits.
 - **Review:** Vor jedem Merge.
 - **Ship:** GO/NO-GO mit Rollback-Plan. Bei Änderungen an UI, UX, Styling oder Abläufen zuerst eine Zusammenfassung vorlegen und auf Freigabe warten.
-- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor.
+- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor. Ein Tag `vX.Y.Z` auf `main` startet `release.yml` und legt einen Entwurf an. Version in `Cargo.toml` und Abschnitt in beiden ReleaseNotes-Dateien müssen vorher stimmen. Veröffentlicht wird von Hand.
 
 ## Git
 
@@ -140,4 +144,3 @@ Das Repo ist **öffentlich**. Alles im Repo, in Issues, PRs, Kommentaren und Com
 Diese Punkte sind noch nicht entschieden. Vor der Umsetzung nachfragen, nicht selbst festlegen:
 
 - **Signierung:** unsigniert bis 1.0, die SmartScreen-Warnung wird in der Anleitung erklärt.
-- **Statische CRT** (`+crt-static`, damit kein VC++-Redistributable nötig ist), frühestens mit Issue #31 entscheiden.
