@@ -148,6 +148,7 @@ texts! {
     tutorial_gestures: "Grundgesten", "Basic gestures";
     tutorial_gestures_hint: "Halte den Auslöser, zeichne und lass los. Hier wird keine Aktion ausgeführt.", "Hold the trigger, draw and release. No action is carried out here.";
     tutorial_solved: "Geschafft! Das sind die Grundgesten.", "Well done! Those are the basic gestures.";
+    tutorial_click_first: "Klick zuerst in dieses Fenster.", "Click this window first.";
     tutorial_settings: "Einstellungen", "Settings";
     tutorial_settings_hint: "Alles lässt sich später ändern. Du öffnest die Einstellungen über das Symbol im Infobereich.", "You can change everything later. Open the settings from the icon in the notification area.";
     tutorial_skip: "Überspringen", "Skip";
@@ -203,11 +204,19 @@ pub fn draw_with(language: Language, trigger: Trigger) -> String {
             parts.push(name);
         }
     }
-    parts.push(button(language, trigger.button()));
+    parts.push(field_button(language, trigger.button()));
     let trigger = parts.join("+");
     match language {
         Language::German => format!("Hier zeichnen: {trigger} halten und ziehen"),
         Language::English => format!("Draw here: hold {trigger} and drag"),
+    }
+}
+
+/// The name of a button in the sentence of the field. The wheel is not pressed, it is held.
+fn field_button(language: Language, which: TriggerButton) -> &'static str {
+    match which {
+        TriggerButton::Middle => language.pick("Mausrad", "Mouse wheel"),
+        other => button(language, other),
     }
 }
 
@@ -532,15 +541,25 @@ pub fn step(language: Language, number: usize, count: usize) -> String {
 /// What to draw in an exercise.
 pub fn exercise(language: Language, exercise: &Exercise) -> String {
     let what = match exercise {
-        Exercise::Direction(Direction::Right) => {
-            language.pick("Zeichne nach rechts", "Draw to the right")
+        Exercise::Direction(Direction::Right) => language
+            .pick("Zeichne nach rechts", "Draw to the right")
+            .to_owned(),
+        Exercise::Direction(Direction::Left) => language
+            .pick("Zeichne nach links", "Draw to the left")
+            .to_owned(),
+        Exercise::Direction(Direction::Up) => {
+            language.pick("Zeichne nach oben", "Draw up").to_owned()
         }
-        Exercise::Direction(Direction::Left) => {
-            language.pick("Zeichne nach links", "Draw to the left")
+        Exercise::Direction(Direction::Down) => {
+            language.pick("Zeichne nach unten", "Draw down").to_owned()
         }
-        Exercise::Direction(Direction::Up) => language.pick("Zeichne nach oben", "Draw up"),
-        Exercise::Direction(Direction::Down) => language.pick("Zeichne nach unten", "Draw down"),
-        Exercise::Action(action, _) => built_in(language, *action),
+        Exercise::Action(action, _) => {
+            let name = built_in(language, *action);
+            match language {
+                Language::German => format!("Zeichne „{name}“"),
+                Language::English => format!("Draw “{name}”"),
+            }
+        }
     };
     format!("{what}: {}", arrows(&exercise.gesture()))
 }
@@ -695,6 +714,52 @@ mod tests {
     }
 
     #[test]
+    fn the_field_names_every_button_in_both_languages() {
+        // The left button needs a key, as in every trigger.
+        let control = TriggerModifiers {
+            control: true,
+            ..TriggerModifiers::default()
+        };
+        for (button, keys, german, english) in [
+            (
+                TriggerButton::Left,
+                control,
+                "Hier zeichnen: Strg+Linke Maustaste halten und ziehen",
+                "Draw here: hold Ctrl+Left button and drag",
+            ),
+            (
+                TriggerButton::Right,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Rechte Maustaste halten und ziehen",
+                "Draw here: hold Right button and drag",
+            ),
+            (
+                TriggerButton::Middle,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Mausrad halten und ziehen",
+                "Draw here: hold Mouse wheel and drag",
+            ),
+            (
+                TriggerButton::X1,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Seitentaste zurück halten und ziehen",
+                "Draw here: hold Back side button and drag",
+            ),
+            (
+                TriggerButton::X2,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Seitentaste vor halten und ziehen",
+                "Draw here: hold Forward side button and drag",
+            ),
+        ] {
+            let trigger = Trigger::new(button, keys).expect("a valid trigger");
+
+            assert_eq!(draw_with(Language::German, trigger), german, "{button:?}");
+            assert_eq!(draw_with(Language::English, trigger), english, "{button:?}");
+        }
+    }
+
+    #[test]
     fn an_exercise_says_what_to_draw() {
         let right = Exercise::Direction(Direction::Right);
         assert_eq!(exercise(Language::German, &right), "Zeichne nach rechts: →");
@@ -704,7 +769,15 @@ mod tests {
             GestureAction::Undo,
             Gesture::new([Direction::Up, Direction::Left]),
         );
-        assert_eq!(exercise(Language::German, &undo), "Rückgängig: ↑ ←");
+        assert_eq!(
+            exercise(Language::German, &undo),
+            "Zeichne „Rückgängig“: ↑ ←"
+        );
+        assert_eq!(exercise(Language::English, &undo), "Draw “Undo”: ↑ ←");
+
+        let back = Exercise::Action(GestureAction::Back, Gesture::new([Direction::Left]));
+        assert_eq!(exercise(Language::German, &back), "Zeichne „Zurück“: ←");
+        assert_eq!(exercise(Language::English, &back), "Draw “Back”: ←");
     }
 
     #[test]

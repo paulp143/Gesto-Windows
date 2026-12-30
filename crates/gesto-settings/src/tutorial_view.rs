@@ -61,6 +61,11 @@ impl TutorialView {
         ui.add_space(12.0);
         // Above the content, so that a small window never hides them.
         self.buttons(ui, shared, step);
+        // Skipped or done: nothing of the last step is drawn again, not even its last message.
+        if self.tutorial.step().is_none() {
+            self.practice = None;
+            return false;
+        }
         ui.add_space(12.0);
         ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -122,7 +127,14 @@ impl TutorialView {
             return;
         }
         let trigger = shared.view.trigger;
-        let hint = texts::draw_with(shared.language, trigger);
+        let focused = ui.ctx().input(|input| input.focused);
+        let hint = if focused {
+            texts::draw_with(shared.language, trigger)
+        } else {
+            // Strokes now would reach the app behind, so the field waits for a click into it.
+            self.field.reset();
+            texts::tutorial_click_first(shared.language).to_owned()
+        };
         let stroke = self
             .field
             .show(ui, trigger, &shared.view.trail, shared.palette, &hint);

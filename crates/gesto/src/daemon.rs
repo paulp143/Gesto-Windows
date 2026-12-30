@@ -87,8 +87,6 @@ fn start(language: Language) -> Result<()> {
     }
     let mut foreground = ForegroundWatch::new();
     foreground.set_rules(loaded.configuration.block_rules.clone());
-    // The tutorial may have started Gesto.
-    foreground.set_practice(practice::open_window());
     let mut pause = PauseState::new(gestures_enabled);
     let (updates, configurations) = mpsc::channel();
 
@@ -111,6 +109,8 @@ fn start(language: Language) -> Result<()> {
             thread::park();
         }
     };
+    // The tutorial may have started Gesto.
+    foreground.set_practice(practice::open_window());
 
     // A file that was locked at login is read again soon.
     let mut attempts = 0;

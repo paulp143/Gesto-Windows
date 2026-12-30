@@ -139,6 +139,7 @@ unsafe extern "system" fn on_foreground(
 fn practices(window: HWND) -> bool {
     PRACTICE.get() == Some(window) && practice::is_open(window)
 }
+
 /// Decides about the window that is now in front. An app that cannot be found is not blocked. If a
 /// website may be, gestures are on until its address is read.
 fn check(window: HWND) {
@@ -252,5 +253,20 @@ mod tests {
 
         assert!(!practices(window));
         PRACTICE.set(None);
+    }
+
+    #[test]
+    fn a_marked_window_practices() {
+        let window = practice::test_window();
+        assert!(practice::mark(window));
+        PRACTICE.set(Some(window));
+
+        assert!(practices(window));
+
+        PRACTICE.set(None);
+        practice::unmark(window);
+        // SAFETY: The window was created by the test above, on this thread.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::DestroyWindow(window) }
+            .expect("the window is destroyed");
     }
 }

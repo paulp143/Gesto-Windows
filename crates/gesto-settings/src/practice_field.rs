@@ -47,7 +47,7 @@ impl PracticeField {
         self.points.clear();
     }
 
-    /// Draws the field, with `hint` in it until the first stroke. Gives a stroke once it ended.
+    /// Draws the field, with `hint` in it. Gives a stroke once it ended.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -64,15 +64,15 @@ impl PracticeField {
 
         let painter = ui.painter_at(area);
         painter.rect_filled(area, CornerRadius::same(8), palette.control);
-        if self.points.is_empty() {
-            painter.text(
-                area.center(),
-                Align2::CENTER_CENTER,
-                hint,
-                FontId::proportional(13.5),
-                palette.secondary,
-            );
-        } else {
+        // Stays while the user draws, so that the trigger is always named. The stroke goes over it.
+        painter.text(
+            area.center_top() + Vec2::new(0.0, 14.0),
+            Align2::CENTER_TOP,
+            hint,
+            FontId::proportional(13.5),
+            palette.secondary,
+        );
+        if !self.points.is_empty() {
             let color = match look.color {
                 TrailColor::Accent => palette.highlight,
                 TrailColor::Custom(Rgb { red, green, blue }) => Color32::from_rgb(red, green, blue),
@@ -152,8 +152,9 @@ fn pointer_button(button: TriggerButton) -> PointerButton {
     }
 }
 
-/// The same rule as in the background process: without keys in the trigger, held ones do not
-/// matter; otherwise exactly these must be held.
+/// The same rule as in the background process for Ctrl, Alt and Shift: without keys in the
+/// trigger, held ones do not matter; otherwise exactly these must be held. Only the background
+/// process rejects the Windows key, the field does not look at it.
 fn are_held(wanted: TriggerModifiers, held: Modifiers) -> bool {
     wanted.is_empty()
         || (held.ctrl == wanted.control && held.shift == wanted.shift && held.alt == wanted.alt)
@@ -275,6 +276,21 @@ mod tests {
         ];
         assert_eq!(field.take(&interrupted, AREA, Trigger::default()), None);
         assert!(field.points.is_empty());
+    }
+
+    #[test]
+    fn a_stroke_survives_the_pointer_leaving_before_the_release() {
+        let mut field = PracticeField::new(20);
+        let button = PointerButton::Secondary;
+        let events = [
+            press(START, button, true, Modifiers::NONE),
+            Event::PointerMoved(Pos2::new(140.0, 100.0)),
+            Event::PointerMoved(Pos2::new(180.0, 100.0)),
+            Event::PointerGone,
+            press(Pos2::new(180.0, 100.0), button, false, Modifiers::NONE),
+        ];
+
+        assert_eq!(field.take(&events, AREA, Trigger::default()), right());
     }
 
     #[test]

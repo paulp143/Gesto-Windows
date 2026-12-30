@@ -82,17 +82,42 @@ pub(crate) fn is_open(window: HWND) -> bool {
 }
 
 /// Sets the mark. `false` if Windows refuses.
-fn mark(window: HWND) -> bool {
+pub(crate) fn mark(window: HWND) -> bool {
     // Any value but 0 will do. It is never used as a handle.
     // SAFETY: Takes plain handles and a zero-terminated name.
     unsafe { SetPropW(window, PROPERTY, Some(HANDLE(window.0))) }.is_ok()
 }
 
 /// Removes the mark.
-fn unmark(window: HWND) {
+pub(crate) fn unmark(window: HWND) {
     // The window may be gone already, and the mark with it.
     // SAFETY: Takes a plain handle and a zero-terminated name.
     let _ = unsafe { RemovePropW(window, PROPERTY) };
+}
+
+/// A window that is never shown, for the tests of the marks. The test destroys it.
+#[cfg(test)]
+pub(crate) fn test_window() -> HWND {
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP};
+
+    // SAFETY: The class belongs to Windows, and the window takes no creation data.
+    unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            w!("Gesto test"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .expect("the window is created")
 }
 
 /// Tells a running Gesto. Without one there is nobody to tell.
@@ -111,38 +136,14 @@ fn report(window: isize) {
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
 
     use super::*;
-
-    /// A window that is never shown.
-    fn window() -> HWND {
-        // SAFETY: The class belongs to Windows, and the window takes no creation data.
-        unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
-                w!("STATIC"),
-                w!("Gesto test"),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                None,
-                None,
-                None,
-                None,
-            )
-        }
-        .expect("the window is created")
-    }
 
     // Nothing here reports to the tray: tests of the tray run in the same process.
     #[test]
     fn only_a_marked_window_counts() {
-        let window = window();
+        let window = test_window();
         let number = window.0 as isize;
         assert!(!is_open(window));
         assert_eq!(reported(number), None);
