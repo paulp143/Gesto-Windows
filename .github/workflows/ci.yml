@@ -55,6 +55,10 @@ jobs:
       - name: Test
         run: cargo test -p gesto-core --locked
 
+      # With keys made for this run. The real one is only in the release workflow.
+      - name: Test the signing of the setup file
+        run: scripts/release/test-update-signature.sh
+
       # The release workflow runs this script last, so a mistake in it would show up late.
       - name: Try out the release text
         run: |
