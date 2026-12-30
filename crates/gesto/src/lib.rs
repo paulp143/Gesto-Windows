@@ -49,6 +49,8 @@ pub mod open_programs;
 pub mod page_request;
 pub mod pause;
 #[cfg(windows)]
+pub mod practice;
+#[cfg(windows)]
 pub mod private_file;
 pub mod retry;
 #[cfg(windows)]

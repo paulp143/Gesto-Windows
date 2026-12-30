@@ -34,7 +34,7 @@ use crate::trail_overlay::TrailOverlay;
 use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
 use crate::ui_language::ui_language;
-use crate::{display, foreground, keyboard, message_box, mouse};
+use crate::{display, foreground, keyboard, message_box, mouse, practice};
 
 /// Events on their way from the hook to recognition. Static, because Windows passes no user data
 /// to a low-level hook.
@@ -87,6 +87,8 @@ fn start(language: Language) -> Result<()> {
     }
     let mut foreground = ForegroundWatch::new();
     foreground.set_rules(loaded.configuration.block_rules.clone());
+    // The tutorial may have started Gesto.
+    foreground.set_practice(practice::open_window());
     let mut pause = PauseState::new(gestures_enabled);
     let (updates, configurations) = mpsc::channel();
 
@@ -188,6 +190,7 @@ fn start(language: Language) -> Result<()> {
                 }
                 tray.set_active(hook.is_some());
             }
+            TrayEvent::Practice(window) => foreground.set_practice(practice::reported(window)),
             TrayEvent::FilesChanged => {
                 // A watch that cannot be armed is dropped, so that it cannot signal forever.
                 if watch.as_ref().is_some_and(|watch| watch.rearm().is_err()) {
