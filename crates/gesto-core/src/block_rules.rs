@@ -17,7 +17,7 @@ impl Browser {
     /// The browser with this app key. `None` for every other app.
     pub fn of_app(app: &str) -> Option<Self> {
         match app {
-            "chrome.exe" | "msedge.exe" => Some(Self::Chromium),
+            "chrome.exe" | "msedge.exe" | "brave.exe" => Some(Self::Chromium),
             _ => None,
         }
     }
@@ -245,5 +245,11 @@ mod tests {
     fn without_rules_no_address_blocks() {
         let shown = Address::Shown("figma.com".to_owned());
         assert!(!BlockRules::default().blocks("chrome.exe", &shown, false));
+    }
+
+    #[test]
+    fn brave_is_a_chromium_browser_and_firefox_is_not_yet() {
+        assert_eq!(Browser::of_app("brave.exe"), Some(Browser::Chromium));
+        assert_eq!(Browser::of_app("firefox.exe"), None);
     }
 }
