@@ -111,6 +111,7 @@ var
   // Started by gesto-update.exe, see crates/gesto-update/src/setup.rs.
   IsUpdate: Boolean;
   Installed: Boolean;
+  InstallStarted: Boolean;
   UpdateHelper: String;
 
 function OpenMutex(Access: LongWord; Inherit: BOOL; Name: String): LongWord;
@@ -182,7 +183,7 @@ begin
 end;
 
 // Lets gesto-update.exe delete the setup file and report a failure. It waits until this setup has
-// ended. After a failure it is the old program, which knows the same call.
+// ended. After a failure it is the program that is installed at the time, which knows the same call.
 procedure FinishUpdate;
 var
   Parameters: String;
@@ -192,6 +193,8 @@ begin
     Exit;
   if Installed then
     Parameters := 'finish ok'
+  else if InstallStarted then
+    Parameters := 'finish incomplete'
   else
     Parameters := 'finish failed';
   Exec(UpdateHelper, Parameters, '', SW_SHOWNORMAL, ewNoWait, ResultCode);
@@ -247,7 +250,9 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  // From here on the new files are in place.
+  // The new files are written from ssInstall on. Only ssPostInstall says that all of them are in place.
+  if CurStep = ssInstall then
+    InstallStarted := True;
   if CurStep = ssPostInstall then
     Installed := True;
 end;

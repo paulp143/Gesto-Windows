@@ -21,7 +21,8 @@ fn main() -> std::process::ExitCode {
     if let [task, outcome] = arguments.as_slice()
         && task == "finish"
     {
-        gesto_update::setup::finish(outcome == "ok", gesto::ui_language::ui_language());
+        let outcome = gesto_update::setup::Outcome::from_argument(outcome);
+        gesto_update::setup::finish(outcome, gesto::ui_language::ui_language());
         return ExitCode::SUCCESS;
     }
     match UpdateGoal::from_arguments(&arguments) {

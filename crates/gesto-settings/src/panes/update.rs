@@ -129,7 +129,7 @@ pub fn question(ctx: &Context, shared: &mut Shared<'_>) {
     let (agreed, declined) = asked.inner;
     if agreed {
         shared.requests.push(Request::ConfirmUpdate);
-    } else if declined || asked.dismissed {
+    } else if declined {
         shared.requests.push(Request::CancelUpdate);
     }
 }

@@ -92,11 +92,38 @@ fn remove(folder: &Path) -> io::Result<()> {
 
 /// Called by the setup when it ends: deletes its file, and tells the user if it failed. It uses no
 /// network.
-pub fn finish(succeeded: bool, language: Language) {
+pub fn finish(outcome: Outcome, language: Language) {
     remove_when_free(&folder());
+    let text = match outcome {
+        Outcome::Installed => return,
+        Outcome::Failed => failure_text(language),
+        Outcome::Incomplete => incomplete_text(language),
+    };
     // A page that does not open leaves the user with the message, which says enough.
-    if !succeeded && message_box::ask(failure_text(language)) {
+    if message_box::ask(text) {
         let _ = web_page::open(LATEST_RELEASE_PAGE);
+    }
+}
+
+/// How the setup ended, as the setup reports it to `finish`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The new version is in place.
+    Installed,
+    /// The setup started to write the files and ended before all were in place.
+    Incomplete,
+    /// It ended before anything was replaced, or the argument is unknown.
+    Failed,
+}
+
+impl Outcome {
+    /// The outcome that the argument names. Anything unknown counts as a failure.
+    pub fn from_argument(argument: &str) -> Self {
+        match argument {
+            "ok" => Self::Installed,
+            "incomplete" => Self::Incomplete,
+            _ => Self::Failed,
+        }
     }
 }
 
@@ -109,6 +136,13 @@ fn remove_when_free(folder: &Path) {
         }
         thread::sleep(PAUSE);
     }
+}
+
+fn incomplete_text(language: Language) -> &'static str {
+    language.pick(
+        "Das Update wurde nicht vollständig installiert. Lade das Setup von der Release-Seite und führe es aus. Jetzt öffnen?",
+        "The update was not installed completely. Download the setup from the release page and run it. Open it now?",
+    )
 }
 
 fn failure_text(language: Language) -> &'static str {
@@ -199,5 +233,13 @@ mod tests {
         assert!(ARGUMENTS.contains(&"/GestoUpdate=1"));
         // It would hide the progress as well.
         assert!(!ARGUMENTS.contains(&"/VERYSILENT"));
+    }
+
+    #[test]
+    fn the_outcome_is_read_from_the_argument() {
+        assert_eq!(Outcome::from_argument("ok"), Outcome::Installed);
+        assert_eq!(Outcome::from_argument("incomplete"), Outcome::Incomplete);
+        assert_eq!(Outcome::from_argument("failed"), Outcome::Failed);
+        assert_eq!(Outcome::from_argument("anything else"), Outcome::Failed);
     }
 }

@@ -448,7 +448,7 @@ impl App {
     fn cancel_update(&mut self) {
         self.helper = None;
         self.messages = None;
-        self.update = UpdateStatus::Idle;
+        self.update = self.update.cancelled(self.store.view().checks_for_updates);
     }
 
     fn open_release_page(&mut self, version: Option<ReleaseVersion>) {

@@ -56,6 +56,19 @@ impl UpdateStatus {
         }
     }
 
+    /// The status after the user cancels. What was found stays, if the check is still on, because
+    /// the user may still want it. Otherwise the status starts over.
+    pub fn cancelled(self, checks_on: bool) -> Self {
+        match self {
+            Self::Downloading(version, _) | Self::Verifying(version) | Self::Confirm(version)
+                if checks_on =>
+            {
+                Self::Available(version)
+            }
+            _ => Self::Idle,
+        }
+    }
+
     /// Whether the page of the release may be offered after this status. Not after a failure that
     /// says the file of this version cannot be trusted.
     pub fn offers_page(self) -> bool {
@@ -182,5 +195,22 @@ mod tests {
         }
         assert!(UpdateStatus::Failed(UpdateFailure::Unreachable).offers_page());
         assert!(UpdateStatus::Failed(UpdateFailure::NoRelease).offers_page());
+    }
+
+    #[test]
+    fn cancelling_keeps_the_version_that_was_found() {
+        for status in [
+            UpdateStatus::Downloading(NEW, 40),
+            UpdateStatus::Verifying(NEW),
+            UpdateStatus::Confirm(NEW),
+        ] {
+            assert_eq!(
+                status.cancelled(true),
+                UpdateStatus::Available(NEW),
+                "{status:?}"
+            );
+            assert_eq!(status.cancelled(false), UpdateStatus::Idle, "{status:?}");
+        }
+        assert_eq!(UpdateStatus::Checking.cancelled(true), UpdateStatus::Idle);
     }
 }
