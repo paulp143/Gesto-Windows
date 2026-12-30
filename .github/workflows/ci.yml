@@ -123,6 +123,19 @@ jobs:
             }
           }
 
+      # The names of imported DLLs stand in the file as plain text. KERNEL32 proves that the search
+      # works.
+      - name: Check that the programs need no Visual C++ runtime
+        run: |
+          for program in gesto gesto-settings; do
+            file="target/release/$program.exe"
+            grep -aiq 'kernel32\.dll' "$file"
+            if grep -aioE '(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)[a-z0-9_-]*\.dll' "$file"; then
+              echo "::error::$program.exe needs the Visual C++ runtime"
+              exit 1
+            fi
+          done
+
       - name: Report release binary sizes
         run: |
           for program in gesto gesto-settings; do
