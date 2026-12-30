@@ -2,28 +2,28 @@
 
 Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm-windows-arm.md) beschrieben. Ein Häkchen setzt nur, wer den Punkt selbst gesehen hat. Offene Punkte bleiben offen und bekommen den Grund dazu.
 
-Stand: Noch nichts in dieser Liste geprüft. Alle Punkte sind offen, bis sie in der VM gesehen wurden.
+Stand: 30.12.2026. Abgehakt ist, was der Nutzer selbst in der VM gesehen hat (verwendeter Build nicht notiert). Alle anderen Punkte sind offen.
 
 ## Prüfung 1: Website-Sperre
 
-- [ ] Chrome, Edge, Firefox und Brave: Auf einer gesperrten Domain und einer Subdomain startet keine Geste.
-- [ ] Dasselbe in einem privaten Fenster jedes Browsers.
-- [ ] Der Rechtsklick öffnet dort das Kontextmenü, Ziehen mit der rechten Taste geht an die Seite.
-- [ ] Nach einem Tab-Wechsel und nach einer Navigation gilt spätestens beim zweiten Strich die neue Seite.
-- [ ] Tab-Wechsel mit Fokus in der Adressleiste: Der Stand ändert sich trotzdem, sobald die Seite wieder im Fokus ist.
-- [ ] Zwei Fenster desselben Browsers, auf verschiedenen Seiten: Jedes Fenster folgt seiner eigenen Seite.
-- [ ] Tippen in der Adressleiste ändert den Stand nicht, bis die Seite geladen ist.
-- [ ] Frisch gesperrte Domain bei Fokus in der Adressleiste: Der bisherige Stand gilt, bis die Leiste verlassen wird.
-- [ ] Adresse mit `?next=https://…` auf einer nicht gesperrten Seite: Gesten gehen, die Adresse im Parameter zählt nicht.
-- [ ] Neuer, leerer Tab: Gesten gehen.
+- [x] Chrome, Edge, Firefox und Brave: Auf einer gesperrten Domain und einer Subdomain startet keine Geste.
+- [x] Dasselbe in einem privaten Fenster jedes Browsers.
+- [x] Der Rechtsklick öffnet dort das Kontextmenü, Ziehen mit der rechten Taste geht an die Seite.
+- [x] Nach einem Tab-Wechsel und nach einer Navigation gilt spätestens beim zweiten Strich die neue Seite.
+- [x] Tab-Wechsel mit Fokus in der Adressleiste: Der Stand ändert sich trotzdem, sobald die Seite wieder im Fokus ist.
+- [x] Zwei Fenster desselben Browsers, auf verschiedenen Seiten: Jedes Fenster folgt seiner eigenen Seite.
+- [x] Tippen in der Adressleiste ändert den Stand nicht, bis die Seite geladen ist.
+- [x] Frisch gesperrte Domain bei Fokus in der Adressleiste: Der bisherige Stand gilt, bis die Leiste verlassen wird.
+- [x] Adresse mit `?next=https://…` auf einer nicht gesperrten Seite: Gesten gehen, die Adresse im Parameter zählt nicht.
+- [x] Neuer, leerer Tab: Gesten gehen.
 - [ ] CPU von `gesto.exe` und Browser bei einer Seite, die ihren Titel jede Sekunde ändert: Werte notieren, mit leerer und mit gefüllter Liste.
 - [ ] Browser angehalten (Ressourcenmonitor, „Prozess anhalten“): Die Maus bleibt flüssig.
 
 ## Prüfung 2: Domains im Einstellungsfenster
 
-- [ ] Eine Adresse aus dem Browser kopieren und mit Strg+V einfügen: Gespeichert wird nur die Domain.
-- [ ] Leere und ungültige Eingaben zeigen einen Hinweis, doppelte entstehen nicht.
-- [ ] Hinzufügen und Entfernen wirken ohne Neustart. Eine lange Liste scrollt.
+- [x] Eine Adresse aus dem Browser kopieren und mit Strg+V einfügen: Gespeichert wird nur die Domain.
+- [x] Leere und ungültige Eingaben zeigen einen Hinweis, doppelte entstehen nicht.
+- [x] Hinzufügen und Entfernen wirken ohne Neustart. Eine lange Liste scrollt.
 
 ## Prüfung 3: Update-Prüfung und Hinweis
 
