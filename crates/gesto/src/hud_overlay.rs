@@ -26,6 +26,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(2);
 const LINGER_MILLISECONDS: u32 = 600;
 /// Tells the thread that there is an update.
 const WAKE: u32 = WM_APP;
+/// Opacity of the box, 95 %, so that the suggestions stay readable over a busy page.
+const OPACITY: u8 = 242;
 
 /// The HUD on screen. Its thread lives as long as the process.
 #[derive(Debug)]
@@ -141,7 +143,7 @@ impl Hud {
             .paint(&text, display.work, display.scale, is_dark())
             .ok()?;
         if self.window.is_none() {
-            self.window = Some(LayeredWindow::new().ok()?);
+            self.window = Some(LayeredWindow::new(OPACITY).ok()?);
         }
         // Windows copies the picture, so it can go afterwards.
         self.window

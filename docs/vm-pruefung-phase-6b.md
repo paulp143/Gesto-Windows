@@ -4,7 +4,7 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Stand
 
-Geprüft am 29. und 30.12.2026 in der VM mit dem Build von `b444856`. Danach kamen nur Doku und ein Test dazu, am Programm hat sich nichts geändert. Die Striche kamen per UTM-Befehl, jeweils nur Sekundenbruchteile lang. Das HUD wurde per Bildschirmaufnahme beobachtet, nicht von Hand gezeichnet.
+Geprüft am 29. und 30.12.2026 in der VM mit dem Build von `b444856`. Danach kamen Doku und ein Test dazu. Außerdem wurde die Deckkraft des HUD von 85 % auf 95 % erhöht. Das in der VM geprüfte Programm entspricht deshalb nicht mehr dem aktuellen Stand. Die Striche kamen per UTM-Befehl, jeweils nur Sekundenbruchteile lang. Das HUD wurde per Bildschirmaufnahme beobachtet, nicht von Hand gezeichnet.
 
 Offen sind: Aussehen über unruhigem Hintergrund, Skalierung über 100 %, Englisch und das Gefühl der Verzögerung beim Zeichnen. Die Gründe stehen jeweils bei den Punkten.
 
@@ -12,7 +12,7 @@ Offen sind: Aussehen über unruhigem Hintergrund, Skalierung über 100 %, Englis
 
 - [x] Das HUD steht unten in der Mitte über der Taskleiste und verdeckt sie nicht.
 - [ ] Helles und dunkles Design: Kasten und Text passen, die Ecken sind sauber, der Text ist über hellem und dunklem Hintergrund lesbar.
-  - Offen: Auf reinem Weiß und Schwarz ist der Text lesbar, Kasten und Ecken passen in beiden Designs. Über einer unruhigen Webseite im hellen Design scheint der Hintergrund durch, die Vorschläge sind dort schwer zu lesen. Entscheidung offen.
+  - Offen: Auf reinem Weiß und Schwarz ist der Text lesbar, Kasten und Ecken passen in beiden Designs. Über einer unruhigen Webseite im hellen Design scheint der Hintergrund durch, die Vorschläge sind dort schwer zu lesen. Die Deckkraft des HUD wurde danach von 85 % auf 95 % erhöht, die Sichtprüfung damit steht aus.
 - [ ] Bei 100 %, 150 % und 200 % Skalierung ist der Text scharf und nichts abgeschnitten.
   - Offen: Nur 100 % geprüft. In der VM ist eine benutzerdefinierte Skalierung gesetzt, die sich nur mit Abmelden aufheben lässt.
 - [ ] Windows auf Englisch: Aktionsnamen und „Too many directions“ sind englisch.
