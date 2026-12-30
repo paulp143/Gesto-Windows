@@ -203,6 +203,12 @@ jobs:
           name: gesto-aarch64-pc-windows-msvc
           path: programs/arm64
 
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+
+      - name: Collect the licenses of the libraries
+        run: python scripts/third-party-licenses.py programs/THIRD-PARTY-LICENSES.txt
+
       # Inno Setup is part of the runner image.
       - name: Build the setup file
         shell: pwsh
