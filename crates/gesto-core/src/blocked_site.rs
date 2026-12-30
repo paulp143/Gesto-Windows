@@ -1,5 +1,7 @@
 //! The websites on which gestures are off.
 
+mod punycode;
+
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use crate::profile::trim;
@@ -59,11 +61,18 @@ impl BlockedSite {
             let address = address.parse::<Ipv6Addr>().ok()?;
             return Some(Self(address.to_string()));
         }
-        let host = host.to_ascii_lowercase();
-        let mut name = host.strip_suffix('.').unwrap_or(&host);
-        if name.len() > MAXIMUM_HOST || !name.split('.').all(is_label) {
+        let host = host.to_lowercase();
+        let labels: Option<Vec<String>> = host
+            .strip_suffix('.')
+            .unwrap_or(&host)
+            .split('.')
+            .map(ascii_label)
+            .collect();
+        let host = labels?.join(".");
+        if host.len() > MAXIMUM_HOST {
             return None;
         }
+        let mut name = host.as_str();
         let last = name.rsplit('.').next().unwrap_or(name);
         if last.bytes().all(|byte| byte.is_ascii_digit()) {
             let address = name.parse::<Ipv4Addr>().ok()?;
@@ -137,13 +146,35 @@ fn is_port(text: &str) -> bool {
     text.len() <= 5 && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// Whether `label` can stand between the dots of a host name.
-fn is_label(label: &str) -> bool {
-    !label.is_empty()
-        && label.len() <= MAXIMUM_LABEL
-        && label
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+/// The part of a host name between two dots in ASCII, as browsers send it.
+fn ascii_label(label: &str) -> Option<String> {
+    if label.is_empty() || !label.chars().all(is_allowed) {
+        return None;
+    }
+    let label = if label.is_ascii() {
+        label.to_owned()
+    } else {
+        format!("xn--{}", punycode::encode(label)?)
+    };
+    (label.len() <= MAXIMUM_LABEL).then_some(label)
+}
+
+/// Whether a host name can contain `character`. Of the characters beyond ASCII, only invisible
+/// ones, punctuation and wide forms are ruled out.
+fn is_allowed(character: char) -> bool {
+    if character.is_ascii() {
+        return character.is_ascii_alphanumeric() || matches!(character, '-' | '_');
+    }
+    !character.is_whitespace()
+        && !character.is_control()
+        && !matches!(
+            character,
+            '\u{AD}'
+                | '\u{2000}'..='\u{206F}'
+                | '\u{3000}'..='\u{303F}'
+                | '\u{FEFF}'
+                | '\u{FF00}'..='\u{FFEF}'
+        )
 }
 
 #[cfg(test)]
@@ -246,6 +277,22 @@ mod tests {
         for input in ["www.figma.com", "[::1]:80", "10.0.0.1"] {
             let site = BlockedSite::parse(input).expect("an address");
             assert_eq!(BlockedSite::from_host(site.host()), Some(site));
+        }
+    }
+
+    #[test]
+    fn letters_beyond_ascii_are_the_same_site_in_both_spellings() {
+        for input in ["müller.de", "MÜLLER.de", "https://www.xn--mller-kva.de/a"] {
+            assert_eq!(host(input).as_deref(), Ok("xn--mller-kva.de"), "{input}");
+        }
+        assert_eq!(host("例え.テスト").as_deref(), Ok("xn--r8jz45g.xn--zckzah"));
+    }
+
+    #[test]
+    fn quotes_and_invisible_characters_are_refused() {
+        let long = format!("{}.de", "ü".repeat(63));
+        for input in ["„figma.com“", "fig\u{AD}ma.com", "figma\u{FEFF}.com", &long] {
+            assert_eq!(host(input), Err(SiteProblem::NotAnAddress), "{input}");
         }
     }
 }
