@@ -4,6 +4,8 @@
 pub mod accent_color;
 pub mod action_texts;
 #[cfg(windows)]
+pub mod address_bar;
+#[cfg(windows)]
 pub mod autostart;
 #[cfg(windows)]
 pub mod daemon;
