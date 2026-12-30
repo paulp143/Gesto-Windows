@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value, json};
 
+use crate::ReleaseVersion;
 use crate::binding_layers::{Layered, file_profile, layered, shortcut_titled};
 use crate::json_text::{JsonText, Step};
 use crate::profile::trim;
@@ -150,6 +151,8 @@ pub enum SettingsChange {
     HudEnabled(bool),
     /// Whether Gesto may ask GitHub for new versions.
     ChecksForUpdates(bool),
+    /// The user was told about this version.
+    AnnouncedUpdate(ReleaseVersion),
 }
 
 /// Why a change was not made. Nothing is written then.
@@ -263,6 +266,10 @@ pub(crate) fn apply(
         SettingsChange::ChecksForUpdates(enabled) => {
             json.set(&[Step::Key("checksForUpdates")], &Value::Bool(*enabled));
         }
+        SettingsChange::AnnouncedUpdate(version) => json.set(
+            &[Step::Key("announcedUpdate")],
+            &Value::from(version.to_string()),
+        ),
     }
     Ok(json.into_text())
 }
@@ -1172,5 +1179,14 @@ mod tests {
             apply(text, &SettingsChange::ChecksForUpdates(false)).as_deref(),
             Ok(r#"{"future":[1, 2],"checksForUpdates":false}"#)
         );
+    }
+
+    #[test]
+    fn the_announced_update_survives_a_reload() {
+        let version = crate::ReleaseVersion::new(0, 3, 0);
+
+        let view = view_after("{}", &SettingsChange::AnnouncedUpdate(version));
+
+        assert_eq!(view.announced_update, Some(version));
     }
 }

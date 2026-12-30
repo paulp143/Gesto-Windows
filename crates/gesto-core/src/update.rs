@@ -152,6 +152,11 @@ impl UpdateFlow {
     }
 }
 
+/// Whether the user has not been told about `found` yet.
+pub fn should_announce(announced: Option<ReleaseVersion>, found: ReleaseVersion) -> bool {
+    announced.is_none_or(|announced| announced < found)
+}
+
 /// Asks GitHub for the newest release that is neither a draft nor a preview.
 fn latest_release() -> UpdateRequest {
     let repository = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/");
@@ -265,5 +270,15 @@ mod tests {
             let arguments: Vec<String> = arguments.iter().map(|text| (*text).to_owned()).collect();
             assert_eq!(UpdateGoal::from_arguments(&arguments), None);
         }
+    }
+
+    #[test]
+    fn each_version_is_announced_once() {
+        let version = |patch| ReleaseVersion::new(0, 3, patch);
+
+        assert!(should_announce(None, version(0)));
+        assert!(should_announce(Some(version(0)), version(1)));
+        assert!(!should_announce(Some(version(1)), version(1)));
+        assert!(!should_announce(Some(version(1)), version(0)));
     }
 }
