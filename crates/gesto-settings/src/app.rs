@@ -21,7 +21,9 @@ use gesto::settings_watch::SettingsWatch;
 use gesto::start_page::StartPage;
 use gesto::tray_menu::{Failure, Language, failure_text};
 use gesto::update_helper::UpdateHelper;
-use gesto_core::{SettingsChange, SettingsView, UpdateFailure, UpdateGoal, UpdateMessage};
+use gesto_core::{
+    ReleaseVersion, SettingsChange, SettingsView, UpdateFailure, UpdateGoal, UpdateMessage,
+};
 
 use crate::panes::appearance::AppearancePane;
 use crate::panes::apps::AppsPane;
@@ -408,6 +410,10 @@ impl App {
         }
         if !self.update.is_busy() {
             self.helper = None;
+        }
+        if self.update == UpdateStatus::Idle {
+            let announced = self.store.view().announced_update;
+            self.update = UpdateStatus::known(announced, ReleaseVersion::RUNNING);
         }
     }
 

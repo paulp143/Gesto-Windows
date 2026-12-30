@@ -53,6 +53,7 @@ pub mod settings_process;
 pub mod settings_watch;
 #[cfg(windows)]
 pub mod single_instance;
+pub mod start_check;
 pub mod start_page;
 #[cfg(windows)]
 pub mod surface;
