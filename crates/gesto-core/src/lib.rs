@@ -37,6 +37,7 @@ mod trail_arrow;
 mod trail_look;
 mod trail_planner;
 mod trigger;
+mod tutorial;
 mod update;
 mod update_message;
 
@@ -74,6 +75,7 @@ pub use trail_arrow::{Heading, TrailArrow};
 pub use trail_look::{Rgb, TrailColor, TrailLook};
 pub use trail_planner::{TrailFrame, TrailPlanner};
 pub use trigger::{Trigger, TriggerButton, TriggerModifiers};
+pub use tutorial::{Attempt, Exercise, Tutorial, TutorialStep};
 pub use update::{
     HttpAnswer, LATEST_RELEASE_PAGE, UpdateEvent, UpdateFailure, UpdateFlow, UpdateGoal,
     UpdateRequest, UpdateResult, UpdateStep, should_announce, signed_text,
