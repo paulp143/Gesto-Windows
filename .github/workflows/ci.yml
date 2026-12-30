@@ -112,6 +112,17 @@ jobs:
       - name: Build release
         run: cargo build --workspace --release --locked
 
+      - name: Check the version of the programs
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          foreach ($program in 'gesto', 'gesto-settings') {
+            $info = (Get-Item "target/release/$program.exe").VersionInfo
+            if ($info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or "$($info.FileVersionRaw)" -ne "$version.0") {
+              throw "$program.exe has version '$($info.FileVersion)' / '$($info.FileVersionRaw)', expected $version"
+            }
+          }
+
       - name: Report release binary sizes
         run: |
           for program in gesto gesto-settings; do
