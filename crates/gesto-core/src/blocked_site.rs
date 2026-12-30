@@ -90,6 +90,14 @@ impl BlockedSite {
     pub fn host(&self) -> &str {
         &self.0
     }
+
+    /// Whether `page` is this website or one of its subdomains. An IP address has none, and no
+    /// host name ends like one.
+    pub(crate) fn covers(&self, page: &Self) -> bool {
+        page.0
+            .strip_suffix(&self.0)
+            .is_some_and(|before| before.is_empty() || before.ends_with('.'))
+    }
 }
 
 /// `text` up to the first of `ends`.

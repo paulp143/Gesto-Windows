@@ -1,0 +1,204 @@
+//! Decides whether gestures are off in the app in front.
+
+use crate::BlockedSite;
+
+/// The browsers whose address can be read, by the way their windows are built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browser {
+    /// Chrome and the browsers made from it.
+    Chromium,
+    /// Firefox.
+    Firefox,
+}
+
+impl Browser {
+    /// The browser with this app key. `None` for every other app.
+    pub fn of_app(app: &str) -> Option<Self> {
+        match app {
+            "chrome.exe" | "msedge.exe" => Some(Self::Chromium),
+            _ => None,
+        }
+    }
+}
+
+/// What the address bar of a browser says. The address is only compared, never kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Address {
+    /// It cannot be read, or it is empty.
+    Unreadable,
+    /// The user is typing in it.
+    Editing,
+    /// It shows this text.
+    Shown(String),
+}
+
+/// The apps and websites in which gestures are off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockRules {
+    /// By app key, in lower case.
+    apps: Vec<String>,
+    sites: Vec<BlockedSite>,
+}
+
+impl BlockRules {
+    /// The rules for these app keys and websites.
+    pub fn new(apps: Vec<String>, sites: Vec<BlockedSite>) -> Self {
+        Self { apps, sites }
+    }
+
+    /// Whether nothing is blocked anywhere.
+    pub fn is_empty(&self) -> bool {
+        self.apps.is_empty() && self.sites.is_empty()
+    }
+
+    /// Whether gestures are off in the whole app.
+    pub fn blocks_app(&self, app: &str) -> bool {
+        self.apps.iter().any(|blocked| blocked == app)
+    }
+
+    /// The browser whose address decides. `None` if the app alone decides or no website is listed.
+    pub fn needs_address(&self, app: &str) -> Option<Browser> {
+        if self.sites.is_empty() || self.blocks_app(app) {
+            return None;
+        }
+        Browser::of_app(app)
+    }
+
+    /// Whether gestures are off in `app` while its address bar says `address`. `before` is what
+    /// held for the same window until now. It stays while the user types.
+    pub fn blocks(&self, app: &str, address: &Address, before: bool) -> bool {
+        if self.blocks_app(app) {
+            return true;
+        }
+        if self.needs_address(app).is_none() {
+            return false;
+        }
+        match address {
+            Address::Unreadable => false,
+            Address::Editing => before,
+            Address::Shown(text) => BlockedSite::parse(text)
+                .is_ok_and(|page| self.sites.iter().any(|site| site.covers(&page))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(apps: &[&str], sites: &[&str]) -> BlockRules {
+        BlockRules::new(
+            apps.iter().map(|app| (*app).to_owned()).collect(),
+            sites
+                .iter()
+                .map(|site| BlockedSite::parse(site).expect("an address"))
+                .collect(),
+        )
+    }
+
+    fn blocks(text: &str) -> bool {
+        rules(&[], &["figma.com"]).blocks("chrome.exe", &Address::Shown(text.to_owned()), false)
+    }
+
+    #[test]
+    fn a_website_and_its_subdomains_are_blocked() {
+        for text in [
+            "figma.com",
+            "FIGMA.com",
+            "www.figma.com/files",
+            "https://figma.com:443/files?a=b",
+            "docs.figma.com",
+            "https://a.b.figma.com/",
+        ] {
+            assert!(blocks(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn similar_names_and_other_places_are_not_blocked() {
+        for text in [
+            "notfigma.com",
+            "figma.com.example.org",
+            "example.org/figma.com",
+            "example.org?next=figma.com",
+            "https://figma.com@example.org/",
+            "com",
+        ] {
+            assert!(!blocks(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_blocked_subdomain_leaves_its_domain_alone() {
+        let rules = rules(&[], &["docs.figma.com"]);
+        let blocks =
+            |text: &str| rules.blocks("chrome.exe", &Address::Shown(text.to_owned()), false);
+
+        assert!(blocks("docs.figma.com"));
+        assert!(!blocks("figma.com"));
+    }
+
+    #[test]
+    fn ip_addresses_match_exactly() {
+        let rules = rules(&[], &["10.0.0.1"]);
+        let blocks =
+            |text: &str| rules.blocks("chrome.exe", &Address::Shown(text.to_owned()), false);
+
+        assert!(blocks("10.0.0.1:8080/a"));
+        assert!(!blocks("110.0.0.1"));
+    }
+
+    #[test]
+    fn search_text_and_an_unreadable_address_do_not_block() {
+        for text in ["", "how to use figma.com", "chrome://settings"] {
+            assert!(!blocks(text), "{text}");
+        }
+        let rules = rules(&[], &["figma.com"]);
+        assert!(!rules.blocks("chrome.exe", &Address::Unreadable, true));
+    }
+
+    #[test]
+    fn typing_keeps_what_held_before() {
+        let rules = rules(&[], &["figma.com"]);
+
+        for before in [true, false] {
+            assert_eq!(
+                rules.blocks("chrome.exe", &Address::Editing, before),
+                before
+            );
+        }
+    }
+
+    #[test]
+    fn a_blocked_browser_is_blocked_on_every_page() {
+        let rules = rules(&["chrome.exe"], &["figma.com"]);
+
+        for address in [
+            Address::Unreadable,
+            Address::Editing,
+            Address::Shown("example.org".to_owned()),
+        ] {
+            assert!(rules.blocks("chrome.exe", &address, false));
+        }
+        assert_eq!(rules.needs_address("chrome.exe"), None);
+    }
+
+    #[test]
+    fn only_a_browser_with_listed_websites_needs_its_address() {
+        assert_eq!(
+            rules(&[], &["figma.com"]).needs_address("msedge.exe"),
+            Some(Browser::Chromium)
+        );
+        assert_eq!(rules(&[], &["figma.com"]).needs_address("code.exe"), None);
+        assert_eq!(rules(&["game.exe"], &[]).needs_address("chrome.exe"), None);
+        let shown = Address::Shown("figma.com".to_owned());
+        assert!(!rules(&[], &["figma.com"]).blocks("code.exe", &shown, true));
+    }
+
+    #[test]
+    fn rules_are_empty_only_without_apps_and_websites() {
+        assert!(BlockRules::default().is_empty());
+        assert!(!rules(&["game.exe"], &[]).is_empty());
+        assert!(!rules(&[], &["figma.com"]).is_empty());
+    }
+}
