@@ -17,7 +17,7 @@ Hold the right mouse button, draw, release. For example, left goes back and righ
 
 Gesto collects no data. What you draw and type is never stored, logged or transmitted. Only gestures, shortcuts and settings that you set up yourself are saved, on your PC. If you block websites, Gesto reads the address bar of your browser and compares it in memory only.
 
-Gesto uses the network only if you turn on the update check, which is off by default. It then asks GitHub for the latest version at every start and when you press **Check now**. GitHub sees your IP address; nothing else about you or your PC is sent, only the version of Gesto.
+Gesto uses the network only if you turn on the update check, which is off by default. It then asks GitHub for the latest version at every start and when you press **Check now**. It downloads a new version only when you press **Install now**. GitHub sees your IP address; nothing else about you or your PC is sent, only the version of Gesto.
 
 ## More
 
