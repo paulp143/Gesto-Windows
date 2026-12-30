@@ -123,8 +123,8 @@ begin
     Result := DLLGetLastError() = ERROR_ACCESS_DENIED;
 end;
 
-// Remembers a running Gesto, for StartGestoAgain. Not reset: after a failed attempt the user may try
-// again with Gesto already closed.
+// Remembers a running Gesto, for StartGestoAgain. Only the installed Gesto is started again.
+// Not reset: after a failed attempt the user may try again with Gesto already closed.
 procedure RememberGesto;
 begin
   if IsRunning(GestoMutex) then begin
