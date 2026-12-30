@@ -1,6 +1,6 @@
 #!/bin/bash
-# Creates the draft release for a tag: setup file, checksum and text.
-# Usage: publish-draft.sh vX.Y.Z <folder with the setup file>. Environment: GH_TOKEN, GH_REPO and
+# Creates the draft release for a tag: setup file, signature, checksum and text.
+# Usage: publish-draft.sh vX.Y.Z <folder with the setup file and its signature>. Environment: GH_TOKEN, GH_REPO and
 # GITHUB_SHA, the commit that the setup file was built from.
 # With DRY_RUN=1 it only prints the text.
 set -euo pipefail
@@ -11,7 +11,9 @@ tag=$1
 version=${tag#v}
 name="Gesto-Setup-$version.exe"
 cd "$2"
-[ -f "$name" ] || { echo "error: $name not found" >&2; exit 1; }
+for file in "$name" "$name.sig"; do
+  [ -f "$file" ] || { echo "error: $file not found" >&2; exit 1; }
+done
 
 if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
 "${sum[@]}" "$name" > "$name.sha256"
@@ -56,5 +58,5 @@ if grep -Fxq -- "$tag" <<< "$existing"; then
   echo "error: release $tag exists, delete it first" >&2
   exit 1
 fi
-gh release create "$tag" "$name" "$name.sha256" --draft --verify-tag \
+gh release create "$tag" "$name" "$name.sha256" "$name.sig" --draft --verify-tag \
   --title "Gesto $version" --notes-file "$text"
