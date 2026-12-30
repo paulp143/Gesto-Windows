@@ -37,6 +37,8 @@ pub mod modifiers;
 pub mod mouse;
 #[cfg(windows)]
 pub mod open_programs;
+#[cfg(windows)]
+pub mod page_request;
 pub mod pause;
 #[cfg(windows)]
 pub mod private_file;
@@ -51,6 +53,7 @@ pub mod settings_process;
 pub mod settings_watch;
 #[cfg(windows)]
 pub mod single_instance;
+pub mod start_page;
 #[cfg(windows)]
 pub mod surface;
 #[cfg(windows)]

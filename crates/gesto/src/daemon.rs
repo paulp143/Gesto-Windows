@@ -28,6 +28,7 @@ use crate::retry::Retry;
 use crate::settings_folder::{SettingsFolder, error_code};
 use crate::settings_process;
 use crate::single_instance::SingleInstance;
+use crate::start_page::StartPage;
 use crate::trail_overlay::TrailOverlay;
 use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
@@ -125,7 +126,7 @@ fn start(language: Language) -> Result<()> {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
             TrayEvent::Command(Command::OpenSettings) => {
-                if let Err(error) = settings_process::open() {
+                if let Err(error) = settings_process::open(StartPage::Settings) {
                     report(Failure::OpenSettings, &win32_error(error), language);
                 }
             }
@@ -343,7 +344,7 @@ impl Platform for Win32Platform {
     }
 
     fn open_gesto_settings(&mut self) -> std::result::Result<(), PlatformError> {
-        settings_process::open_in_front().map_err(|_| PlatformError)
+        settings_process::open_in_front(StartPage::Settings).map_err(|_| PlatformError)
     }
 
     fn replay_click(
