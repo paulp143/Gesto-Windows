@@ -56,6 +56,17 @@ impl UpdateStatus {
         }
     }
 
+    /// Whether the page of the release may be offered after this status. Not after a failure that
+    /// says the file of this version cannot be trusted.
+    pub fn offers_page(self) -> bool {
+        !matches!(
+            self,
+            Self::Failed(
+                UpdateFailure::NotGenuine | UpdateFailure::TooLarge | UpdateFailure::NoSetup
+            )
+        )
+    }
+
     /// Whether the update program is at work.
     pub fn is_busy(self) -> bool {
         match self {
@@ -158,5 +169,18 @@ mod tests {
         assert!(!UpdateStatus::Available(NEW).is_busy());
         assert!(!UpdateStatus::Failed(UpdateFailure::NoSetup).is_busy());
         assert!(!UpdateStatus::default().is_busy());
+    }
+
+    #[test]
+    fn a_failed_check_offers_the_page_unless_the_file_is_unusable() {
+        for failure in [
+            UpdateFailure::NotGenuine,
+            UpdateFailure::TooLarge,
+            UpdateFailure::NoSetup,
+        ] {
+            assert!(!UpdateStatus::Failed(failure).offers_page(), "{failure:?}");
+        }
+        assert!(UpdateStatus::Failed(UpdateFailure::Unreachable).offers_page());
+        assert!(UpdateStatus::Failed(UpdateFailure::NoRelease).offers_page());
     }
 }

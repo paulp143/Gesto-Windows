@@ -59,8 +59,16 @@ fn controls(
             let install = is_installed
                 && main_button(ui, palette, is_on, texts::update_install(language)).clicked();
             let open = ui.button(page).clicked();
+            let check = ui
+                .add_enabled(
+                    is_on && !status.is_busy(),
+                    Button::new(texts::update_check_now(language)),
+                )
+                .clicked();
             if install {
                 Some(Request::InstallUpdate(version))
+            } else if check {
+                Some(Request::CheckForUpdate)
             } else {
                 open.then_some(Request::OpenReleasePage(Some(version)))
             }
@@ -88,7 +96,9 @@ fn controls(
             let check = ui
                 .add_enabled(is_on && !status.is_busy(), Button::new(label))
                 .clicked();
-            let open = matches!(status, UpdateStatus::Failed(_)) && ui.button(page).clicked();
+            let open = matches!(status, UpdateStatus::Failed(_))
+                && status.offers_page()
+                && ui.button(page).clicked();
             if check {
                 Some(Request::CheckForUpdate)
             } else {

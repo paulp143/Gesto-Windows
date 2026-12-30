@@ -363,8 +363,8 @@ fn api() -> String {
     format!("{}/releases", REPOSITORY.replacen(GITHUB, API, 1))
 }
 
-/// Whether a redirect leads to a server on which GitHub keeps files: HTTPS, the exact name, the
-/// usual port and no user name.
+/// Whether a redirect leads to a server on which GitHub keeps files: HTTPS, the exact name, no port
+/// and no user name.
 fn is_storage(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
@@ -374,7 +374,7 @@ fn is_storage(url: &str) -> bool {
         return false;
     }
     let server = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = server.strip_suffix(":443").unwrap_or(server);
+    let host = server;
     STORAGE_HOSTS
         .iter()
         .any(|allowed| host.eq_ignore_ascii_case(allowed))
@@ -392,9 +392,12 @@ pub fn signed_text(version: ReleaseVersion, sha256: &[u8; 32]) -> String {
     text
 }
 
-/// Whether the user has not been told about `found` yet.
+/// Whether the user has not been told about `found` yet. Only the newest version the user was told
+/// about counts, not the highest one: a version that was published briefly and then replaced must
+/// not silence the messages about the later ones for good. That `found` is newer than the running
+/// version is decided by the caller.
 pub fn should_announce(announced: Option<ReleaseVersion>, found: ReleaseVersion) -> bool {
-    announced.is_none_or(|announced| announced < found)
+    announced != Some(found)
 }
 
 // The largest file must fit into the limit of a request on every platform.
@@ -631,11 +634,7 @@ mod tests {
 
     #[test]
     fn redirects_lead_only_to_the_storage_of_github() {
-        for url in [
-            STORAGE,
-            "https://objects.githubusercontent.com/x",
-            "https://RELEASE-assets.githubusercontent.com:443/x",
-        ] {
+        for url in [STORAGE, "https://objects.githubusercontent.com/x"] {
             assert!(is_storage(url), "{url}");
         }
         for url in [
@@ -647,6 +646,7 @@ mod tests {
             "https://release-assets.githubusercontent.com@example.org/x",
             "https://user@release-assets.githubusercontent.com/x",
             "https://release-assets.githubusercontent.com:8443/x",
+            "https://RELEASE-assets.githubusercontent.com:443/x",
             "https://release-assets.githubusercontent.com\\@example.org/x",
             "https://release-assets.githubusercontent.com/a b",
             "https://release-assets.githubusercontent.com/\r\nx",
@@ -751,7 +751,7 @@ mod tests {
         assert!(should_announce(None, NEW));
         assert!(should_announce(Some(RUNNING), NEW));
         assert!(!should_announce(Some(NEW), NEW));
-        assert!(!should_announce(Some(ReleaseVersion::new(0, 4, 0)), NEW));
+        assert!(should_announce(Some(ReleaseVersion::new(0, 4, 0)), NEW));
     }
 
     #[test]

@@ -221,8 +221,8 @@ pub fn update_failure(language: Language, failure: UpdateFailure) -> &'static st
             "There is no published version.",
         ),
         UpdateFailure::NoSetup => language.pick(
-            "Diese Version lässt sich nicht aus Gesto heraus installieren.",
-            "This version cannot be installed from within Gesto.",
+            "Dieser Version fehlt die Signatur. Nichts wurde installiert. Versuch es später noch einmal.",
+            "This version has no signature. Nothing was installed. Try again later.",
         ),
         UpdateFailure::OtherVersion => language.pick(
             "Inzwischen gibt es eine andere Version. Prüfe noch einmal.",
@@ -233,8 +233,8 @@ pub fn update_failure(language: Language, failure: UpdateFailure) -> &'static st
             "The download is larger than announced. Nothing was installed.",
         ),
         UpdateFailure::NotGenuine => language.pick(
-            "Die Signatur stimmt nicht. Nichts wurde installiert.",
-            "The signature is wrong. Nothing was installed.",
+            "Die Signatur stimmt nicht. Nichts wurde installiert. Lade diese Version auch nicht von Hand.",
+            "The signature is wrong. Nothing was installed. Do not download this version by hand either.",
         ),
         UpdateFailure::Elevated => language.pick(
             "Gesto läuft als Administrator. Starte es normal, um es zu aktualisieren.",
