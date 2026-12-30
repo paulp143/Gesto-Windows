@@ -1,6 +1,7 @@
 //! Tells the input queue whether the app in front has gestures switched off.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use gesto_core::BlockRules;
 
@@ -13,15 +14,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::daemon::INPUT;
 use crate::foreground;
 use crate::site_gate::SiteGate;
+use crate::site_watch::SiteWatch;
 
 /// Every change of the block goes through it, so that a late reading of an address cannot undo a
 /// newer decision.
-static GATE: SiteGate = SiteGate::new();
+pub(crate) static GATE: SiteGate = SiteGate::new();
 
 thread_local! {
     /// Where gestures are off. Thread-local, because the callback receives no user data. The
     /// callback runs on the thread that installed the hook.
-    static RULES: RefCell<BlockRules> = RefCell::default();
+    static RULES: RefCell<Arc<BlockRules>> = RefCell::default();
+    /// Reads addresses while a browser is in front and websites are listed.
+    static SITES: RefCell<SiteWatch> = RefCell::default();
 }
 
 /// Watches the app in front while some apps are excluded. Only then is a hook installed.
@@ -41,9 +45,14 @@ impl ForegroundWatch {
     /// same as an app that is not excluded.
     pub fn set_rules(&mut self, rules: BlockRules) {
         let empty = rules.is_empty();
-        RULES.with(|current| *current.borrow_mut() = rules);
+        if !rules.has_sites() {
+            // Ends the reading thread as well.
+            SITES.set(SiteWatch::new());
+        }
+        RULES.set(Arc::new(rules));
         if empty {
             self.remove();
+            SITES.set(SiteWatch::new());
             GATE.enter(&INPUT, false);
             return;
         }
@@ -52,6 +61,7 @@ impl ForegroundWatch {
         }
         if self.hook.is_none() {
             // Without the hook no later change would lift a block, so there is none.
+            SITES.set(SiteWatch::new());
             GATE.enter(&INPUT, false);
             return;
         }
@@ -80,6 +90,7 @@ impl ForegroundWatch {
 impl Drop for ForegroundWatch {
     fn drop(&mut self) {
         self.remove();
+        SITES.set(SiteWatch::new());
         GATE.enter(&INPUT, false);
     }
 }
@@ -115,11 +126,18 @@ unsafe extern "system" fn on_foreground(
     check(window);
 }
 
-/// Blocks the input queue if the app of `window` is excluded. An app that cannot be found is not.
+/// Decides about the window that is now in front. An app that cannot be found is not blocked. If a
+/// website may be, gestures are on until its address is read.
 fn check(window: HWND) {
-    let excluded = foreground::app_of(window)
-        .is_some_and(|app| RULES.with(|rules| rules.borrow().blocks_app(&app)));
-    GATE.enter(&INPUT, excluded);
+    let rules = RULES.with_borrow(Arc::clone);
+    let app = foreground::app_of(window);
+    let blocked = app.as_deref().is_some_and(|app| rules.blocks_app(app));
+    let ticket = GATE.enter(&INPUT, blocked);
+    let browser = app.as_deref().and_then(|app| rules.needs_address(app));
+    SITES.with_borrow_mut(|sites| match (app, browser) {
+        (Some(app), Some(browser)) => sites.follow(window, app, browser, rules, ticket),
+        _ => sites.stop(),
+    });
 }
 
 #[cfg(test)]
@@ -168,5 +186,14 @@ mod tests {
         assert!(watch.remove());
         assert!(!watch.remove());
         assert!(!watch.is_installed());
+    }
+
+    #[test]
+    fn rules_for_apps_alone_never_read_an_address() {
+        let mut watch = ForegroundWatch::new();
+
+        watch.set_rules(game());
+
+        assert!(!SITES.with_borrow(SiteWatch::is_installed));
     }
 }

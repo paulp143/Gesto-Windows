@@ -64,6 +64,11 @@ impl BlockRules {
         self.apps.is_empty() && self.sites.is_empty()
     }
 
+    /// Whether any website is listed.
+    pub fn has_sites(&self) -> bool {
+        !self.sites.is_empty()
+    }
+
     /// Whether gestures are off in the whole app.
     pub fn blocks_app(&self, app: &str) -> bool {
         self.apps.iter().any(|blocked| blocked == app)
@@ -213,6 +218,9 @@ mod tests {
         assert!(BlockRules::default().is_empty());
         assert!(!rules(&["game.exe"], &[]).is_empty());
         assert!(!rules(&[], &["figma.com"]).is_empty());
+        assert!(!BlockRules::default().has_sites());
+        assert!(rules(&[], &["figma.com"]).has_sites());
+        assert!(!rules(&["game.exe"], &[]).has_sites());
     }
 
     #[test]

@@ -38,14 +38,6 @@ impl SiteGate {
         Ticket(*newest)
     }
 
-    /// The page may have changed. What holds stays until the answer, and older questions no longer
-    /// count.
-    pub fn read_again(&self) -> Ticket {
-        let mut newest = self.lock();
-        *newest += 1;
-        Ticket(*newest)
-    }
-
     /// The answer to the question `ticket`. `false` if a newer question made it worthless.
     pub fn settle(&self, queue: &InputQueue, ticket: Ticket, blocked: bool) -> bool {
         let newest = self.lock();
@@ -96,15 +88,12 @@ mod tests {
     }
 
     #[test]
-    fn reading_again_keeps_the_state_and_voids_the_older_question() {
+    fn a_window_can_be_answered_again_until_the_next_one() {
         let (gate, queue) = (SiteGate::new(), InputQueue::new());
-        let first = gate.enter(&queue, true);
+        let ticket = gate.enter(&queue, false);
 
-        let second = gate.read_again();
-        assert!(queue.is_blocked());
-        assert!(!gate.settle(&queue, first, false));
-        assert!(queue.is_blocked());
-        assert!(gate.settle(&queue, second, false));
+        assert!(gate.settle(&queue, ticket, true));
+        assert!(gate.settle(&queue, ticket, false));
         assert!(!queue.is_blocked());
     }
 }

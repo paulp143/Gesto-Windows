@@ -60,6 +60,8 @@ pub mod settings_watch;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod site_gate;
+#[cfg(windows)]
+pub mod site_watch;
 pub mod start_check;
 pub mod start_page;
 #[cfg(windows)]
