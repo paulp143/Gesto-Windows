@@ -45,11 +45,14 @@ def shipped_crates(target):
 
 
 def license_texts(package):
-    """The license files in the root folder of a crate."""
+    """The license files of a crate, also those of code it has copied into a subfolder."""
     folder = Path(package["manifest_path"]).parent
     files = sorted(
-        file for file in folder.iterdir() if file.is_file() and LICENSE_FILE.match(file.name)
+        file for file in folder.rglob("*") if file.is_file() and LICENSE_FILE.match(file.name)
     )
+    # A crate without a license file in its root folder has none, even if a subfolder has one.
+    if not any(file.parent == folder for file in files):
+        return []
     return [file.read_text(encoding="utf-8").strip() for file in files]
 
 
