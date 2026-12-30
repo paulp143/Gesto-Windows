@@ -97,3 +97,21 @@ fn what_is_no_website_is_refused() {
         );
     }
 }
+
+#[test]
+fn links_and_paused_websites_stay_in_the_file() {
+    let text = r#"{"disabledSites":["figma.com",{"host":"figma.com","path":"/files"},{"host":"figma.com","paused":true}]}"#;
+
+    assert_eq!(
+        saved(text, unblock("figma.com")),
+        r#"{"disabledSites":[{"host":"figma.com","path":"/files"},{"host":"figma.com","paused":true}]}"#
+    );
+
+    let paused = r#"{"disabledSites":[{"host":"figma.com","paused":true}]}"#;
+    let after = saved(paused, block("figma.com"));
+    assert_eq!(
+        after,
+        r#"{"disabledSites":[{"host":"figma.com","paused":true},"figma.com"]}"#
+    );
+    assert_eq!(blocked(&after), ["figma.com"]);
+}

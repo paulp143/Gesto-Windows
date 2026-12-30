@@ -175,9 +175,10 @@ Gesto reads the address bar through the accessibility interface of Windows. It c
 in memory and never saves or sends it. If no website is listed, nothing is read.
 
 Limits: The address is read just after you switch to a browser, a tab or a page, so the first press
-right after that may still count for the page before it. While you type in the address bar, the page
-before it counts. If the address cannot be read, gestures stay on. A blocked browser in
-`disabledApps` stays blocked on every page.
+right after that may still count for the page before it. While the cursor is in the address bar, the
+state from before counts. If you empty the address bar on a blocked page, gestures stay on there until
+the page is loaded again or you switch. If the address cannot be read, gestures stay on. A blocked
+browser in `disabledApps` stays blocked on every page.
 
 ### Disabled actions and tolerance
 

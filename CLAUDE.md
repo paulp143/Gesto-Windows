@@ -93,7 +93,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Strg beim Klick:** Wer Strg vor der Maustaste loslässt, macht aus Strg+Klick einen einfachen Klick.
 - **Store-Apps:** Sie können als `applicationframehost.exe` erscheinen. Ausnahmen für eine solche App greifen dann nicht, sie muss unter diesem Namen eingetragen werden.
 - **Ausnahmen beim Wechsel:** Der erste Druck auf eine ausgenommene App kurz nach dem Wechsel zählt noch für die App davor.
-- **Website-Sperre:** Der erste Druck direkt nach dem Wechsel von Browser, Tab oder Seite kann noch für den Stand davor zählen. Ändert ein Browser den Aufbau seiner Adressleiste, sind Gesten dort wieder an.
+- **Website-Sperre:** Der erste Druck direkt nach dem Wechsel von Browser, Tab oder Seite kann noch für den Stand davor zählen. Solange der Cursor in der Adressleiste steht, gilt der bisherige Stand. Wer die Leiste auf einer gesperrten Seite ganz leert, hat dort Gesten, bis die Seite neu geladen oder gewechselt wird. Ändert ein Browser den Aufbau seiner Adressleiste, sind Gesten dort wieder an.
 - **Einstellungen beim Speichern:** Tray, Einstellungsfenster und Editor schreiben dieselbe Datei. Eine Änderung, die genau zwischen Lesen und Schreiben eines anderen gespeichert wird, geht verloren. Die nächste Änderung wird übernommen.
 - **Bildschirmleser:** Das Einstellungsfenster unterstützt keine. Die `eframe`-Funktion `accesskit` ist aus, weil sie die Programmdatei vergrößert. `settings.json` bleibt der Weg ohne Fenster.
 - **Kürzelaufnahme:** Kombinationen, die Windows selbst abfängt (etwa Win+L), kommen im Einstellungsfenster nicht an.
