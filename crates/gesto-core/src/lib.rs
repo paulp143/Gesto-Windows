@@ -24,6 +24,8 @@ mod pixel_rect;
 mod profile;
 mod profile_catalog;
 mod recognizer;
+mod release_feed;
+mod release_version;
 mod settings;
 mod settings_edit;
 mod settings_view;
@@ -35,6 +37,7 @@ mod trail_arrow;
 mod trail_look;
 mod trail_planner;
 mod trigger;
+mod update;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
@@ -56,6 +59,7 @@ pub use profile::{
 };
 pub use profile_catalog::ProfileCatalog;
 pub use recognizer::{GestureRecognizer, RecognizerConfiguration};
+pub use release_version::ReleaseVersion;
 pub use settings::{DEFAULT_DIRECTION_TOLERANCE, DIRECTION_TOLERANCE_RANGE};
 pub use settings_edit::{NewAction, Refusal, Scope, SettingsChange};
 pub use settings_view::{
@@ -69,3 +73,7 @@ pub use trail_arrow::{Heading, TrailArrow};
 pub use trail_look::{Rgb, TrailColor, TrailLook};
 pub use trail_planner::{TrailFrame, TrailPlanner};
 pub use trigger::{Trigger, TriggerButton, TriggerModifiers};
+pub use update::{
+    HttpAnswer, UpdateEvent, UpdateFailure, UpdateFlow, UpdateGoal, UpdateRequest, UpdateResult,
+    UpdateStep,
+};
