@@ -156,6 +156,12 @@ pub fn pixels(value: u32) -> String {
     format!("{value} px")
 }
 
+/// The version of the program and the page with the releases. The same in both languages.
+pub fn version() -> String {
+    let page = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://");
+    format!("Version {} · {page}/releases", env!("CARGO_PKG_VERSION"))
+}
+
 /// A share, such as `120 %` in German and `120%` in English.
 pub fn percent(language: Language, value: u32) -> String {
     match language {
@@ -402,6 +408,14 @@ mod tests {
     fn percent_follows_the_language() {
         assert_eq!(percent(Language::German, 120), "120 %");
         assert_eq!(percent(Language::English, 120), "120%");
+    }
+
+    #[test]
+    fn the_version_names_the_release_page() {
+        let version = version();
+
+        assert!(version.starts_with(&format!("Version {} ", env!("CARGO_PKG_VERSION"))));
+        assert!(version.ends_with(" github.com/paulp143/Gesto-Windows/releases"));
     }
 
     #[test]

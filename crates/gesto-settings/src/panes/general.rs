@@ -26,6 +26,7 @@ impl GeneralPane {
             .show(ui, |ui| {
                 gestures(ui, shared);
                 login(ui, shared);
+                note(ui, shared.palette, &texts::version());
             });
     }
 

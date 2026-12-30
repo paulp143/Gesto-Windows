@@ -1,0 +1,3 @@
+# Gesto must start without the Visual C++ runtime, whose installation needs administrator rights.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
