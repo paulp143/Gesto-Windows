@@ -53,6 +53,7 @@ pub fn run() -> ExitCode {
 
 fn start(language: Language) -> Result<()> {
     // First of all, so that a second start in the same session changes nothing.
+    // installer/gesto.iss knows this name. After a change it needs the old one as well.
     let Some(_instance) = SingleInstance::acquire(h!("Local\\Gesto.SingleInstance"))? else {
         return Ok(());
     };

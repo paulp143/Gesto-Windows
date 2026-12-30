@@ -22,6 +22,8 @@ macro_rules! texts {
     };
 }
 
+// installer/gesto.iss finds the window by both texts of `window_title`. After a change it needs the
+// old ones as well, because it closes the version that is already installed.
 texts! {
     window_title: "Gesto-Einstellungen", "Gesto Settings";
     tab_general: "Allgemein", "General";
