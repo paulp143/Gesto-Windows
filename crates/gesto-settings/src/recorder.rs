@@ -4,7 +4,7 @@
 //! While recording, the keys are taken out of the input before the window library sees them, so
 //! that Tab does not move the focus and Escape does not close the dialog.
 
-use eframe::egui::{Context, Event, Id, Key, Modifiers, RawInput, ViewportCommand};
+use eframe::egui::{Context, Event, Id, Key, Modifiers, RawInput};
 use gesto_core::{KeyCombination, ShortcutKey, ShortcutModifiers, ShortcutProblem, SpecialKey};
 
 /// What [`filter`] and [`Recorder`] share. It lives in the memory of the window library.
@@ -34,7 +34,7 @@ pub fn filter(ctx: &Context, input: &mut RawInput) {
         std::mem::take(&mut tap.wanted)
     });
     if !wanted {
-        copy_and_paste(ctx, &mut input.events);
+        copy_and_paste(&mut input.events, gesto::clipboard::text);
         return;
     }
     let pressed = take_keys(&mut input.events);
@@ -165,8 +165,9 @@ fn single(key: Key) -> Option<char> {
 }
 
 /// Lets the text fields copy, cut and paste. The window asks for plain key events, because a
-/// recording needs them, so the library does not do it by itself.
-fn copy_and_paste(ctx: &Context, events: &mut [Event]) {
+/// recording needs them, so the library does not do it by itself. `pasted` gives the text of the
+/// clipboard and is asked only for a paste.
+fn copy_and_paste(events: &mut [Event], pasted: impl Fn() -> Option<String>) {
     for event in events {
         let Event::Key {
             key,
@@ -184,7 +185,11 @@ fn copy_and_paste(ctx: &Context, events: &mut [Event]) {
         match key {
             Key::C => *event = Event::Copy,
             Key::X => *event = Event::Cut,
-            Key::V => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            Key::V => {
+                if let Some(text) = pasted() {
+                    *event = Event::Paste(text);
+                }
+            }
             _ => {}
         }
     }
@@ -341,5 +346,36 @@ mod tests {
         let mut last = keys();
         filter(&ctx, &mut last);
         assert_eq!(last.events.len(), 1);
+    }
+
+    #[test]
+    fn pasting_takes_the_text_from_windows() {
+        let mut events = vec![press(Key::V, None, Modifiers::CTRL)];
+
+        copy_and_paste(&mut events, || Some("figma.com".to_owned()));
+
+        assert_eq!(events, [Event::Paste("figma.com".to_owned())]);
+    }
+
+    #[test]
+    fn the_clipboard_is_read_only_for_paste() {
+        let mut events = vec![
+            press(Key::C, None, Modifiers::CTRL),
+            press(Key::V, None, Modifiers::NONE),
+            press(Key::V, None, Modifiers::CTRL | Modifiers::SHIFT),
+        ];
+
+        copy_and_paste(&mut events, || panic!("nobody pasted"));
+
+        assert_eq!(events[0], Event::Copy);
+    }
+
+    #[test]
+    fn pasting_without_text_changes_nothing() {
+        let mut events = vec![press(Key::V, None, Modifiers::CTRL)];
+
+        copy_and_paste(&mut events, || None);
+
+        assert_eq!(events, [press(Key::V, None, Modifiers::CTRL)]);
     }
 }
