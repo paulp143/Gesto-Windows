@@ -46,7 +46,7 @@ Offen sind: Aussehen über unruhigem Hintergrund, Skalierung über 100 %, Englis
 
 ## Prüfung 5: Verbrauch
 
-Werte aus dem Task-Manager, Seite „Details“, für `gesto.exe`. Der Vergleich ist derselbe Build mit ausgeschaltetem HUD nach einem Neustart von Gesto.
+Werte aus PowerShell (`Get-Process`: `WorkingSet64`, `PrivateMemorySize64`, `TotalProcessorTime`) für `gesto.exe`. Der Vergleich ist derselbe Build mit ausgeschaltetem HUD nach einem Neustart von Gesto.
 
 | Messwert | HUD aus | HUD an |
 |---|---|---|
@@ -55,7 +55,7 @@ Werte aus dem Task-Manager, Seite „Details“, für `gesto.exe`. Der Vergleich
 | CPU im Leerlauf, eine Minute | nicht gemessen | 0 ms in 40 s |
 | CPU beim durchgehenden Zeichnen | 516 ms in 12,1 s (rund 4 % eines Kerns) | 750 ms in 12,3 s (rund 6 %) |
 
-Zum Vergleich, Build `main` vor dem HUD: 13,0 und 21,7 MB (davon privat 4,6 MB). Die Angabe ist so aus der Messung übernommen, die Zuordnung der beiden Werte zu Start und zehn Gesten ist nicht eindeutig.
+Zum Vergleich, Build `main` vor dem HUD: 13,0 MB nach dem Start, 21,7 MB nach zehn Gesten (davon privat 4,6 MB).
 
 Die CPU beim Zeichnen stammt aus je einem Lauf mit rund fünf kurzen Strichen pro Sekunde.
 
