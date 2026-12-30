@@ -152,6 +152,33 @@ still count for the app before it. Gesto may not be able to tell which app is in
 for a window that runs with administrator rights, and then gestures stay on. Apps from the Microsoft
 Store can appear as `applicationframehost.exe`, and an entry for them must use that name.
 
+### Blocked websites
+
+`disabledSites` lists websites on which gestures are off, in Chrome, Edge, Firefox and Brave, also
+in private windows. The trigger then behaves as if Gesto were not running. An entry stands for the
+domain and all its subdomains.
+
+```json
+{
+  "disabledSites": ["figma.com", "docs.example.org"]
+}
+```
+
+The settings window accepts a full address and keeps only its domain. In the file, an entry must be
+the domain alone. Domains with letters such as `ü` are kept in their ASCII form, for example
+`xn--mller-kva.de`. The first entry of a website counts, and a repeated one is reported.
+
+Gesto for macOS and Linux can also block single links and pause entries. Windows reports such
+entries and leaves them out. They stay in the file.
+
+Gesto reads the address bar through the accessibility interface of Windows. It compares the address
+in memory and never saves or sends it. If no website is listed, nothing is read.
+
+Limits: The address is read just after you switch to a browser, a tab or a page, so the first press
+right after that may still count for the page before it. While you type in the address bar, the page
+before it counts. If the address cannot be read, gestures stay on. A blocked browser in
+`disabledApps` stays blocked on every page.
+
 ### Disabled actions and tolerance
 
 `disabledActions` lists built-in actions that trigger nothing in any app, for example
