@@ -64,4 +64,4 @@ Werden Grenzen verfehlt, die Werte melden und entscheiden lassen, nichts eigenm�
 
 ## In der VM nicht prüfbar
 
-Mehrere Monitore mit gemischter Skalierung (Issue #17 bleibt offen), Mäuse mit 1000 Hz und echtes x64 (Issue #33).
+Mehrere Monitore mit gemischter Skalierung (Issue #17 bleibt offen), Mäuse mit 1000 Hz und echtes x64 (Issue #65).

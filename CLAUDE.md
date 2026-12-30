@@ -23,7 +23,7 @@ installer/          Inno-Setup-Skript, ergibt Gesto-Setup-X.Y.Z.exe für x64 und
 scripts/            Messung, Installationstest, Lizenztexte und Release-Entwurf
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
-docs/               Interne und Einrichtungsdoku (deutsch)
+docs/               Interne Doku (deutsch), Doku für Nutzer (englisch)
 ```
 
 ## Architekturregeln
@@ -78,7 +78,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 ## Bekannte Grenzen
 
 - **Administratorfenster:** Windows verwirft die Tastenkürzel eines nicht erhöht laufenden Gesto dort und meldet das nicht. „Als Administrator starten“ hebt die Grenze auf, ist aber ein Sicherheitsrisiko.
-- **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nur bei pausierten Gesten, weil sonst jeder Strich als Geste gilt.
+- **Ziehen mit der rechten Taste** (etwa im Explorer oder in Spielen) geht nicht, solange sie ohne Zusatztaste der Auslöser ist, weil sonst jeder Strich als Geste gilt. Abhilfe: anderer Auslöser, App sperren oder pausieren.
 - **Gehaltene Modifier:** Ist ein Modifier gedrückt, der nicht zum Kürzel gehört, wird nichts gesendet.
 - **Injizierte Klicks** (Fernwartung, Automatisierung, Test per `SendInput`) lösen keine Gesten aus.
 - **Spur auf einem Monitor:** Die Spur erscheint nur auf dem Monitor, auf dem der Strich beginnt, und endet an dessen Rand. Die Erkennung läuft weiter. Gemischte Skalierung ist auf echter Hardware ungeprüft (Issue #17).
@@ -99,7 +99,7 @@ Auf dem Mac liegt Rust unter `~/.cargo/bin`. Die Befehle oben laufen dort für d
 - **Kürzelaufnahme:** Kombinationen, die Windows selbst abfängt (etwa Win+L), kommen im Einstellungsfenster nicht an.
 - **Beide Programme nebeneinander:** Das Tray sucht `gesto-settings.exe` im Ordner von `gesto.exe`, und der Autostart aus dem Fenster zeigt auf `gesto.exe` im selben Ordner. Der Installer legt beide in denselben Ordner.
 - **Namen im Installer:** `installer/gesto.iss` kennt Mutexe, die Fensterklasse des Trays und beide Fenstertitel der Einstellungen. Wer sie im Rust-Code ändert, muss sie dort nachziehen. Den deutschen Titel prüft kein CI-Test.
-- **Setup als Administrator:** Das Setup lehnt „Als Administrator ausführen“ ab, weil Gesto sonst erhöht aus einem Ordner liefe, in den jedes Programm des Nutzers schreiben kann.
+- **Setup als Administrator:** Das Setup lehnt „Als Administrator ausführen“ ab, weil Gesto sonst erhöht aus einem Ordner liefe, in den jedes Programm des Nutzers schreiben kann. Nicht erkannt wird es, wenn ein Standardnutzer dabei die Zugangsdaten des eingebauten Administratorkontos eingibt. Das Konto ist ab Werk aus. Das ist aus dem Code abgeleitet.
 - **Zusatztaste:** Sie kann in einem sehr kurzen Zeitfenster hängen bleiben, bis man sie antippt. Das ist aus dem Code abgeleitet.
 - **Fenster schließen per Geste:** Es trifft das aktive Fenster, nicht unbedingt das unter dem Strich. Programme ohne Rückfrage (etwa ein Terminal) sind dann sofort zu. Administratorfenster bleiben offen. Ob Startmenü, Suche oder Info-Center auf die Meldung reagieren, ist ungeprüft.
 - **Gesto-Einstellungen per Geste:** Fehlt `gesto-settings.exe`, passiert nichts und es erscheint keine Meldung.

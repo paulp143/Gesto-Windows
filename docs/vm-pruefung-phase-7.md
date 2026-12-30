@@ -15,7 +15,7 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 ## Prüfung 2: Installation
 
 - [x] Das Setup startet auf Deutsch und fragt nicht nach Administratorrechten.
-- [ ] „Als Administrator ausführen“: Das Setup zeigt eine Meldung und beendet sich. *Nicht geprüft: Die Ablehnung kam mit 459dbbf, die VM hatte 48978d7.*
+- [ ] „Als Administrator ausführen“: Das Setup zeigt eine Meldung und beendet sich. *Offen: Per Skript mit `459dbbf` geprüft: Still gestartet endet das Setup mit Administratorrechten mit Exit-Code 1 und installiert nichts, ohne sie installiert es normal. Die sichtbare Meldung ist nicht geprüft.*
 - [x] „Bei Anmeldung starten“ ist aus, „Gesto starten“ am Ende ist an.
 - [x] Startmenü: „Gesto“ und „Gesto-Einstellungen“ starten das richtige Programm.
 - [x] Mit Häkchen bei „Bei Anmeldung starten“: Der Schalter im Einstellungsfenster ist an.
@@ -26,7 +26,8 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 - [x] Gesto und das Einstellungsfenster laufen: Das Setup schließt beide. Nach „Fertigstellen“ läuft Gesto wieder, und eine Geste wirkt.
 - [x] Das Tray-Menü ist offen: Das Update gelingt trotzdem.
-- [x] Das Setup bietet „Bei Anmeldung starten“ nicht noch einmal an, der Autostart bleibt wie zuvor.
+- [x] Das Setup bietet „Bei Anmeldung starten“ nicht noch einmal an.
+- [ ] Der Autostart bleibt wie zuvor. *Offen: Von Hand nicht notiert. Die CI prüft es, an und aus.*
 - [x] Gesto läuft als Administrator: Die Meldung erscheint, nichts ist verändert. *Nicht notiert: ob das Fenster während der Wartezeit „Keine Rückmeldung“ zeigt.*
 
 ## Prüfung 4: Deinstallation
@@ -38,7 +39,7 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Prüfung 5: Datei aus dem Release-Entwurf
 
-*Nicht geprüft: Diese Prüfung gehört zum Release v0.1.0 und folgt nach der Veröffentlichung.*
+*Nicht geprüft: Diese Prüfung folgt, sobald es den Entwurf für v0.1.0 gibt, und vor der Veröffentlichung.*
 
 - [ ] SmartScreen warnt, und der Weg in der Anleitung stimmt.
 - [ ] Prüfsumme und Herkunftsnachweis stimmen.

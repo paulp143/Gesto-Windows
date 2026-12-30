@@ -90,7 +90,8 @@ fn add_line(sections: &mut Vec<Section>, line: &str, language: usize) -> Result<
             groups: Vec::new(),
         });
     } else if let Some(item) = line.strip_prefix("- ") {
-        if ["**", "__", "`", "]("]
+        // Gesto shows the text as it is, but GitHub hides `<text>` and turns `*text*` into italics.
+        if ["*", "__", "`", "](", "<"]
             .iter()
             .any(|markup| item.contains(markup))
         {
@@ -170,6 +171,7 @@ fn different_groups_or_numbers_of_items_are_refused() {
     for german in [
         GERMAN_NOTES.replace("### Behoben", "### Verbessert"),
         GERMAN_NOTES.replace("- Zwei\n", ""),
+        GERMAN_NOTES.replace("## 0.2.0", "## 0.3.0"),
     ] {
         assert_eq!(
             german_error(&german),
@@ -214,6 +216,10 @@ fn title_and_items_are_required() {
     );
     assert_eq!(
         german_error(&GERMAN_NOTES.replace("- Drei\n", "")),
+        "ReleaseNotes.md: a section or a group is empty"
+    );
+    assert_eq!(
+        german_error(&GERMAN_NOTES.replace("### Neu\n- Vier\n", "")),
         "ReleaseNotes.md: a section or a group is empty"
     );
 }

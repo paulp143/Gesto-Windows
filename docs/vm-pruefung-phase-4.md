@@ -103,4 +103,4 @@ Werden Grenzen verfehlt, die Werte melden und entscheiden lassen, nichts eigenm�
 
 ## In der VM nicht prüfbar
 
-Das Menü auf einem Bildschirm links vom Hauptschirm und mehrere Monitore mit gemischter Skalierung (Issue #17), echtes x64 (Issue #33). Ein gescheitertes Fortsetzen der Gesten und ein abgelehnter Wechsel zwischen aktivem und blassem Icon lassen sich nicht gezielt auslösen.
+Das Menü auf einem Bildschirm links vom Hauptschirm und mehrere Monitore mit gemischter Skalierung (Issue #17), echtes x64 (Issue #65). Ein gescheitertes Fortsetzen der Gesten und ein abgelehnter Wechsel zwischen aktivem und blassem Icon lassen sich nicht gezielt auslösen.

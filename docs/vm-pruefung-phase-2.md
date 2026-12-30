@@ -39,4 +39,4 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## In der VM nicht prüfbar
 
-Mehrere Monitore mit gemischter Skalierung, Mäuse mit 1000 Hz und echtes x64 (Issue #33).
+Mehrere Monitore mit gemischter Skalierung, Mäuse mit 1000 Hz und echtes x64 (Issue #65).

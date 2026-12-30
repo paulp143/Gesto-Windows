@@ -5,17 +5,17 @@ System-wide mouse gestures for Windows 11. Draw a gesture with the mouse and tri
 ## Install
 
 1. Download the setup file from the [latest release](https://github.com/paulp143/Gesto-Windows/releases/latest) (Windows 11, x64 and ARM64).
-2. Start it. Gesto is not signed yet, so Windows shows a warning: choose **More info**, then **Run anyway**.
+2. Start it. Gesto is not signed yet, so Windows shows a warning. If the file comes from that page, choose **More info**, then **Run anyway**.
 
 No administrator rights needed. More in the [installation guide](docs/installation.md): checking the file, updating, uninstalling.
 
 ## Use
 
-Hold the right mouse button, draw, release. While you draw, Gesto shows the action and possible next gestures. The icon in the notification area opens the settings and pauses Gesto. Everything is stored in [settings files](docs/settings.md) that you can also edit yourself.
+Hold the right mouse button, draw, release. For example, left goes back and right goes forward. While you draw, Gesto shows the action and possible next gestures. The icon in the notification area opens the settings and pauses Gesto. Your settings are stored in [files](docs/settings.md) that you can also edit yourself.
 
 ## Privacy
 
-Gesto collects no data and has no network access. Gestures, keystrokes and text are never stored, logged or transmitted.
+Gesto collects no data and has no network access. What you draw and type is never stored, logged or transmitted. Only gestures and shortcuts that you set up yourself are saved, on your PC.
 
 ## More
 

@@ -4,9 +4,9 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Stand
 
-Teilweise geprüft mit `31d1a5f`, einzelne Punkte mit `56fca7a`. Die Häkchen und die Anmerkungen „Offen“ stammen von einem Agent, der per Skript mit künstlicher Eingabe geprüft hat. Gesto ignoriert künstliche Mausereignisse, deshalb brauchen viele Punkte eine echte Geste.
+Teilweise geprüft mit `31d1a5f`, einzelne Punkte mit `56fca7a`. Die ersten Häkchen stammen von einem Agent, der per Skript mit künstlicher Eingabe geprüft hat. Gesto ignoriert künstliche Mausereignisse, deshalb brauchen viele Punkte eine echte Geste.
 
-Danach hat der Nutzer `31d1a5f` am 29.12.2026 mit echter Maus geprüft: Gesten in Edge, eine neue Geste ohne Neustart, die Darstellung der Spur, eine gesperrte App und das Aussehen aller fünf Reiter. Der SPICE-Dienst war dafür angehalten. Gemeldet ist das Gesamtergebnis „passt alles“, deshalb sind die einzelnen Punkte unten nicht nachträglich abgehakt.
+Danach hat der Nutzer `31d1a5f` am 29.12.2026 mit echter Maus geprüft: Gesten in Edge, eine neue Geste ohne Neustart, die Darstellung der Spur, eine gesperrte App und das Aussehen aller fünf Reiter. Der SPICE-Dienst war dafür angehalten. Gemeldet ist das Gesamtergebnis „passt alles“, deshalb wurden die einzelnen Punkte damals nicht abgehakt.
 
 Am 30.12.2026 hat der Nutzer gemeldet, dass er auch die übrigen offenen Punkte erledigt hat. Sie sind seitdem abgehakt. Nicht geprüft ist nur der Wechsel zwischen hell und dunkel bei offenem Fenster.
 
