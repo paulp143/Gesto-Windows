@@ -131,6 +131,7 @@ fn start(language: Language) -> Result<()> {
                     report(Failure::OpenSettings, &win32_error(error), language);
                 }
             }
+            TrayEvent::Woken => {}
             TrayEvent::Command(Command::ShowUpdate) => {
                 if let Err(error) = settings_process::open_in_front(StartPage::Update) {
                     report(Failure::OpenSettings, &win32_error(error), language);

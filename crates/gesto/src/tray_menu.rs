@@ -1,6 +1,8 @@
 //! What the tray icon offers and says. Free of Windows calls, so that it is tested on every
 //! platform. The texts are those of Gesto.
 
+use gesto_core::ReleaseVersion;
+
 /// The language of every text the user sees.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Language {
@@ -125,6 +127,19 @@ pub fn menu(state: MenuState, language: Language) -> Vec<MenuItem> {
         ),
     ]);
     items
+}
+
+/// Title and text of the notification about a newer version.
+pub fn update_notification(version: ReleaseVersion, language: Language) -> (String, &'static str) {
+    let title = match language {
+        Language::German => format!("Gesto {version} ist verfügbar"),
+        Language::English => format!("Gesto {version} is available"),
+    };
+    let text = language.pick(
+        "Klicke hier, um die Einstellungen zu öffnen.",
+        "Click here to open the settings.",
+    );
+    (title, text)
 }
 
 /// The text shown when the pointer rests on the icon.
@@ -412,5 +427,18 @@ mod tests {
             failure_text(Failure::Start, 5, Language::English),
             "Gesto could not start (error 0x00000005)."
         );
+    }
+
+    #[test]
+    fn the_notification_names_the_version_and_fits() {
+        let version = ReleaseVersion::new(0, 3, 0);
+        for language in [Language::German, Language::English] {
+            let (title, text) = update_notification(version, language);
+
+            assert!(title.contains("0.3.0"));
+            // The limits of the shell, including the terminating zero.
+            assert!(title.encode_utf16().count() < 64);
+            assert!(text.encode_utf16().count() < 256);
+        }
     }
 }
