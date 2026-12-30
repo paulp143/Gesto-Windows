@@ -232,7 +232,7 @@ impl InputQueue {
     }
 
     /// Lets every press pass while `blocked` is set. A stroke that is open still ends with its
-    /// release, so a pair of press and release stays together. Only the hook thread may call this.
+    /// release, so a pair of press and release stays together. Any thread may call this.
     pub fn set_blocked(&self, blocked: bool) {
         self.blocked.store(blocked, Ordering::Relaxed);
     }

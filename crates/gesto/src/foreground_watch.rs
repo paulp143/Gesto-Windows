@@ -12,6 +12,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::daemon::INPUT;
 use crate::foreground;
+use crate::site_gate::SiteGate;
+
+/// Every change of the block goes through it, so that a late reading of an address cannot undo a
+/// newer decision.
+static GATE: SiteGate = SiteGate::new();
 
 thread_local! {
     /// Where gestures are off. Thread-local, because the callback receives no user data. The
@@ -39,7 +44,7 @@ impl ForegroundWatch {
         RULES.with(|current| *current.borrow_mut() = rules);
         if empty {
             self.remove();
-            INPUT.set_blocked(false);
+            GATE.enter(&INPUT, false);
             return;
         }
         if self.hook.is_none() {
@@ -47,7 +52,7 @@ impl ForegroundWatch {
         }
         if self.hook.is_none() {
             // Without the hook no later change would lift a block, so there is none.
-            INPUT.set_blocked(false);
+            GATE.enter(&INPUT, false);
             return;
         }
         // SAFETY: Has no preconditions.
@@ -75,7 +80,7 @@ impl ForegroundWatch {
 impl Drop for ForegroundWatch {
     fn drop(&mut self) {
         self.remove();
-        INPUT.set_blocked(false);
+        GATE.enter(&INPUT, false);
     }
 }
 
@@ -114,7 +119,7 @@ unsafe extern "system" fn on_foreground(
 fn check(window: HWND) {
     let excluded = foreground::app_of(window)
         .is_some_and(|app| RULES.with(|rules| rules.borrow().blocks_app(&app)));
-    INPUT.set_blocked(excluded);
+    GATE.enter(&INPUT, excluded);
 }
 
 #[cfg(test)]
