@@ -38,6 +38,7 @@ mod trail_look;
 mod trail_planner;
 mod trigger;
 mod update;
+mod update_message;
 
 pub use action::{BoundAction, CustomAction, GestureAction, LauncherApp, SystemFunction};
 pub use app_key::app_key;
@@ -77,3 +78,4 @@ pub use update::{
     HttpAnswer, UpdateEvent, UpdateFailure, UpdateFlow, UpdateGoal, UpdateRequest, UpdateResult,
     UpdateStep,
 };
+pub use update_message::UpdateMessage;
