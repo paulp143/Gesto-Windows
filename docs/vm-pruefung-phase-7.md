@@ -6,6 +6,7 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 - 30.12.2026, Abschnitt A, Build 74cdf95: Die Versionszeile ist da und lesbar, eine Geste wirkt. Per Skript gelesen: Version 0.1.0 in beiden Programmen.
 - 30.12.2026, Abschnitt B, Build 48978d7: Der Nutzer hat die Liste durchgespielt, alles funktioniert wie erwartet. Per Skript danach: Programmordner, Startmenü, Deinstallationseintrag, Autostart und `%APPDATA%\Gesto` sind entfernt. Die Einstellungen der VM sind wiederhergestellt.
+- 30.12.2026, Datei aus dem Release-Entwurf v0.1.0 (Build 78613fd): per Skript über die vorige Version installiert, das laufende Gesto wurde dabei beendet. Der Nutzer hat danach Geste, HUD und Version bestätigt. v0.1.0 ist am selben Tag erschienen.
 
 ## Prüfung 1: Version
 
@@ -39,11 +40,11 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Prüfung 5: Datei aus dem Release-Entwurf
 
-*Nicht geprüft: Diese Prüfung folgt, sobald es den Entwurf für v0.1.0 gibt, und vor der Veröffentlichung.*
+Geprüft am 30.12.2026, vor der Veröffentlichung.
 
-- [ ] SmartScreen warnt, und der Weg in der Anleitung stimmt.
-- [ ] Prüfsumme und Herkunftsnachweis stimmen.
-- [ ] Eine Geste löst nach der Installation ihre Aktion aus.
+- [ ] SmartScreen warnt, und der Weg in der Anleitung stimmt. *Nicht geprüft: In der VM erschien keine Warnung, der Grund ist unklar. Die Datei war als Download markiert, SmartScreen nicht per Richtlinie abgeschaltet, Smart App Control lief im Testmodus.*
+- [x] Prüfsumme und Herkunftsnachweis stimmen (Skript).
+- [x] Eine Geste löst nach der Installation ihre Aktion aus.
 
 ## Ergebnis
 
