@@ -280,4 +280,26 @@ mod tests {
             assert!(!shown(text), "{text}");
         }
     }
+
+    #[test]
+    fn an_address_inside_the_query_is_not_the_website() {
+        let rules = rules(&[], &["figma.com"]);
+        let shown =
+            |text: &str| rules.blocks("chrome.exe", &Address::Shown(text.to_owned()), false);
+
+        for text in [
+            "figma.com/login?next=https://example.org",
+            "figma.com/a b?u=http://x.org",
+            "https://user:pw@figma.com/",
+        ] {
+            assert!(shown(text), "{text}");
+        }
+        for text in [
+            "example.org?next=https://figma.com",
+            "ftp://figma.com/a",
+            "view-source:https://figma.com/",
+        ] {
+            assert!(!shown(text), "{text}");
+        }
+    }
 }

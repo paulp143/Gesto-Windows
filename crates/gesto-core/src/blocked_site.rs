@@ -54,12 +54,20 @@ impl BlockedSite {
     /// The website of an address that a browser shows. Browsers show blanks in the path as blanks,
     /// so the path is cut away before the host is read. Text that a user enters goes through `parse`.
     pub(crate) fn of_address(text: &str) -> Option<Self> {
-        let rest = match strip_web_scheme(text) {
-            Some(rest) => rest,
-            None if text.contains("://") => return None,
-            None => text,
-        };
-        Self::parse(until(rest, &HOST_END)).ok()
+        let start = strip_web_scheme(text).map_or(0, |rest| text.len() - rest.len());
+        // Another scheme, such as `ftp://`, is no website. A "://" behind the host, in a path or a
+        // query, is only text.
+        if start == 0
+            && let Some((before, _)) = text.split_once("://")
+            && !before.contains(HOST_END)
+        {
+            return None;
+        }
+        let end = text[start..]
+            .find(HOST_END)
+            .map_or(text.len(), |offset| start + offset);
+        // The scheme stays, so that parse also drops a user name in front of the host.
+        Self::parse(&text[..end]).ok()
     }
 
     /// The website with this host name or IP address, which must stand alone.
