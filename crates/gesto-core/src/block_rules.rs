@@ -1,5 +1,7 @@
 //! Decides whether gestures are off in the app in front.
 
+use std::fmt;
+
 use crate::BlockedSite;
 
 /// The browsers whose address can be read, by the way their windows are built.
@@ -22,7 +24,7 @@ impl Browser {
 }
 
 /// What the address bar of a browser says. The address is only compared, never kept.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Address {
     /// It cannot be read, or it is empty.
     Unreadable,
@@ -30,6 +32,17 @@ pub enum Address {
     Editing,
     /// It shows this text.
     Shown(String),
+}
+
+// Debug shows no text of an address: a visited address must never end up in a log or a message.
+impl fmt::Debug for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable => f.write_str("Unreadable"),
+            Self::Editing => f.write_str("Editing"),
+            Self::Shown(_) => f.write_str("Shown(..)"),
+        }
+    }
 }
 
 /// The apps and websites in which gestures are off.
@@ -200,5 +213,29 @@ mod tests {
         assert!(BlockRules::default().is_empty());
         assert!(!rules(&["game.exe"], &[]).is_empty());
         assert!(!rules(&[], &["figma.com"]).is_empty());
+    }
+
+    #[test]
+    fn debug_output_shows_no_address() {
+        let shown = Address::Shown("figma.com".to_owned());
+        assert_eq!(format!("{shown:?}"), "Shown(..)");
+    }
+
+    #[test]
+    fn an_ip_address_and_a_name_with_umlauts_match_their_spelling() {
+        let address = |text: &str| Address::Shown(text.to_owned());
+
+        assert!(rules(&[], &["::1"]).blocks("chrome.exe", &address("[::1]:8080/a"), false));
+        assert!(rules(&[], &["müller.de"]).blocks(
+            "chrome.exe",
+            &address("www.shop.müller.de"),
+            false
+        ));
+    }
+
+    #[test]
+    fn without_rules_no_address_blocks() {
+        let shown = Address::Shown("figma.com".to_owned());
+        assert!(!BlockRules::default().blocks("chrome.exe", &shown, false));
     }
 }

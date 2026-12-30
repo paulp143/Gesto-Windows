@@ -162,6 +162,9 @@ fn ascii_label(label: &str) -> Option<String> {
     let label = if label.is_ascii() {
         label.to_owned()
     } else {
+        if label.chars().count() > MAXIMUM_LABEL {
+            return None;
+        }
         format!("xn--{}", punycode::encode(label)?)
     };
     (label.len() <= MAXIMUM_LABEL).then_some(label)
@@ -178,10 +181,19 @@ fn is_allowed(character: char) -> bool {
         && !matches!(
             character,
             '\u{AD}'
+                | '\u{34F}'
+                | '\u{61C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{180B}'..='\u{180F}'
                 | '\u{2000}'..='\u{206F}'
-                | '\u{3000}'..='\u{303F}'
+                | '\u{3000}'..='\u{3004}'
+                | '\u{3008}'..='\u{3020}'
+                | '\u{3030}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
                 | '\u{FEFF}'
                 | '\u{FF00}'..='\u{FFEF}'
+                | '\u{E0000}'..='\u{E0FFF}'
         )
 }
 
@@ -299,8 +311,35 @@ mod tests {
     #[test]
     fn quotes_and_invisible_characters_are_refused() {
         let long = format!("{}.de", "ü".repeat(63));
-        for input in ["„figma.com“", "fig\u{AD}ma.com", "figma\u{FEFF}.com", &long] {
+        for input in [
+            "„figma.com“",
+            "fig\u{AD}ma.com",
+            "figma\u{FEFF}.com",
+            "fig\u{34F}ma.com",
+            "fig\u{61C}ma.com",
+            "fig\u{115F}ma.com",
+            "fig\u{180B}ma.com",
+            "fig\u{3164}ma.com",
+            "fig\u{FE0F}ma.com",
+            "fig\u{E0001}ma.com",
+            &long,
+        ] {
             assert_eq!(host(input), Err(SiteProblem::NotAnAddress), "{input}");
         }
+    }
+
+    #[test]
+    fn the_ideographic_marks_of_japanese_names_are_allowed() {
+        assert_eq!(host("佐々木.jp").as_deref(), Ok("xn--u6jy55gilq.jp"));
+        assert_eq!(
+            host("xn--u6jy55gilq.jp").as_deref(),
+            Ok("xn--u6jy55gilq.jp")
+        );
+    }
+
+    #[test]
+    fn a_label_of_more_than_63_characters_is_refused() {
+        let long = format!("{}.de", "ü".repeat(64));
+        assert_eq!(host(&long), Err(SiteProblem::NotAnAddress));
     }
 }
