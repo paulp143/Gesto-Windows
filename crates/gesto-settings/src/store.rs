@@ -70,6 +70,21 @@ impl Store {
         result
     }
 
+    /// Saves something that Gesto notes by itself. Unlike a change of the user it never replaces a
+    /// file that cannot be used, and a failure is not reported: the note is made another time.
+    pub fn note(&mut self, change: &SettingsChange) {
+        let files = self.folder.read();
+        let on_disk = files.settings.clone();
+        self.loader.load(files);
+        if let Ok(rewrite) = self.loader.edit(&on_disk, change)
+            && !rewrite.keep_invalid
+            && !matches!(&on_disk, FileState::Text(text) if *text == rewrite.text)
+        {
+            let _ = self.folder.save(&rewrite);
+        }
+        self.reload();
+    }
+
     fn write(&mut self, change: &SettingsChange) -> Result<(), SaveError> {
         let failed = |error: std::io::Error| SaveError::Failed(error_code(&error));
         self.folder.create().map_err(failed)?;
@@ -344,5 +359,27 @@ mod tests {
 
         assert_eq!(store.change(&switch(true)), Ok(()));
         assert_eq!(state(&store), Some(RowState::Active));
+    }
+
+    #[test]
+    fn a_note_is_saved_and_shown() {
+        let scratch = Scratch::new("note", r#"{"future":1}"#);
+        let mut store = scratch.store();
+
+        store.note(&SettingsChange::TutorialFinished);
+
+        assert!(store.view().tutorial_finished);
+        assert!(scratch.text().contains(r#""future":1"#));
+    }
+
+    #[test]
+    fn a_note_never_replaces_a_broken_file() {
+        let scratch = Scratch::new("note-broken", "{ broken");
+        let mut store = scratch.store();
+
+        store.note(&SettingsChange::TutorialFinished);
+
+        assert_eq!(scratch.text(), "{ broken");
+        assert!(!scratch.0.join("settings.json.invalid").exists());
     }
 }

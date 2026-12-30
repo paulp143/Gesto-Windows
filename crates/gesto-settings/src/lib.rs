@@ -13,6 +13,8 @@ pub mod gesture_editor;
 pub mod glyph;
 pub mod icon_file;
 #[cfg(windows)]
+pub mod news_view;
+#[cfg(windows)]
 pub mod panes;
 #[cfg(windows)]
 pub mod practice_field;

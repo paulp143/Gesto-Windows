@@ -36,6 +36,10 @@ texts! {
     tab_blocked: "Gesperrt", "Blocked";
     unusable_file: "settings.json ist beschädigt oder gesperrt. Du siehst den letzten gültigen Stand oder, wenn es keinen gibt, die Standardwerte. Ist die Datei beschädigt, ersetzt die nächste Änderung sie durch diesen Stand und hebt das Original als settings.json.invalid auf.", "settings.json is damaged or locked. You see the last valid settings or, if there are none, the defaults. If the file is damaged, the next change replaces it with these settings and keeps the original as settings.json.invalid.";
     close: "Schließen", "Close";
+    news: "Neuerungen", "What’s new";
+    notes_new: "Neu", "New";
+    notes_improved: "Verbessert", "Improved";
+    notes_fixed: "Behoben", "Fixed";
     reset: "Auf Standard zurücksetzen", "Reset to default";
     recognize: "Gesten erkennen", "Recognize gestures";
     recognize_hint: "Ausgeschaltet erkennt Gesto keine Gesten, und die Maustasten verhalten sich wie ohne Gesto.", "When off, Gesto recognizes no gestures, and the mouse buttons behave as without Gesto.";
