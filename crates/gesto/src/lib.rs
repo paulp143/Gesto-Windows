@@ -66,3 +66,4 @@ pub mod tray;
 pub mod tray_menu;
 #[cfg(windows)]
 pub mod ui_language;
+pub mod update_helper;
