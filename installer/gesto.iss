@@ -48,6 +48,8 @@ en.SettingsName=Gesto Settings
 de.SettingsName=Gesto-Einstellungen
 en.Autostart=Launch at login
 de.Autostart=Bei Anmeldung starten
+en.Elevated=Please start the setup normally, not as administrator. Gesto is installed only for you and should not run with administrator rights.
+de.Elevated=Bitte das Setup normal starten, nicht als Administrator. Gesto wird nur für dich installiert und soll nicht mit Administratorrechten laufen.
 en.CannotClose=Gesto could not be closed. It may be running as administrator, or a message from Gesto may still be open. Quit Gesto from its icon in the notification area, close the settings window and try again.
 de.CannotClose=Gesto konnte nicht geschlossen werden. Vielleicht läuft es als Administrator, oder eine Meldung von Gesto ist noch offen. Bitte Gesto über das Symbol im Infobereich beenden, das Einstellungsfenster schließen und es noch einmal versuchen.
 en.DeleteSettings=Delete the settings as well?%n%nThe folder %1 with all gestures, shortcuts and profiles would be lost. “No” keeps it for a later installation.
@@ -93,6 +95,9 @@ const
   SYNCHRONIZE = $00100000;
   ERROR_ACCESS_DENIED = 5;
   WM_CLOSE = $0010;
+  TOKEN_QUERY = $0008;
+  TokenElevationType = 18;
+  TokenElevationTypeFull = 2;
 
 var
   FirstInstallation: Boolean;
@@ -105,6 +110,28 @@ function CloseHandle(Handle: LongWord): BOOL;
 external 'CloseHandle@kernel32.dll stdcall';
 function FindWindow(ClassName, Title: String): HWND;
 external 'FindWindowW@user32.dll stdcall';
+function GetCurrentProcess: LongWord;
+external 'GetCurrentProcess@kernel32.dll stdcall';
+function OpenProcessToken(Process, Access: LongWord; var Token: LongWord): BOOL;
+external 'OpenProcessToken@advapi32.dll stdcall';
+function GetTokenInformation(Token: LongWord; InfoClass: Integer; var Info: Integer;
+  Length: LongWord; var Needed: LongWord): BOOL;
+external 'GetTokenInformation@advapi32.dll stdcall';
+
+// Whether the user chose "Run as administrator". Without UAC, as on the CI runners, there is no such
+// choice, and all programs have the same rights.
+function IsElevatedByUser: Boolean;
+var
+  Token, Needed: LongWord;
+  Kind: Integer;
+begin
+  Result := False;
+  if not OpenProcessToken(GetCurrentProcess, TOKEN_QUERY, Token) then
+    Exit;
+  if GetTokenInformation(Token, TokenElevationType, Kind, 4, Needed) then
+    Result := Kind = TokenElevationTypeFull;
+  CloseHandle(Token);
+end;
 
 function WasRunning: Boolean;
 begin
@@ -134,12 +161,13 @@ begin
   end;
 end;
 
-// If Gesto still runs, the second instance ends at once.
+// If Gesto still runs, the second instance ends at once. An uninstaller started as administrator
+// would pass its rights on to Gesto, so it leaves Gesto closed.
 procedure StartGestoAgain;
 var
   ResultCode: Integer;
 begin
-  if GestoWasRunning and FileExists(GestoPath) then
+  if GestoWasRunning and not IsElevatedByUser and FileExists(GestoPath) then
     Exec(GestoPath, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
@@ -191,6 +219,13 @@ end;
 
 function InitializeSetup: Boolean;
 begin
+  // Setup would start Gesto with administrator rights, from a folder that every program of the user
+  // can write to.
+  if IsElevatedByUser then begin
+    SuppressibleMsgBox(CustomMessage('Elevated'), mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
   FirstInstallation := not RegKeyExists(HKCU,
     'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D9F3A73-9210-4A69-95AA-DEEAFCEF4F92}_is1');
   Result := True;
