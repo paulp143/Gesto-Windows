@@ -4,9 +4,9 @@ Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm
 
 ## Stand
 
-Geprüft am 29. und 30.12.2026 in der VM mit dem Build von `b444856`, außer der Lesbarkeit über unruhigem Hintergrund. Die wurde mit dem Build von `86421f8` am 30.12.2026 geprüft. Zwischen beiden liegen nur Doku, ein Test und die Deckkraft des HUD, die von 85 % auf 95 % erhöht wurde. Die Striche kamen per UTM-Befehl, jeweils nur Sekundenbruchteile lang. Das HUD wurde per Bildschirmaufnahme beobachtet, nicht von Hand gezeichnet.
+Geprüft am 29. und 30.12.2026 in der VM mit dem Build von `b444856`, außer der Lesbarkeit über unruhigem Hintergrund. Die wurde mit dem Build von `86421f8` am 30.12.2026 geprüft. Zwischen beiden liegen nur Doku, ein Test und die Deckkraft des HUD, die von 85 % auf 95 % erhöht wurde. Die Striche kamen per UTM-Befehl, jeweils nur Sekundenbruchteile lang. Das HUD wurde per Bildschirmaufnahme beobachtet. Das Gefühl beim Zeichnen wurde am 30.12.2026 mit dem Build von `86421f8` von Hand in der VM geprüft.
 
-Offen sind: Skalierung über 100 %, Englisch und das Gefühl der Verzögerung beim Zeichnen. Die Gründe stehen jeweils bei den Punkten.
+Offen sind: Skalierung über 100 % und Englisch. Die Gründe stehen jeweils bei den Punkten.
 
 ## Prüfung 1: Aussehen und Ort
 
@@ -60,8 +60,8 @@ Zum Vergleich, Build `main` vor dem HUD: 13,0 MB nach dem Start, 21,7 MB nach ze
 Die CPU beim Zeichnen stammt aus je einem Lauf mit rund fünf kurzen Strichen pro Sekunde.
 
 - [x] Im Leerlauf verbraucht Gesto mit HUD keine messbare CPU-Zeit.
-- [ ] Beim Zeichnen ist keine Verzögerung der Spur oder der Aktion zu spüren.
-  - Offen: Muss jemand mit der Hand zeichnen. Die Striche in der VM kamen per UTM-Befehl.
+- [x] Beim Zeichnen ist keine Verzögerung der Spur oder der Aktion zu spüren.
+  - Anmerkung: Am 30.12.2026 mit dem Build von `86421f8` von Hand in der VM gezeichnet. Spur und HUD wirken flüssig.
 
 ## Ergebnis
 
