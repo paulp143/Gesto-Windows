@@ -75,7 +75,7 @@ pub use trail_look::{Rgb, TrailColor, TrailLook};
 pub use trail_planner::{TrailFrame, TrailPlanner};
 pub use trigger::{Trigger, TriggerButton, TriggerModifiers};
 pub use update::{
-    HttpAnswer, UpdateEvent, UpdateFailure, UpdateFlow, UpdateGoal, UpdateRequest, UpdateResult,
-    UpdateStep, should_announce,
+    HttpAnswer, LATEST_RELEASE_PAGE, UpdateEvent, UpdateFailure, UpdateFlow, UpdateGoal,
+    UpdateRequest, UpdateResult, UpdateStep, should_announce, signed_text,
 };
-pub use update_message::UpdateMessage;
+pub use update_message::{CONFIRM, UpdateMessage};

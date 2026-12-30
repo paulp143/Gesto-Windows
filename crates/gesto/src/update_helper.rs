@@ -51,7 +51,7 @@ impl UpdateHelper {
                     };
                     // Lines that are no message are passed over.
                     if let Some(message) = UpdateMessage::parse(&line) {
-                        has_result = true;
+                        has_result |= matches!(message, UpdateMessage::Result(_));
                         report(message);
                     }
                 }

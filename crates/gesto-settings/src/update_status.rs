@@ -33,12 +33,15 @@ impl UpdateStatus {
 
     /// The status after a message of the helper.
     pub fn after(self, message: UpdateMessage) -> Self {
-        let UpdateMessage::Result(result) = message;
+        let UpdateMessage::Result(result) = message else {
+            return self;
+        };
         match result {
             UpdateResult::UpToDate => Self::UpToDate,
             UpdateResult::Available(version) => Self::Available(version),
             UpdateResult::Failed(failure) => Self::Failed(failure),
             // The window only asks while the switch is on, so the helper could not read the file.
+            UpdateResult::Installing => self,
             UpdateResult::Off => Self::Failed(UpdateFailure::Unexpected),
         }
     }

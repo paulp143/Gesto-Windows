@@ -188,24 +188,47 @@ pub fn update_status(language: Language, status: UpdateStatus) -> Option<String>
     })
 }
 
-/// Why an update check failed.
-fn update_failure(language: Language, failure: UpdateFailure) -> &'static str {
+/// Why an update did not work.
+pub fn update_failure(language: Language, failure: UpdateFailure) -> &'static str {
     match failure {
-        UpdateFailure::Unreachable => language.pick(
-            "Keine Verbindung zu GitHub. Bitte später noch einmal versuchen.",
-            "No connection to GitHub. Please try again later.",
-        ),
+        UpdateFailure::Unreachable => {
+            language.pick("GitHub ist nicht erreichbar.", "GitHub cannot be reached.")
+        }
         UpdateFailure::RateLimited => language.pick(
-            "GitHub begrenzt gerade die Anfragen. Bitte später noch einmal versuchen.",
-            "GitHub is limiting requests right now. Please try again later.",
+            "GitHub nimmt gerade keine Anfragen mehr an. Versuch es später noch einmal.",
+            "GitHub takes no more requests right now. Try again later.",
         ),
         UpdateFailure::Unexpected => language.pick(
-            "Das hat nicht geklappt. Bitte später noch einmal versuchen.",
-            "That did not work. Please try again later.",
+            "GitHub hat unerwartet geantwortet.",
+            "GitHub gave an unexpected answer.",
         ),
         UpdateFailure::NoRelease => language.pick(
-            "Keine veröffentlichte Version gefunden.",
-            "No published version found.",
+            "Es gibt keine veröffentlichte Version.",
+            "There is no published version.",
+        ),
+        UpdateFailure::NoSetup => language.pick(
+            "Diese Version lässt sich nicht aus Gesto heraus installieren.",
+            "This version cannot be installed from within Gesto.",
+        ),
+        UpdateFailure::OtherVersion => language.pick(
+            "Inzwischen gibt es eine andere Version. Prüfe noch einmal.",
+            "There is a different version by now. Check again.",
+        ),
+        UpdateFailure::TooLarge => language.pick(
+            "Der Download ist größer als angekündigt. Nichts wurde installiert.",
+            "The download is larger than announced. Nothing was installed.",
+        ),
+        UpdateFailure::NotGenuine => language.pick(
+            "Die Signatur stimmt nicht. Nichts wurde installiert.",
+            "The signature is wrong. Nothing was installed.",
+        ),
+        UpdateFailure::Elevated => language.pick(
+            "Gesto läuft als Administrator. Starte es normal, um es zu aktualisieren.",
+            "Gesto runs as administrator. Start it normally to update it.",
+        ),
+        UpdateFailure::CannotStart => language.pick(
+            "Das Update konnte nicht gestartet werden.",
+            "The update could not be started.",
         ),
     }
 }

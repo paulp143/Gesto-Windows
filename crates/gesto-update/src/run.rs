@@ -29,6 +29,10 @@ pub fn run(goal: UpdateGoal) -> ExitCode {
                 Err(FetchError::Unreachable) => UpdateEvent::Unreachable,
                 Err(FetchError::TooLarge) => UpdateEvent::TooLarge,
             }),
+            // Only a check runs so far, and it never gets here. An event that does not fit ends it.
+            UpdateStep::Verify { .. } | UpdateStep::AskUser | UpdateStep::Install => {
+                flow.next(UpdateEvent::SetupStarted(false))
+            }
             UpdateStep::Done(result) => return report(result),
         };
     }
@@ -115,6 +119,7 @@ mod tests {
             url: String::new(),
             accept: "*/*",
             limit: 1,
+            total: None,
         };
         let _ = http::fetch("127.0.0.1", port.parse().expect("a port"), "/", &request);
     }

@@ -10,10 +10,10 @@ use windows::Win32::Networking::WinHttp::{
     WINHTTP_DISABLE_AUTHENTICATION, WINHTTP_DISABLE_COOKIES, WINHTTP_DISABLE_REDIRECTS,
     WINHTTP_FLAG_SECURE, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
     WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_QUERY_CUSTOM,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_QUERY_STATUS_CODE,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
-    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
-    WinHttpSetTimeouts,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_RETRY_AFTER,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -128,10 +128,17 @@ pub(crate) fn fetch(
         || call
             .header(WINHTTP_QUERY_CUSTOM, w!("x-ratelimit-remaining"))
             .is_some_and(|left| left == "0");
+    let status = call.status()?;
     Ok(HttpAnswer {
-        status: call.status()?,
+        status,
+        location: call.header(WINHTTP_QUERY_LOCATION, PCWSTR::null()),
         is_rate_limited,
-        body: call.body(request.limit)?,
+        // The text of a redirect or an error is not needed, and it may be longer than the limit.
+        body: if status == 200 {
+            call.body(request.limit)?
+        } else {
+            Vec::new()
+        },
     })
 }
 
