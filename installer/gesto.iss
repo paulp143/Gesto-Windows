@@ -50,6 +50,10 @@ en.Autostart=Launch at login
 de.Autostart=Bei Anmeldung starten
 en.CannotClose=Gesto could not be closed. It may be running as administrator, or a message from Gesto may still be open. Quit Gesto from its icon in the notification area, close the settings window and try again.
 de.CannotClose=Gesto konnte nicht geschlossen werden. Vielleicht läuft es als Administrator, oder eine Meldung von Gesto ist noch offen. Bitte Gesto über das Symbol im Infobereich beenden, das Einstellungsfenster schließen und es noch einmal versuchen.
+en.DeleteSettings=Delete the settings as well?%n%nThe folder %1 with all gestures, shortcuts and profiles would be lost. “No” keeps it for a later installation.
+de.DeleteSettings=Auch die Einstellungen löschen?%n%nDer Ordner %1 mit allen Gesten, Kürzeln und Profilen geht dann verloren. „Nein“ behält ihn für eine spätere Installation.
+en.SettingsNotDeleted=The folder %1 could not be deleted completely.
+de.SettingsNotDeleted=Der Ordner %1 konnte nicht vollständig gelöscht werden.
 
 [Tasks]
 ; An update leaves the entry as it is, on or off.
@@ -201,6 +205,20 @@ begin
     RegDeleteValue(HKCU, '{#RunKey}', 'Gesto');
 end;
 
+procedure OfferToDeleteSettings;
+var
+  Folder: String;
+begin
+  Folder := ExpandConstant('{userappdata}\Gesto');
+  if UninstallSilent or not DirExists(Folder) then
+    Exit;
+  if MsgBox(FmtMessage(CustomMessage('DeleteSettings'), [Folder]), mbConfirmation,
+    MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    Exit;
+  if not DelTree(Folder, True, True, True) then
+    MsgBox(FmtMessage(CustomMessage('SettingsNotDeleted'), [Folder]), mbError, MB_OK);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   case CurUninstallStep of
@@ -216,5 +234,7 @@ begin
       end;
     usUninstall:
       RemoveAutostart;
+    usPostUninstall:
+      OfferToDeleteSettings;
   end;
 end;
