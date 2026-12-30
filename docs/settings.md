@@ -237,6 +237,16 @@ modifier.
 A stroke that is open when the trigger changes ends with its old button. The new button applies from
 the next press on.
 
+### Updates
+
+`checksForUpdates` set to `true` lets Gesto ask GitHub for new versions. The default is `false`, and
+then Gesto never uses the network. GitHub sees your IP address and the version of Gesto. Nothing
+else is sent.
+
+```json
+{ "checksForUpdates": true }
+```
+
 ### Pause
 
 `gesturesEnabled` is `false` to pause gestures. The pause from the tray menu and the switch in the

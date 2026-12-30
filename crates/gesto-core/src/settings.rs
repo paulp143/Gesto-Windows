@@ -49,6 +49,8 @@ pub(crate) struct Settings {
     pub(crate) trail: TrailLook,
     /// Whether the HUD shows the gesture while it is drawn.
     pub(crate) hud_enabled: bool,
+    /// Whether Gesto may ask GitHub for new versions.
+    pub(crate) checks_for_updates: bool,
     /// Built-in actions that trigger nothing, in every app.
     pub(crate) disabled_actions: Vec<GestureAction>,
     /// The changes of the global gestures. A gesture occurs once.
@@ -71,6 +73,7 @@ impl Default for Settings {
             direction_tolerance: DEFAULT_DIRECTION_TOLERANCE,
             trail: TrailLook::default(),
             hud_enabled: true,
+            checks_for_updates: false,
             disabled_actions: Vec::new(),
             changes: Vec::new(),
             user_shortcuts: Vec::new(),
@@ -212,8 +215,19 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
             top.get("trailEffects"),
             &mut problems,
         ),
-        gestures_enabled: switched_on(top.get("gesturesEnabled"), "gesturesEnabled", &mut problems),
-        hud_enabled: switched_on(top.get("hudEnabled"), "hudEnabled", &mut problems),
+        gestures_enabled: switch(
+            top.get("gesturesEnabled"),
+            "gesturesEnabled",
+            true,
+            &mut problems,
+        ),
+        hud_enabled: switch(top.get("hudEnabled"), "hudEnabled", true, &mut problems),
+        checks_for_updates: switch(
+            top.get("checksForUpdates"),
+            "checksForUpdates",
+            false,
+            &mut problems,
+        ),
         app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
         trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),
         blocked_apps: blocked_apps(top.get("disabledApps"), &mut problems),
@@ -531,15 +545,20 @@ fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u3
     }
 }
 
-/// The switch `field`: a boolean. Anything else takes the default, `true`.
-fn switched_on(value: Option<&Value>, field: &'static str, problems: &mut Vec<Problem>) -> bool {
+/// The switch `field`: a boolean. Anything else takes `default`.
+fn switch(
+    value: Option<&Value>,
+    field: &'static str,
+    default: bool,
+    problems: &mut Vec<Problem>,
+) -> bool {
     match value {
-        None | Some(Value::Null) => true,
+        None | Some(Value::Null) => default,
         Some(Value::Bool(enabled)) => *enabled,
         Some(_) => {
             let reason = describe(&wrong_type(field, "a boolean"));
             problems.push(Problem::new(FILE, field, reason));
-            true
+            default
         }
     }
 }
@@ -865,6 +884,29 @@ mod tests {
 
     fn decoded(text: &str) -> Settings {
         decode_settings(text).expect("an object").0
+    }
+
+    #[test]
+    fn update_checks_are_off_unless_the_file_switches_them_on() {
+        assert!(!decoded("{}").checks_for_updates);
+        assert!(!decoded(r#"{"checksForUpdates":null}"#).checks_for_updates);
+        assert!(decoded(r#"{"checksForUpdates":true}"#).checks_for_updates);
+    }
+
+    #[test]
+    fn an_update_switch_of_the_wrong_type_is_reported_and_stays_off() {
+        let (settings, problems) =
+            decode_settings(r#"{"checksForUpdates":"yes"}"#).expect("an object");
+
+        assert!(!settings.checks_for_updates);
+        assert_eq!(
+            problems,
+            [Problem::new(
+                FILE,
+                "checksForUpdates",
+                "checksForUpdates must be a boolean"
+            )]
+        );
     }
 
     #[test]
