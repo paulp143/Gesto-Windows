@@ -35,7 +35,7 @@ Stand: 30.12.2026. Abgehakt ist, was der Nutzer selbst in der VM gesehen hat (ve
 
 ## Prüfung 4: Echtes Update
 
-- [ ] „Jetzt installieren“: Fortschritt, Rückfrage, danach läuft die neue Version.
+- [x] „Jetzt installieren“: Fortschritt, Rückfrage, danach läuft die neue Version. *31.12.2026: von 0.1.0 (mit der Behebung aus #96) auf das veröffentlichte 0.2.0.*
 - [ ] Einstellungen und Autostart sind unverändert.
 - [ ] Abbrechen beim Laden: Die alte Version läuft weiter, es bleibt keine Datei zurück.
 - [ ] Falsche Signatur: Es wird nichts installiert, die Meldung nennt die Release-Seite.
