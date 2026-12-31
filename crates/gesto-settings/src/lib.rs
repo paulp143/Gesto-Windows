@@ -11,7 +11,9 @@ pub mod gesture_cards;
 #[cfg(windows)]
 pub mod gesture_editor;
 pub mod glyph;
+pub mod glyph_path;
 pub mod icon_file;
+pub mod motion;
 #[cfg(windows)]
 pub mod news_view;
 #[cfg(windows)]

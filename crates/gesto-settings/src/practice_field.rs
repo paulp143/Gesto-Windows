@@ -3,18 +3,19 @@
 //! It works only while [`gesto::practice::Practice`] lives or Gesto does not run: otherwise Gesto
 //! swallows the trigger before it reaches the window.
 
+use std::time::Duration;
+
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Event, FontId, Modifiers, PointerButton, Pos2, Rect, Sense,
+    Color32, CornerRadius, Event, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape,
     Stroke, Ui, Vec2,
 };
 use gesto_core::{
     GesturePoint, PointerEvent, RecognizerConfiguration, Rgb, StrokeOutcome, StrokeTracker,
-    TrailColor, TrailLook, Trigger, TriggerButton, TriggerModifiers,
+    TrailArrow, TrailColor, TrailLook, Trigger, TriggerButton, TriggerModifiers,
 };
 
+use crate::motion::{TRAIL_HOLD, trail_opacity};
 use crate::style::Palette;
-
-const HEIGHT: f32 = 230.0;
 
 /// The field and its last stroke.
 pub struct PracticeField {
@@ -22,6 +23,8 @@ pub struct PracticeField {
     /// The button is down, and the press was in the field.
     drawing: bool,
     points: Vec<Pos2>,
+    /// When the button was released. The trail fades from then on.
+    released_at: Option<f64>,
 }
 
 impl PracticeField {
@@ -37,6 +40,7 @@ impl PracticeField {
             )),
             drawing: false,
             points: Vec::new(),
+            released_at: None,
         }
     }
 
@@ -45,41 +49,71 @@ impl PracticeField {
         self.tracker.handle(PointerEvent::Cancel);
         self.drawing = false;
         self.points.clear();
+        self.released_at = None;
     }
 
-    /// Draws the field, with `hint` in it. Gives a stroke once it ended.
+    /// Draws the field with `content` in it and the stroke on top. Gives a stroke once it ended.
     pub fn show(
         &mut self,
         ui: &mut Ui,
+        height: f32,
         trigger: Trigger,
         look: &TrailLook,
         palette: &Palette,
-        hint: &str,
+        content: impl FnOnce(&Painter, Rect),
     ) -> Option<StrokeOutcome> {
-        let size = Vec2::new(ui.available_width(), HEIGHT);
+        let size = Vec2::new(ui.available_width(), height);
         // It takes the clicks, so that nothing behind it does.
         let (area, _) = ui.allocate_exact_size(size, Sense::drag());
         let events = ui.input(|input| input.events.clone());
-        let ended = self.take(&events, area, trigger);
+        // A press counts only where the field can be seen, not on what covers its scrolled part.
+        let seen = area.intersect(ui.clip_rect());
+        let ended = self.take(&events, seen, trigger);
 
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, CornerRadius::same(8), palette.control);
-        // Stays while the user draws, so that the trigger is always named. The stroke goes over it.
-        painter.text(
-            area.center_top() + Vec2::new(0.0, 14.0),
-            Align2::CENTER_TOP,
-            hint,
-            FontId::proportional(13.5),
-            palette.secondary,
-        );
+        painter.rect_filled(area, CornerRadius::same(14), palette.card);
+        content(&painter, area);
+        let now = ui.input(|input| input.time);
+        let (opacity, wait) = self.fade(now, ended.is_some());
+        match wait {
+            Some(wait) if wait > 0.0 => ui
+                .ctx()
+                .request_repaint_after(Duration::from_secs_f64(wait)),
+            Some(_) => ui.ctx().request_repaint(),
+            None => {}
+        }
         if !self.points.is_empty() {
             let color = match look.color {
                 TrailColor::Accent => palette.highlight,
                 TrailColor::Custom(Rgb { red, green, blue }) => Color32::from_rgb(red, green, blue),
             };
-            painter.line(self.points.clone(), Stroke::new(look.width as f32, color));
+            let stroke = Stroke::new(look.width as f32, color.gamma_multiply(opacity));
+            painter.line(self.points.clone(), stroke);
+            if look.arrow {
+                arrow_tip(&painter, &self.points, look, stroke.color);
+            }
         }
         ended
+    }
+
+    /// How opaque the trail is at `now`, and in how many seconds it changes next. A trail that
+    /// has faded is forgotten. `ended` tells that a stroke ended in this frame.
+    fn fade(&mut self, now: f64, ended: bool) -> (f32, Option<f64>) {
+        // The next stroke may have started in the same frame.
+        if ended && !self.drawing {
+            self.released_at = Some(now);
+        }
+        let Some(released_at) = self.released_at else {
+            return (1.0, None);
+        };
+        let age = now - released_at;
+        let opacity = trail_opacity(age);
+        if opacity == 0.0 {
+            self.points.clear();
+            self.released_at = None;
+            return (opacity, None);
+        }
+        (opacity, Some((TRAIL_HOLD - age).max(0.0)))
     }
 
     /// Feeds the events of one frame. An interrupted stroke gives nothing.
@@ -98,6 +132,7 @@ impl PracticeField {
                     && are_held(trigger.modifiers(), *modifiers) =>
                 {
                     self.drawing = true;
+                    self.released_at = None;
                     self.points = vec![*pos];
                     // Points of the window already contain the display scale.
                     self.tracker.handle(PointerEvent::Down {
@@ -133,6 +168,18 @@ impl PracticeField {
         }
         ended
     }
+}
+
+/// The arrow at the end of a stroke, shaped like the one of the trail on screen.
+fn arrow_tip(painter: &Painter, points: &[Pos2], look: &TrailLook, color: Color32) {
+    let points: Vec<GesturePoint> = points.iter().copied().map(point).collect();
+    let size = f64::from(look.arrow_percent) / 100.0;
+    let Some(arrow) = TrailArrow::new(&points, f64::from(look.width), size, None) else {
+        return;
+    };
+    let corner = |at: GesturePoint| Pos2::new(at.x as f32, at.y as f32);
+    let corners = [arrow.tip, arrow.base_left, arrow.base_right].map(corner);
+    painter.add(Shape::convex_polygon(corners.to_vec(), color, Stroke::NONE));
 }
 
 fn point(pos: Pos2) -> GesturePoint {
@@ -301,5 +348,34 @@ mod tests {
 
         assert_eq!(field.take(first, AREA, Trigger::default()), None);
         assert_eq!(field.take(second, AREA, Trigger::default()), right());
+    }
+
+    #[test]
+    fn a_trail_stays_fades_and_is_forgotten() {
+        let mut field = PracticeField::new(20);
+        field.take(
+            &stroke(PointerButton::Secondary, Modifiers::NONE),
+            AREA,
+            Trigger::default(),
+        );
+
+        assert_eq!(field.fade(10.0, true), (1.0, Some(TRAIL_HOLD)));
+        let (opacity, wait) = field.fade(10.0 + TRAIL_HOLD + 0.1, false);
+        assert!(opacity > 0.0 && opacity < 1.0);
+        assert_eq!(wait, Some(0.0));
+        assert_eq!(field.fade(12.0, false), (0.0, None));
+        assert!(field.points.is_empty());
+        assert_eq!(field.fade(13.0, false), (1.0, None));
+    }
+
+    #[test]
+    fn a_stroke_begun_in_the_frame_of_a_release_does_not_fade() {
+        let mut field = PracticeField::new(20);
+        let button = PointerButton::Secondary;
+        let mut events = stroke(button, Modifiers::NONE).to_vec();
+        events.push(press(START, button, true, Modifiers::NONE));
+        let ended = field.take(&events, AREA, Trigger::default());
+
+        assert_eq!(field.fade(10.0, ended.is_some()), (1.0, None));
     }
 }
