@@ -41,7 +41,7 @@ mod tests {
     fn the_trail_stays_and_then_disappears() {
         assert_eq!(trail_opacity(0.0), 1.0);
         assert_eq!(trail_opacity(TRAIL_HOLD), 1.0);
-        assert!(trail_opacity(0.95) < 1.0);
+        assert!((trail_opacity(0.95) - 0.5).abs() < 0.001);
         assert_eq!(trail_opacity(2.0), 0.0);
     }
 

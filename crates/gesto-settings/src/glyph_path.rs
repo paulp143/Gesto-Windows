@@ -102,6 +102,14 @@ mod tests {
     }
 
     #[test]
+    fn the_way_back_of_a_level_line_lies_below() {
+        let points = path(&[Left, Right]);
+
+        assert!(points[2][1] > points[0][1]);
+        assert!(points.iter().flatten().all(|at| (0.0..=1.0).contains(at)));
+    }
+
+    #[test]
     fn a_part_of_the_line_follows_its_corners() {
         let line = path(&[Up, Left]);
 

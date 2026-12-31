@@ -23,7 +23,7 @@ use crate::widgets::{card, main_button, note, separator};
 
 const STEPS: [TutorialStep; 2] = [TutorialStep::Gestures, TutorialStep::Settings];
 /// Least height of the practice field. A smaller window scrolls.
-const FIELD_HEIGHT: f32 = 320.0;
+const FIELD_HEIGHT: f32 = 300.0;
 /// Size of one entry of the list of exercises, which has three columns.
 const ENTRY: Vec2 = Vec2::new(190.0, 28.0);
 
@@ -122,7 +122,7 @@ impl TutorialView {
             let color = if dot == step {
                 shared.palette.accent
             } else {
-                shared.palette.control
+                shared.palette.secondary.gamma_multiply(0.4)
             };
             ui.painter().circle_filled(area.center(), 3.5, color);
         }
@@ -152,7 +152,11 @@ impl TutorialView {
             self.logo = Some(texture);
         }
         ui.vertical_centered(|ui| {
-            if let Some(logo) = &self.logo {
+            // The tour needs the room, so that the switch for updates is in sight without
+            // scrolling.
+            if step == TutorialStep::Gestures
+                && let Some(logo) = &self.logo
+            {
                 ui.add(Image::new(logo).fit_to_exact_size(Vec2::splat(56.0)));
             }
             ui.label(semibold(title, 26.0).color(shared.palette.text));
@@ -267,7 +271,7 @@ impl Content<'_> {
             }
             None => {
                 let radius = 32.0 * (0.4 + 0.6 * appear(self.age, 0.0, 0.35));
-                paint_check(painter, picture.center(), radius, palette.success);
+                paint_check(painter, picture.center(), radius, palette);
                 texts::tutorial_solved(self.language).to_owned()
             }
         };
@@ -299,7 +303,8 @@ impl Content<'_> {
         let exercises = self.tutorial.exercises();
         let rows = exercises.len().div_ceil(3);
         let top = area.bottom() - 14.0 - rows as f32 * ENTRY.y;
-        let left = area.center().x - 1.5 * ENTRY.x;
+        // The names fill less than their column, so the columns start a little further right.
+        let left = area.center().x - 1.5 * ENTRY.x + 30.0;
         for (place, exercise) in exercises.iter().enumerate() {
             let corner = Pos2::new(
                 left + (place % 3) as f32 * ENTRY.x,
@@ -315,7 +320,7 @@ impl Content<'_> {
         let solved = self.tutorial.solved();
         let mark = corner + Vec2::new(18.0, ENTRY.y / 2.0);
         let color = if place < solved {
-            paint_check(painter, mark, 8.0, palette.success);
+            paint_check(painter, mark, 8.0, palette);
             palette.text
         } else if place == solved {
             painter.circle_stroke(mark, 7.0, Stroke::new(2.0, palette.accent));
@@ -372,26 +377,27 @@ fn paint_gesture(
 }
 
 /// A filled circle with a check mark.
-fn paint_check(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
-    painter.circle_filled(center, radius, color);
+fn paint_check(painter: &Painter, center: Pos2, radius: f32, palette: &Palette) {
+    painter.circle_filled(center, radius, palette.success);
     let at = |x: f32, y: f32| center + Vec2::new(x, y) * radius;
     painter.add(Shape::line(
         vec![at(-0.45, 0.02), at(-0.12, 0.35), at(0.48, -0.3)],
-        Stroke::new((radius * 0.18).max(1.5), Color32::WHITE),
+        // Dark on the bright green of the dark theme, white on the darker one of the light theme.
+        Stroke::new((radius * 0.18).max(1.5), palette.card),
     ));
 }
 
 /// The symbol of a page on a tile in the accent color.
 fn symbol_tile(ui: &mut Ui, palette: &Palette, symbol: char) {
-    let (area, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+    let (area, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
     let painter = ui.painter();
     let fill = palette.accent.gamma_multiply(0.2);
-    painter.rect_filled(area, CornerRadius::same(9), fill);
+    painter.rect_filled(area, CornerRadius::same(8), fill);
     painter.text(
         area.center(),
         Align2::CENTER_CENTER,
         symbol,
-        icon_font(18.0),
+        icon_font(16.0),
         palette.highlight,
     );
 }
@@ -443,6 +449,7 @@ fn settings(ui: &mut Ui, shared: &mut Shared<'_>, age: f64) {
     ];
     let mut visible = 1.0;
     card(ui, palette, |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
         for (place, (symbol, title, text)) in pages.into_iter().enumerate() {
             if place > 0 {
                 separator(ui, palette);
@@ -466,6 +473,6 @@ fn settings(ui: &mut Ui, shared: &mut Shared<'_>, age: f64) {
     if visible < 1.0 {
         ui.ctx().request_repaint();
     }
-    ui.add_space(18.0);
+    ui.add_space(10.0);
     update::section(ui, shared);
 }

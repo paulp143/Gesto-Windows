@@ -560,8 +560,9 @@ pub fn exercise(language: Language, exercise: &Exercise) -> String {
                 .iter()
                 .map(|direction| direction_word(language, *direction))
                 .collect();
-            // Said out, because two arrows are easily taken for two strokes.
-            if words.len() < 2 {
+            // Said out, because two arrows are easily taken for two strokes. A long gesture would
+            // not fit in one line, and its picture shows it.
+            if !(2..=3).contains(&words.len()) {
                 return what;
             }
             let words = words.join(language.pick(", dann ", ", then "));
