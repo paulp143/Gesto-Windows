@@ -55,12 +55,24 @@ jobs:
       - name: Test
         run: cargo test -p gesto-core --locked
 
+      # With keys made for this run. The real one is only in the release workflow.
+      - name: Test the signing of the setup file
+        run: scripts/release/test-update-signature.sh
+
+      - name: Check the public key for updates
+        run: grep -Eqx '04[0-9a-f]{128}' installer/update-key.hex
+
       # The release workflow runs this script last, so a mistake in it would show up late.
       - name: Try out the release text
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           mkdir draft-test
           echo test > "draft-test/Gesto-Setup-$version.exe"
+          if DRY_RUN=1 scripts/release/publish-draft.sh "v$version" draft-test > /dev/null 2>&1; then
+            echo "::error::The draft would have no signature."
+            exit 1
+          fi
+          echo test > "draft-test/Gesto-Setup-$version.exe.sig"
           DRY_RUN=1 scripts/release/publish-draft.sh "v$version" draft-test > draft-test/text.md
           if grep -nE '@[A-Za-z0-9_]+@' draft-test/text.md; then
             echo "::error::The release text still has placeholders."
