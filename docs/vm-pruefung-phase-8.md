@@ -17,7 +17,7 @@ Stand: 30.12.2026. Abgehakt ist, was der Nutzer selbst in der VM gesehen hat (ve
 - [x] Adresse mit `?next=https://…` auf einer nicht gesperrten Seite: Gesten gehen, die Adresse im Parameter zählt nicht.
 - [x] Neuer, leerer Tab: Gesten gehen.
 - [ ] CPU von `gesto.exe` und Browser bei einer Seite, die ihren Titel jede Sekunde ändert: Werte notieren, mit leerer und mit gefüllter Liste.
-- [ ] Browser angehalten (Ressourcenmonitor, „Prozess anhalten“): Die Maus bleibt flüssig.
+- [x] Browser angehalten (Ressourcenmonitor, „Prozess anhalten“): Die Maus bleibt flüssig.
 
 ## Prüfung 2: Domains im Einstellungsfenster
 
@@ -27,8 +27,8 @@ Stand: 30.12.2026. Abgehakt ist, was der Nutzer selbst in der VM gesehen hat (ve
 
 ## Prüfung 3: Update-Prüfung und Hinweis
 
-- [ ] Nach der Installation ist der Schalter aus und „Jetzt prüfen“ grau.
-- [ ] Schalter an: „Jetzt prüfen“ zeigt ein Ergebnis, ohne Netz einen verständlichen Fehler.
+- [x] Nach der Installation ist der Schalter aus und „Jetzt prüfen“ grau.
+- [x] Schalter an: „Jetzt prüfen“ zeigt ein Ergebnis, ohne Netz einen verständlichen Fehler.
 - [ ] Neue Version beim Start: Benachrichtigung und Tray-Eintrag. Beide öffnen den Update-Abschnitt.
 - [ ] Nach einem zweiten Start kommt keine zweite Benachrichtigung, der Tray-Eintrag bleibt.
 - [ ] Klick auf die Meldung im Benachrichtigungscenter: Verhalten notieren.
@@ -44,15 +44,15 @@ Stand: 30.12.2026. Abgehakt ist, was der Nutzer selbst in der VM gesehen hat (ve
 
 ## Prüfung 5: Tutorial
 
-- [ ] Neuinstallation ohne `%APPDATA%\Gesto`: Das Tutorial erscheint von selbst.
-- [ ] Alle Übungen mit rechter, mittlerer und einer Seitentaste und mit einer Zusatztaste, auch Alt.
-- [ ] Während der Übung passiert in anderen Fenstern nichts, nach dem Wechsel dorthin gehen Gesten.
-- [ ] Übungsfenster sichtbar, aber nicht vorne: Der Hinweis „Klick zuerst in dieses Fenster.“ erscheint, und Ziehen im Fenster dahinter löst nichts aus.
-- [ ] Gesto pausiert oder beendet: Der Hinweis mit Knopf erscheint, der Knopf wirkt.
-- [ ] Der Schalter für Updates im Rundgang wirkt.
-- [ ] Überspringen und Schließen: Das Tutorial kommt nicht wieder. In „Allgemein“ lässt es sich neu starten.
-- [ ] Update von v0.1.0 mit unveränderten Einstellungen: kein Tutorial, die Neuerungen erscheinen einmal.
-- [ ] Deutsch und Englisch.
+- [x] Neuinstallation ohne `%APPDATA%\Gesto`: Das Tutorial erscheint von selbst.
+- [x] Alle Übungen mit rechter, mittlerer und einer Seitentaste und mit einer Zusatztaste, auch Alt.
+- [x] Während der Übung passiert in anderen Fenstern nichts, nach dem Wechsel dorthin gehen Gesten.
+- [x] Übungsfenster sichtbar, aber nicht vorne: Der Hinweis „Klick zuerst in dieses Fenster.“ erscheint, und Ziehen im Fenster dahinter löst nichts aus.
+- [x] Gesto pausiert oder beendet: Der Hinweis mit Knopf erscheint, der Knopf wirkt.
+- [x] Der Schalter für Updates im Rundgang wirkt.
+- [x] Überspringen und Schließen: Das Tutorial kommt nicht wieder. In „Allgemein“ lässt es sich neu starten.
+- [x] Update von v0.1.0 mit unveränderten Einstellungen: kein Tutorial, die Neuerungen erscheinen einmal.
+- [x] Deutsch und Englisch.
 
 ## Ergebnis
 
