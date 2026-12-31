@@ -70,8 +70,10 @@ Type: files; Name: "{autoprograms}\Gesto-Einstellungen.lnk"
 ; ignoreversion: otherwise a file of the same version would not be replaced.
 Source: "{#Programs}\x64\gesto.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsX64OS
 Source: "{#Programs}\x64\gesto-settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsX64OS
+Source: "{#Programs}\x64\gesto-update.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsX64OS
 Source: "{#Programs}\arm64\gesto.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
 Source: "{#Programs}\arm64\gesto-settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
+Source: "{#Programs}\arm64\gesto-update.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Programs}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Programs}\RUST-LIBRARY-LICENSES.html"; DestDir: "{app}"; Flags: ignoreversion

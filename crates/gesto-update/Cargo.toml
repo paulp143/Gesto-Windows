@@ -1,0 +1,23 @@
+[package]
+name = "gesto-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+# The same icons as gesto.exe.
+build = "../gesto/build.rs"
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+gesto = { path = "../gesto" }
+gesto-core = { path = "../gesto-core" }
+windows = { version = "0.101.0", default-features = false, features = [
+    "std",
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_System_Threading",
+] }

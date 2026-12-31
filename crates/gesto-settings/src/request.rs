@@ -11,4 +11,6 @@ pub enum Request {
     Autostart(bool),
     /// Choose an executable with the file dialog of Windows; the answer reaches the open picker.
     ChooseExecutable,
+    /// Ask GitHub for a new version.
+    CheckForUpdate,
 }

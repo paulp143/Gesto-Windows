@@ -27,6 +27,8 @@ pub struct SettingsView {
     pub trail: TrailLook,
     /// Whether the HUD shows the gesture while it is drawn.
     pub hud_enabled: bool,
+    /// Whether Gesto may ask GitHub for new versions.
+    pub checks_for_updates: bool,
     /// Built-in actions that trigger nothing, in every app.
     pub disabled_actions: Vec<GestureAction>,
     /// The global gestures, short ones first.
@@ -131,6 +133,7 @@ pub(crate) fn view(
         direction_tolerance: settings.direction_tolerance,
         trail: settings.trail,
         hud_enabled: settings.hud_enabled,
+        checks_for_updates: settings.checks_for_updates,
         disabled_actions: disabled.clone(),
         gestures: rows(layered(&start_set(), None, &settings.changes), disabled),
         user_shortcuts: settings

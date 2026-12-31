@@ -18,7 +18,8 @@ use gesto::open_programs::{Program, open_programs, program_at};
 use gesto::settings_folder::SettingsFolder;
 use gesto::settings_watch::SettingsWatch;
 use gesto::tray_menu::{Failure, Language, failure_text};
-use gesto_core::{SettingsChange, SettingsView};
+use gesto::update_helper::UpdateHelper;
+use gesto_core::{SettingsChange, SettingsView, UpdateFailure, UpdateGoal, UpdateMessage};
 
 use crate::panes::appearance::AppearancePane;
 use crate::panes::apps::AppsPane;
@@ -29,6 +30,7 @@ use crate::recorder;
 use crate::request::Request;
 use crate::store::{SaveError, Store};
 use crate::style::{self, Palette, icon_font, install_fonts, program_icon};
+use crate::update_status::UpdateStatus;
 use crate::widgets::{icon_button, note};
 use crate::{glyph, texts};
 
@@ -94,6 +96,8 @@ pub struct Shared<'a> {
     pub view: &'a SettingsView,
     /// Whether Gesto starts at login.
     pub autostart: bool,
+    /// Where the update check stands.
+    pub update: &'a UpdateStatus,
     /// The programs with an open window, to choose an app from.
     pub programs: &'a [Program],
     /// The program from the file dialog, for one frame. An open picker takes it.
@@ -169,6 +173,11 @@ struct App {
     retry_at: Option<Instant>,
     /// Whether Gesto starts at login, as last read from Windows.
     autostart: bool,
+    /// Where the update check stands.
+    update: UpdateStatus,
+    /// The running update helper and what it reports. Dropped together, so that nothing arrives
+    /// from a helper that was cancelled.
+    helper: Option<(UpdateHelper, Receiver<UpdateMessage>)>,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
     /// Shown above the page until the user closes it.
@@ -202,6 +211,8 @@ impl App {
             retry_at: None,
             // Read before the first page is drawn, together with the files.
             autostart: false,
+            update: UpdateStatus::Idle,
+            helper: None,
             requests: Vec::new(),
             outcome: None,
             error: None,
@@ -241,6 +252,7 @@ impl App {
             palette,
             view: self.store.view(),
             autostart: self.autostart,
+            update: &self.update,
             programs: &self.programs,
             chosen: &mut self.chosen,
             requests: &mut self.requests,
@@ -295,6 +307,7 @@ impl App {
                 }
                 Request::Autostart(enabled) => self.set_autostart(enabled),
                 Request::ChooseExecutable => self.choose_executable(ctx),
+                Request::CheckForUpdate => self.check_for_update(ctx),
             }
             ctx.request_repaint();
         }
@@ -332,6 +345,41 @@ impl App {
             }
             Err(TryRecvError::Disconnected) => self.dialog = None,
             Err(TryRecvError::Empty) => {}
+        }
+    }
+
+    /// Starts the update helper, unless it runs already or the user has switched it off.
+    fn check_for_update(&mut self, ctx: &egui::Context) {
+        if !self.store.view().checks_for_updates || self.update.is_busy() {
+            return;
+        }
+        let ctx = ctx.clone();
+        let (sender, messages) = mpsc::channel();
+        let started = UpdateHelper::start(UpdateGoal::Check, move |message| {
+            // Nobody receives it if the check was cancelled.
+            let _ = sender.send(message);
+            ctx.request_repaint();
+        });
+        (self.update, self.helper) = match started {
+            Ok(helper) => (UpdateStatus::Checking, Some((helper, messages))),
+            Err(_) => (UpdateStatus::Failed(UpdateFailure::Unexpected), None),
+        };
+    }
+
+    /// Takes what the update helper reported. Switching update checks off ends it.
+    fn follow_the_helper(&mut self) {
+        if !self.store.view().checks_for_updates {
+            self.helper = None;
+            self.update = UpdateStatus::Idle;
+            return;
+        }
+        if let Some((_, messages)) = &self.helper {
+            for message in messages.try_iter() {
+                self.update = self.update.after(message);
+            }
+        }
+        if !self.update.is_busy() {
+            self.helper = None;
         }
     }
 
@@ -514,6 +562,7 @@ impl eframe::App for App {
         }
         self.follow_the_files(ctx);
         self.take_choice();
+        self.follow_the_helper();
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

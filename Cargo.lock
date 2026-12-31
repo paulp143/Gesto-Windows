@@ -642,6 +642,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gesto-update"
+version = "0.1.0"
+dependencies = [
+ "gesto",
+ "gesto-core",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

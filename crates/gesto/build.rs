@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 /// The icon groups by resource ID. Explorer shows the one with the lowest ID for the program. The
-/// paths are written so that they also hold for `gesto-settings`, which uses this script too.
+/// paths are written so that they also hold for `gesto-settings` and `gesto-update`, which use this
+/// script too.
 const ICONS: [(u16, &str); 2] = [
     (1, "../gesto/icons/gesto.ico"),
     (2, "../gesto/icons/gesto-paused.ico"),
@@ -84,10 +85,10 @@ fn version_information() -> Result<Vec<u8>, String> {
     let version = variable("CARGO_PKG_VERSION")?;
     let package = variable("CARGO_PKG_NAME")?;
     let file = format!("{package}.exe");
-    let description = if package == "gesto-settings" {
-        "Gesto Settings"
-    } else {
-        "Gesto"
+    let description = match package.as_str() {
+        "gesto-settings" => "Gesto Settings",
+        "gesto-update" => "Gesto Update",
+        _ => "Gesto",
     };
 
     let high = (number("CARGO_PKG_VERSION_MAJOR")? << 16) | number("CARGO_PKG_VERSION_MINOR")?;

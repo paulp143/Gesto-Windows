@@ -16,6 +16,7 @@ $Setup = (Resolve-Path $Setup).Path
 $App = Join-Path $env:LOCALAPPDATA 'Programs\Gesto'
 $Gesto = Join-Path $App 'gesto.exe'
 $SettingsProgram = Join-Path $App 'gesto-settings.exe'
+$UpdateProgram = Join-Path $App 'gesto-update.exe'
 $Data = Join-Path $env:APPDATA 'Gesto'
 $Menu = [Environment]::GetFolderPath('Programs')
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -77,7 +78,7 @@ function Remove-Gesto {
 foreach ($path in $App, $Data, $UninstallKey) {
     if (Test-Path $path) { throw "Gesto is already here: $path" }
 }
-if ((Get-Autostart) -or (Get-Process gesto, gesto-settings -ErrorAction Ignore)) {
+if ((Get-Autostart) -or (Get-Process gesto, gesto-settings, gesto-update -ErrorAction Ignore)) {
     throw 'Gesto already runs or starts at login'
 }
 
@@ -87,7 +88,7 @@ try {
     $version = (Get-Item $Setup).VersionInfo.ProductVersion.Trim()
     Assert ((Invoke-Program $Setup) -eq 0) 'the installation succeeds'
     $machine = @{ x64 = 0x8664; arm64 = 0xAA64 }[$Architecture]
-    foreach ($program in $Gesto, $SettingsProgram) {
+    foreach ($program in $Gesto, $SettingsProgram, $UpdateProgram) {
         Assert ((Get-Machine $program) -eq $machine) "$program is built for $Architecture"
         Assert ((Get-Item $program).VersionInfo.ProductVersion -eq $version) "$program has version $version"
     }
@@ -107,7 +108,7 @@ try {
     $settings = Join-Path $Data 'settings.json'
     Set-Content -LiteralPath $settings -Value '{"gesturesEnabled": true}' -NoNewline
     $old = [DateTime]::new(2001, 1, 1)
-    foreach ($program in $Gesto, $SettingsProgram) { (Get-Item $program).LastWriteTime = $old }
+    foreach ($program in $Gesto, $SettingsProgram, $UpdateProgram) { (Get-Item $program).LastWriteTime = $old }
     Start-Gesto
     $before = (Get-Process gesto).Id
     Start-Process $SettingsProgram
@@ -116,7 +117,8 @@ try {
     Wait-Until { Test-GestoWindow } 'Gesto runs again'
     Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
     Assert (-not (Get-Process gesto-settings -ErrorAction Ignore)) 'the settings window is closed'
-    foreach ($program in $Gesto, $SettingsProgram) {
+    Assert (-not (Get-Process gesto-update -ErrorAction Ignore)) 'no update check runs while it is switched off'
+    foreach ($program in $Gesto, $SettingsProgram, $UpdateProgram) {
         Assert ((Get-Item $program).LastWriteTime -ne $old) "$program was replaced"
     }
     Assert ($null -eq (Get-Autostart)) 'autostart is still off'
@@ -158,7 +160,7 @@ try {
     Assert ((Invoke-Program (Join-Path $App 'unins000.exe')) -ne 0) 'the removal stops'
     Wait-Until { Test-GestoWindow } 'Gesto runs again after the failed removal'
     Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
-    Assert ((Test-Path $Gesto) -and (Test-Path $SettingsProgram) -and (Test-Path $UninstallKey)) 'nothing was removed'
+    Assert ((Test-Path $Gesto) -and (Test-Path $SettingsProgram) -and (Test-Path $UpdateProgram) -and (Test-Path $UninstallKey)) 'nothing was removed'
     Assert ((Get-Autostart) -ceq $Command) 'autostart is still on'
     $mutex.Dispose()
 

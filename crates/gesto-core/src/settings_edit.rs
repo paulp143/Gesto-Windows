@@ -148,6 +148,8 @@ pub enum SettingsChange {
     TrailArrowSize(u32),
     /// Whether the HUD shows the gesture while it is drawn.
     HudEnabled(bool),
+    /// Whether Gesto may ask GitHub for new versions.
+    ChecksForUpdates(bool),
 }
 
 /// Why a change was not made. Nothing is written then.
@@ -257,6 +259,9 @@ pub(crate) fn apply(
         ),
         SettingsChange::HudEnabled(enabled) => {
             json.set(&[Step::Key("hudEnabled")], &Value::Bool(*enabled));
+        }
+        SettingsChange::ChecksForUpdates(enabled) => {
+            json.set(&[Step::Key("checksForUpdates")], &Value::Bool(*enabled));
         }
     }
     Ok(json.into_text())
@@ -1153,6 +1158,19 @@ mod tests {
         assert_eq!(
             apply(text, &SettingsChange::HudEnabled(false)).as_deref(),
             Ok(r#"{"future":[1, 2],"hudEnabled":false}"#)
+        );
+    }
+
+    #[test]
+    fn switching_update_checks_survives_a_reload_and_keeps_the_rest() {
+        assert!(view_after("{}", &SettingsChange::ChecksForUpdates(true)).checks_for_updates);
+        let on = r#"{"checksForUpdates":true}"#;
+        assert!(!view_after(on, &SettingsChange::ChecksForUpdates(false)).checks_for_updates);
+
+        let text = r#"{"future":[1, 2],"checksForUpdates":true}"#;
+        assert_eq!(
+            apply(text, &SettingsChange::ChecksForUpdates(false)).as_deref(),
+            Ok(r#"{"future":[1, 2],"checksForUpdates":false}"#)
         );
     }
 }
