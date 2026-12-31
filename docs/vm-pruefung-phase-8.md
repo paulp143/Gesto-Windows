@@ -44,6 +44,8 @@ Stand: 30.12.2026. Abgehakt ist, was der Nutzer selbst in der VM gesehen hat (ve
 
 ## Prüfung 5: Tutorial
 
+Die Häkchen hier stammen vom 30./31.12.2026 und gelten für das alte Design. Seit PR #97 sieht das Tutorial anders aus: Aussehen in Deutsch und Englisch, hell und dunkel, ist neu zu prüfen.
+
 - [x] Neuinstallation ohne `%APPDATA%\Gesto`: Das Tutorial erscheint von selbst.
 - [x] Alle Übungen mit rechter, mittlerer und einer Seitentaste und mit einer Zusatztaste, auch Alt.
 - [x] Während der Übung passiert in anderen Fenstern nichts, nach dem Wechsel dorthin gehen Gesten.

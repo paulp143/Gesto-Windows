@@ -37,7 +37,7 @@ If this check fails, do not start the file.
 
 Turn on **Check for updates** under **General** in the settings. Gesto then looks for a new version at every start and tells you. **Install now** downloads the setup file, checks its signature, asks you once and restarts Gesto. Your settings stay as they are. Nothing is downloaded without your click.
 
-Version 0.1.0 cannot do this yet. To update from it, or if you keep the check off, download the new setup file and start it. If Gesto is running, the setup closes it and starts it again at the end.
+Version 0.1.0 and the pre-release 0.1.1 cannot do this yet. To update from them, or if you keep the check off, download the new setup file and start it. If Gesto is running, the setup closes it and starts it again at the end.
 
 If the setup says that Gesto could not be closed, quit Gesto from its icon in the notification area, close the settings window and try again.
 
