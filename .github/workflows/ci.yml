@@ -184,6 +184,41 @@ jobs:
             fi
           done
 
+      # Without it Windows starts gesto-update.exe only as administrator, because of its name. The
+      # runners have these rights, so starting the program does not show this. The manifest is read
+      # the way Windows finds it: as the resource 1 of type 24.
+      - name: Check that the programs ask for no administrator rights
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Gesto -Name Resources -MemberDefinition @'
+          [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+          public static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, uint flags);
+          [DllImport("kernel32.dll")] public static extern IntPtr FindResource(IntPtr module, IntPtr name, IntPtr type);
+          [DllImport("kernel32.dll")] public static extern IntPtr LoadResource(IntPtr module, IntPtr resource);
+          [DllImport("kernel32.dll")] public static extern IntPtr LockResource(IntPtr data);
+          [DllImport("kernel32.dll")] public static extern uint SizeofResource(IntPtr module, IntPtr resource);
+          '@
+          $programs = Get-ChildItem target/release -Filter *.exe
+          foreach ($name in 'gesto.exe', 'gesto-settings.exe', 'gesto-update.exe') {
+            if ($programs.Name -notcontains $name) { throw "$name was not built" }
+          }
+          foreach ($program in $programs) {
+            # 2: load as data, without running anything.
+            $module = [Gesto.Resources]::LoadLibraryEx($program.FullName, [IntPtr]::Zero, 2)
+            if ($module -eq [IntPtr]::Zero) { throw "$($program.Name) cannot be read" }
+            $resource = [Gesto.Resources]::FindResource($module, [IntPtr]1, [IntPtr]24)
+            if ($resource -eq [IntPtr]::Zero) { throw "$($program.Name) has no manifest" }
+            $bytes = [byte[]]::new([Gesto.Resources]::SizeofResource($module, $resource))
+            $data = [Gesto.Resources]::LockResource([Gesto.Resources]::LoadResource($module, $resource))
+            [Runtime.InteropServices.Marshal]::Copy($data, $bytes, 0, $bytes.Length)
+            $manifest = [xml][Text.Encoding]::UTF8.GetString($bytes)
+            $level = $manifest.assembly.trustInfo.security.requestedPrivileges.requestedExecutionLevel
+            if ($level.level -ne 'asInvoker' -or $level.uiAccess -ne 'false') {
+              throw "$($program.Name) does not ask for asInvoker without uiAccess"
+            }
+            Write-Host "ok: $($program.Name)"
+          }
+
       - name: Report release binary sizes
         run: |
           for program in gesto gesto-settings gesto-update; do
