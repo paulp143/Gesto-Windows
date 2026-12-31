@@ -1,5 +1,16 @@
 # What's New in Gesto for Windows
 
+## 0.1.1
+
+### New
+- Switch gestures off on single websites, in Chrome, Edge, Firefox and Brave
+- If you like, Gesto tells you about new versions and installs them when you click. The check is off by default
+- A short tutorial shows the basic gestures and the settings
+- After an update Gesto shows once what is new
+
+### Improved
+- The settings window can paste text from other programs
+
 ## 0.1.0
 
 ### New
