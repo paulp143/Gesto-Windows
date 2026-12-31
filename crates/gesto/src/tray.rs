@@ -15,9 +15,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::INFINITE;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
-    NIN_SELECT, NINF_KEY, NOTIFY_ICON_MESSAGE, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
-    NOTIFYICONDATAW_0, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME,
+    NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NINF_KEY,
+    NOTIFY_ICON_MESSAGE, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONDATAW_0,
+    Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -32,8 +33,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 
+use gesto_core::ReleaseVersion;
+
 use crate::retry::Retry;
-use crate::tray_menu::{Command, Language, MenuState, menu, tooltip};
+use crate::tray_menu::{Command, Language, MenuState, menu, tooltip, update_notification};
 
 /// Name of the window class. `installer/gesto.iss` closes Gesto by it, also older versions.
 const CLASS_NAME: PCWSTR = w!("GestoTray");
@@ -41,6 +44,8 @@ const CLASS_NAME: PCWSTR = w!("GestoTray");
 const ICON_ID: u16 = 1;
 /// The message with which the shell reports events on the icon.
 const CALLBACK: u32 = WM_APP;
+/// The message with which other threads wake the loop.
+const WAKE: u32 = WM_APP + 1;
 /// The timer that runs only while adding the icon is retried.
 const RETRY_TIMER: usize = 1;
 /// How long it waits between two attempts.
@@ -62,6 +67,10 @@ struct Signals {
     retry: Cell<bool>,
     /// Where the menu was asked for.
     menu: Cell<Option<(i32, i32)>>,
+    /// The notification was clicked.
+    notification: Cell<bool>,
+    /// Another thread has something for the loop.
+    woken: Cell<bool>,
 }
 
 impl Signals {
@@ -73,6 +82,11 @@ impl Signals {
             self.taskbar_created.set(true);
         } else if message == WM_TIMER && wparam.0 == RETRY_TIMER {
             self.retry.set(true);
+        } else if message == WAKE {
+            self.woken.set(true);
+        } else if message == CALLBACK && lparam.0 as u32 & 0xFFFF == NIN_BALLOONUSERCLICK {
+            // `wparam` holds no position for this event.
+            self.notification.set(true);
         } else if message == CALLBACK
             // Left click, keyboard, and right click or the menu key.
             && matches!(
@@ -169,6 +183,8 @@ pub enum TrayEvent {
     FilesSettled,
     /// The window was asked to close, so the loop ends.
     Closed,
+    /// [`TrayWaker::wake`] was called from another thread.
+    Woken,
 }
 
 impl Tray {
@@ -210,6 +226,8 @@ impl Tray {
             closed: Cell::new(false),
             retry: Cell::new(false),
             menu: Cell::new(None),
+            notification: Cell::new(false),
+            woken: Cell::new(false),
         });
         // SAFETY: The window is alive. The pointer stays valid as long as the window, because
         // the tray destroys the window before it releases the signals.
@@ -259,6 +277,12 @@ impl Tray {
             }
             if self.signals.retry.take() && self.retry.claim() {
                 self.try_icon();
+            }
+            if self.signals.notification.take() {
+                return Ok(TrayEvent::Command(Command::ShowUpdate));
+            }
+            if self.signals.woken.take() {
+                return Ok(TrayEvent::Woken);
             }
             if let Some(at) = self.signals.menu.take() {
                 let command = self.show_menu(state(), at);
@@ -313,7 +337,7 @@ impl Tray {
             match self.next_event(&state, None)? {
                 TrayEvent::Command(command) => return Ok(Some(command)),
                 TrayEvent::Closed => return Ok(None),
-                TrayEvent::FilesChanged | TrayEvent::FilesSettled => {}
+                TrayEvent::FilesChanged | TrayEvent::FilesSettled | TrayEvent::Woken => {}
             }
         }
     }
@@ -333,6 +357,27 @@ impl Tray {
         if !self.publish(NIM_MODIFY) {
             self.add_icon();
         }
+    }
+
+    /// Lets another thread wake the loop.
+    pub fn waker(&self) -> TrayWaker {
+        TrayWaker {
+            window: self.window.0 as isize,
+        }
+    }
+
+    /// Shows a notification about a newer version. `false` if the shell refused. Windows may hold
+    /// it back, for example while the user does not want to be disturbed.
+    pub fn announce(&mut self, version: ReleaseVersion) -> bool {
+        let (title, text) = update_notification(version, self.language);
+        let mut data = self.identity();
+        // Only this flag, so that the icon and its tooltip stay as they are.
+        data.uFlags = NIF_INFO;
+        data.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+        write_text(&mut data.szInfoTitle, &title);
+        write_text(&mut data.szInfo, text);
+        // SAFETY: The structure states its size.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }.as_bool()
     }
 
     /// Adds the icon, with all retries ahead if that fails.
@@ -401,12 +446,7 @@ impl Tray {
             data.uFlags |= NIF_ICON;
             data.hIcon = icon.0;
         }
-        // One unit stays zero and ends the text.
-        let text = tooltip(self.active, self.language).encode_utf16();
-        let room = data.szTip.len() - 1;
-        for (target, unit) in data.szTip[..room].iter_mut().zip(text) {
-            *target = unit;
-        }
+        write_text(&mut data.szTip, tooltip(self.active, self.language));
         // SAFETY: The structure states its size, and the icon is alive.
         let is_shown = unsafe { Shell_NotifyIconW(action, &data) }.as_bool();
         // Releases the previous icon only once the shell has the new one.
@@ -460,6 +500,32 @@ impl Drop for Tray {
         self.remove_icon();
         // SAFETY: The window was created on this thread and is destroyed only here.
         let _ = unsafe { DestroyWindow(self.window) };
+    }
+}
+
+/// Wakes the loop of a [`Tray`] from another thread.
+#[derive(Clone, Copy, Debug)]
+pub struct TrayWaker {
+    /// The window handle as a number, because a handle cannot be passed to another thread.
+    window: isize,
+}
+
+impl TrayWaker {
+    /// Makes the loop return [`TrayEvent::Woken`]. Nothing happens once the tray is gone.
+    pub fn wake(&self) {
+        let window = HWND(self.window as *mut _);
+        // SAFETY: Posting works from any thread and carries no data. A window that is gone only
+        // yields an error.
+        let _ = unsafe { PostMessageW(Some(window), WAKE, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// Copies `text` into a field of the shell. One unit stays zero and ends it.
+fn write_text(target: &mut [u16], text: &str) {
+    target.fill(0);
+    let room = target.len().saturating_sub(1);
+    for (target, unit) in target[..room].iter_mut().zip(text.encode_utf16()) {
+        *target = unit;
     }
 }
 
@@ -540,6 +606,7 @@ mod tests {
         MenuState {
             active: true,
             autostart: false,
+            update_available: false,
         }
     }
 
@@ -715,5 +782,38 @@ mod tests {
         assert_eq!(event, TrayEvent::Closed);
         // SAFETY: The event was created above and is closed once.
         unsafe { CloseHandle(signaled) }.expect("the event is closed");
+    }
+
+    #[test]
+    fn a_click_on_the_notification_asks_for_the_update() {
+        let mut tray = tray();
+        // The position is undefined for this event.
+        notify(&tray, NIN_BALLOONUSERCLICK, 0, 0);
+
+        let event = tray.next_event(state, None).expect("an event");
+
+        assert_eq!(event, TrayEvent::Command(Command::ShowUpdate));
+        assert_eq!(tray.signals.menu.take(), None);
+    }
+
+    #[test]
+    fn another_thread_wakes_the_loop() {
+        let mut tray = tray();
+        let waker = tray.waker();
+        let thread = std::thread::spawn(move || waker.wake());
+
+        let event = tray.next_event(state, None).expect("an event");
+
+        assert_eq!(event, TrayEvent::Woken);
+        thread.join().expect("the thread ends");
+    }
+
+    #[test]
+    fn a_text_that_is_too_long_is_cut_and_stays_terminated() {
+        let mut target = [1_u16; 4];
+
+        write_text(&mut target, "abcdef");
+
+        assert_eq!(target, [0x61, 0x62, 0x63, 0]);
     }
 }

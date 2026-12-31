@@ -8,8 +8,8 @@ use std::thread;
 
 use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, HudUpdate, KeyCombination,
-    LoadReport, Loader, Platform, PlatformError, PointerEvent, SettingsChange, TriggerButton,
-    TriggerModifiers,
+    LoadReport, Loader, Platform, PlatformError, PointerEvent, Rewrite, SettingsChange,
+    TriggerButton, TriggerModifiers, should_announce,
 };
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::HiDpi::{
@@ -28,6 +28,8 @@ use crate::retry::Retry;
 use crate::settings_folder::{SettingsFolder, error_code};
 use crate::settings_process;
 use crate::single_instance::SingleInstance;
+use crate::start_check::StartCheck;
+use crate::start_page::StartPage;
 use crate::trail_overlay::TrailOverlay;
 use crate::tray::{Tray, TrayEvent};
 use crate::tray_menu::{Command, Failure, Language, MenuState, failure_text};
@@ -78,6 +80,7 @@ fn start(language: Language) -> Result<()> {
     let (mut loader, loaded) = Loader::start(files);
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
+    let checks_for_updates = loaded.configuration.checks_for_updates;
     INPUT.set_trigger(loaded.configuration.trigger);
     if let Some(overlay) = &trail_look {
         overlay.set_look(loaded.configuration.trail);
@@ -113,19 +116,38 @@ fn start(language: Language) -> Result<()> {
         tray.settle();
         attempts = 1;
     }
+    // Last, so that it does not delay anything. It runs in a program of its own.
+    let waker = tray.waker();
+    let mut update = StartCheck::start(checks_for_updates, move || waker.wake());
 
     // It ends when the user quits, the window is closed or no more messages can be received.
     while let Ok(event) = tray.next_event(
         || MenuState {
             active: hook.is_some(),
             autostart: autostart.is_enabled(),
+            update_available: update.found().is_some(),
         },
         watch.as_ref().map(FolderWatch::handle),
     ) {
         match event {
             TrayEvent::Command(Command::Quit) | TrayEvent::Closed => break,
             TrayEvent::Command(Command::OpenSettings) => {
-                if let Err(error) = settings_process::open() {
+                if let Err(error) = settings_process::open(StartPage::Settings) {
+                    report(Failure::OpenSettings, &win32_error(error), language);
+                }
+            }
+            TrayEvent::Woken => {
+                if let Some(version) = update.take()
+                    && should_announce(loader.view().announced_update, version)
+                    && tray.announce(version)
+                {
+                    // If it cannot be saved, the next start tells the user once more.
+                    let change = SettingsChange::AnnouncedUpdate(version);
+                    let _ = save_note(folder.as_ref(), &loader, &change);
+                }
+            }
+            TrayEvent::Command(Command::ShowUpdate) => {
+                if let Err(error) = settings_process::open_in_front(StartPage::Update) {
                     report(Failure::OpenSettings, &win32_error(error), language);
                 }
             }
@@ -180,6 +202,9 @@ fn start(language: Language) -> Result<()> {
                 let unreadable = files.has_unreadable();
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
+                    if !loaded.configuration.checks_for_updates {
+                        update.stop();
+                    }
                     INPUT.set_trigger(loaded.configuration.trigger);
                     if let Some(overlay) = &trail_look {
                         overlay.set_look(loaded.configuration.trail);
@@ -248,13 +273,37 @@ fn read_files(folder: Option<&SettingsFolder>) -> Files {
 /// Writes `gesturesEnabled` for the running state `enabled`, into the file as it is now. Without
 /// a readable settings file there is nothing to write over.
 fn save_pause(folder: Option<&SettingsFolder>, loader: &Loader, enabled: bool) -> Result<()> {
+    let (folder, rewrite) = rewrite(folder, loader, &SettingsChange::GesturesEnabled(enabled))?;
+    folder.save(&rewrite).map_err(win32_error)
+}
+
+/// Writes something that Gesto keeps for itself. A broken file stays as it is, because only the
+/// user may decide to replace it.
+fn save_note(
+    folder: Option<&SettingsFolder>,
+    loader: &Loader,
+    change: &SettingsChange,
+) -> Result<()> {
+    let (folder, rewrite) = rewrite(folder, loader, change)?;
+    if rewrite.keep_invalid {
+        return Err(Error::from_hresult(E_FAIL));
+    }
+    folder.save(&rewrite).map_err(win32_error)
+}
+
+/// The settings file as it is now, with `change` applied, and the folder to save it in.
+fn rewrite<'a>(
+    folder: Option<&'a SettingsFolder>,
+    loader: &Loader,
+    change: &SettingsChange,
+) -> Result<(&'a SettingsFolder, Rewrite)> {
     let not_saved = || Error::from_hresult(E_FAIL);
     let folder = folder.ok_or_else(not_saved)?;
     let files = folder.read();
     let rewrite = loader
-        .edit(&files.settings, &SettingsChange::GesturesEnabled(enabled))
+        .edit(&files.settings, change)
         .map_err(|_| not_saved())?;
-    folder.save(&rewrite).map_err(win32_error)
+    Ok((folder, rewrite))
 }
 
 /// The Windows error of an I/O error that came from a Windows call, or a generic failure.
@@ -290,7 +339,10 @@ fn apply(
         Command::DisableAutostart => autostart
             .disable()
             .map_err(|error| (Failure::Autostart, error))?,
-        Command::Quit | Command::OpenSettings | Command::OpenSettingsFolder => {}
+        Command::Quit
+        | Command::OpenSettings
+        | Command::OpenSettingsFolder
+        | Command::ShowUpdate => {}
     }
     Ok(())
 }
@@ -343,7 +395,7 @@ impl Platform for Win32Platform {
     }
 
     fn open_gesto_settings(&mut self) -> std::result::Result<(), PlatformError> {
-        settings_process::open_in_front().map_err(|_| PlatformError)
+        settings_process::open_in_front(StartPage::Settings).map_err(|_| PlatformError)
     }
 
     fn replay_click(
@@ -398,6 +450,7 @@ fn report(failure: Failure, error: &Error, language: Language) {
 
 #[cfg(test)]
 mod tests {
+    use gesto_core::ReleaseVersion;
     use std::path::PathBuf;
 
     use windows::Win32::Foundation::ERROR_FILENAME_EXCED_RANGE;
@@ -457,5 +510,35 @@ mod tests {
         assert!(was_on);
         turned_off.expect("the entry is removed");
         assert!(!is_on);
+    }
+
+    #[test]
+    fn a_note_is_saved_but_never_replaces_a_broken_file() {
+        let path = std::env::temp_dir().join(format!("gesto-daemon-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("the temporary folder can be created");
+        let file = path.join("settings.json");
+        let folder = SettingsFolder::at(path.clone());
+        let change = SettingsChange::AnnouncedUpdate(ReleaseVersion::new(0, 3, 0));
+
+        let mut texts = Vec::new();
+        for text in ["{}", "{"] {
+            std::fs::write(&file, text).expect("the file is written");
+            let (loader, _) = Loader::start(folder.read());
+            let saved = save_note(Some(&folder), &loader, &change).is_ok();
+            texts.push((
+                saved,
+                std::fs::read_to_string(&file).expect("the file is there"),
+            ));
+        }
+        let _ = std::fs::remove_dir_all(&path);
+
+        assert_eq!(
+            texts,
+            [
+                (true, "{\"announcedUpdate\": \"0.3.0\"}".to_owned()),
+                (false, "{".to_owned())
+            ]
+        );
     }
 }

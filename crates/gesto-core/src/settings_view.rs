@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::ReleaseVersion;
 use crate::binding_layers::{Layered, file_profile, layered, offered};
 use crate::bundled::bundled_profiles;
 use crate::settings::{AppEntry, Settings};
@@ -29,6 +30,8 @@ pub struct SettingsView {
     pub hud_enabled: bool,
     /// Whether Gesto may ask GitHub for new versions.
     pub checks_for_updates: bool,
+    /// The newest version that the user was told about.
+    pub announced_update: Option<ReleaseVersion>,
     /// Built-in actions that trigger nothing, in every app.
     pub disabled_actions: Vec<GestureAction>,
     /// The global gestures, short ones first.
@@ -134,6 +137,7 @@ pub(crate) fn view(
         trail: settings.trail,
         hud_enabled: settings.hud_enabled,
         checks_for_updates: settings.checks_for_updates,
+        announced_update: settings.announced_update,
         disabled_actions: disabled.clone(),
         gestures: rows(layered(&start_set(), None, &settings.changes), disabled),
         user_shortcuts: settings

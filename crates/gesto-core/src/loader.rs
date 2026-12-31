@@ -69,6 +69,8 @@ pub struct Configuration {
     pub engine: EngineConfiguration,
     /// `false` while the user has paused gestures.
     pub gestures_enabled: bool,
+    /// Whether Gesto may ask GitHub for new versions.
+    pub checks_for_updates: bool,
     /// The mouse button that starts a gesture.
     pub trigger: Trigger,
     /// How the trail of a stroke looks.
@@ -415,6 +417,7 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
             hud_enabled: settings.hud_enabled,
         },
         gestures_enabled: settings.gestures_enabled,
+        checks_for_updates: settings.checks_for_updates,
         trigger: settings.trigger,
         trail: settings.trail,
         block_rules: BlockRules::new(excluded_apps.clone(), sites),
@@ -1824,6 +1827,16 @@ mod tests {
                 "appProfiles[0].bindingOverrides".to_owned(),
                 "profile shortcut refers to no shortcut of the app's profile".to_owned()
             )]
+        );
+    }
+
+    #[test]
+    fn the_configuration_says_whether_to_check_for_updates() {
+        assert!(!load("{}").configuration.checks_for_updates);
+        assert!(
+            load(r#"{"checksForUpdates":true}"#)
+                .configuration
+                .checks_for_updates
         );
     }
 }

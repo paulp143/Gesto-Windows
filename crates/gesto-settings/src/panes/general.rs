@@ -1,6 +1,6 @@
 //! The page for pausing, the trigger and starting at login.
 
-use eframe::egui::{ComboBox, ScrollArea, Ui};
+use eframe::egui::{Align, ComboBox, ScrollArea, Ui};
 use gesto_core::{SettingsChange, Trigger, TriggerModifiers};
 
 use crate::app::Shared;
@@ -12,7 +12,10 @@ use crate::{glyph, texts};
 
 /// General settings.
 #[derive(Debug, Default)]
-pub struct GeneralPane {}
+pub struct GeneralPane {
+    /// The section about updates has to come into view.
+    scroll_to_update: bool,
+}
 
 impl GeneralPane {
     /// Creates the page.
@@ -27,9 +30,17 @@ impl GeneralPane {
             .show(ui, |ui| {
                 gestures(ui, shared);
                 login(ui, shared);
+                if std::mem::take(&mut self.scroll_to_update) {
+                    ui.scroll_to_cursor(Some(Align::TOP));
+                }
                 update::section(ui, shared);
                 note(ui, shared.palette, &texts::version());
             });
+    }
+
+    /// Scrolls to the section about updates when the page is drawn next.
+    pub fn show_update(&mut self) {
+        self.scroll_to_update = true;
     }
 
     /// The user went to another page.

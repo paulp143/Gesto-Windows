@@ -1,6 +1,8 @@
 //! What the tray icon offers and says. Free of Windows calls, so that it is tested on every
 //! platform. The texts are those of Gesto.
 
+use gesto_core::ReleaseVersion;
+
 /// The language of every text the user sees.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Language {
@@ -38,11 +40,15 @@ pub struct MenuState {
     pub active: bool,
     /// Gesto starts at login.
     pub autostart: bool,
+    /// There is a newer version.
+    pub update_available: bool,
 }
 
 /// What the user asked for. Each names the state to reach, so that a repeated one changes nothing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
+    /// Show the newer version in the settings window.
+    ShowUpdate,
     /// Stop recognizing gestures.
     Pause,
     /// Recognize gestures again.
@@ -71,7 +77,7 @@ pub struct MenuItem {
 }
 
 /// The entries from top to bottom.
-pub fn menu(state: MenuState, language: Language) -> [MenuItem; 5] {
+pub fn menu(state: MenuState, language: Language) -> Vec<MenuItem> {
     let (pause_text, pause_command) = if state.active {
         let text = language.pick("Gesten pausieren", "Pause Gestures");
         (text, Command::Pause)
@@ -89,7 +95,15 @@ pub fn menu(state: MenuState, language: Language) -> [MenuItem; 5] {
         checked,
         command,
     };
-    [
+    let mut items = Vec::new();
+    if state.update_available {
+        items.push(item(
+            language.pick("Update verfügbar…", "Update available…"),
+            false,
+            Command::ShowUpdate,
+        ));
+    }
+    items.extend([
         item(pause_text, false, pause_command),
         item(
             language.pick("Einstellungen…", "Settings…"),
@@ -111,7 +125,21 @@ pub fn menu(state: MenuState, language: Language) -> [MenuItem; 5] {
             false,
             Command::Quit,
         ),
-    ]
+    ]);
+    items
+}
+
+/// Title and text of the notification about a newer version.
+pub fn update_notification(version: ReleaseVersion, language: Language) -> (String, &'static str) {
+    let title = match language {
+        Language::German => format!("Gesto {version} ist verfügbar"),
+        Language::English => format!("Gesto {version} is available"),
+    };
+    let text = language.pick(
+        "Klicke hier, um die Einstellungen zu öffnen.",
+        "Click here to open the settings.",
+    );
+    (title, text)
 }
 
 /// The text shown when the pointer rests on the icon.
@@ -180,9 +208,38 @@ mod tests {
         active: bool,
         autostart: bool,
         language: Language,
-    ) -> [(&'static str, bool, Command); 5] {
-        menu(MenuState { active, autostart }, language)
+    ) -> Vec<(&'static str, bool, Command)> {
+        let state = MenuState {
+            active,
+            autostart,
+            update_available: false,
+        };
+        listed(state, language)
+    }
+
+    fn listed(state: MenuState, language: Language) -> Vec<(&'static str, bool, Command)> {
+        menu(state, language)
+            .into_iter()
             .map(|item| (item.text, item.checked, item.command))
+            .collect()
+    }
+
+    #[test]
+    fn an_update_comes_first_and_leaves_the_rest_alone() {
+        let state = MenuState {
+            active: true,
+            autostart: false,
+            update_available: true,
+        };
+        for (language, text) in [
+            (Language::German, "Update verfügbar…"),
+            (Language::English, "Update available…"),
+        ] {
+            let items = listed(state, language);
+
+            assert_eq!(items[0], (text, false, Command::ShowUpdate));
+            assert_eq!(items[1..], entries(true, false, language));
+        }
     }
 
     #[test]
@@ -370,5 +427,18 @@ mod tests {
             failure_text(Failure::Start, 5, Language::English),
             "Gesto could not start (error 0x00000005)."
         );
+    }
+
+    #[test]
+    fn the_notification_names_the_version_and_fits() {
+        let version = ReleaseVersion::new(0, 3, 0);
+        for language in [Language::German, Language::English] {
+            let (title, text) = update_notification(version, language);
+
+            assert!(title.contains("0.3.0"));
+            // The limits of the shell, including the terminating zero.
+            assert!(title.encode_utf16().count() < 64);
+            assert!(text.encode_utf16().count() < 256);
+        }
     }
 }

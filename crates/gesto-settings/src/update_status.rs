@@ -19,6 +19,13 @@ pub enum UpdateStatus {
 }
 
 impl UpdateStatus {
+    /// The status before the window has asked itself: what the background process `announced`.
+    pub fn known(announced: Option<ReleaseVersion>, running: ReleaseVersion) -> Self {
+        announced
+            .filter(|version| *version > running)
+            .map_or(Self::Idle, Self::Available)
+    }
+
     /// Whether the helper is at work.
     pub fn is_busy(self) -> bool {
         self == Self::Checking
@@ -69,5 +76,22 @@ mod tests {
     fn only_a_running_check_is_busy() {
         assert!(UpdateStatus::Checking.is_busy());
         assert!(!UpdateStatus::default().is_busy());
+    }
+
+    #[test]
+    fn what_the_background_process_found_is_shown() {
+        let running = ReleaseVersion::new(0, 2, 0);
+        let newer = ReleaseVersion::new(0, 3, 0);
+
+        assert_eq!(
+            UpdateStatus::known(Some(newer), running),
+            UpdateStatus::Available(newer)
+        );
+        // Installed in the meantime, or never found.
+        assert_eq!(
+            UpdateStatus::known(Some(running), running),
+            UpdateStatus::Idle
+        );
+        assert_eq!(UpdateStatus::known(None, running), UpdateStatus::Idle);
     }
 }

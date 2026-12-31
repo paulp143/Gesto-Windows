@@ -76,6 +76,6 @@ pub use trail_planner::{TrailFrame, TrailPlanner};
 pub use trigger::{Trigger, TriggerButton, TriggerModifiers};
 pub use update::{
     HttpAnswer, UpdateEvent, UpdateFailure, UpdateFlow, UpdateGoal, UpdateRequest, UpdateResult,
-    UpdateStep,
+    UpdateStep, should_announce,
 };
 pub use update_message::UpdateMessage;

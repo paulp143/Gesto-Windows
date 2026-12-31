@@ -247,6 +247,8 @@ else is sent.
 { "checksForUpdates": true }
 ```
 
+Gesto writes `announcedUpdate` itself: the newest version it has told you about, so that each version is announced once.
+
 ### Pause
 
 `gesturesEnabled` is `false` to pause gestures. The pause from the tray menu and the switch in the

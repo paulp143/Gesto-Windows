@@ -10,8 +10,8 @@ use crate::profile::{decode_gesture, decode_shortcut, trim, wrong_type};
 use crate::trail_look::decode_trail;
 use crate::{
     ActionChoice, BlockedApp, BlockedSite, BoundAction, CustomAction, Gesture, GestureAction,
-    LauncherApp, Problem, ProfileErrorReason, SystemFunction, TrailLook, Trigger, TriggerButton,
-    TriggerModifiers, UserShortcut, windows_effect,
+    LauncherApp, Problem, ProfileErrorReason, ReleaseVersion, SystemFunction, TrailLook, Trigger,
+    TriggerButton, TriggerModifiers, UserShortcut, windows_effect,
 };
 
 const FILE: &str = "settings.json";
@@ -51,6 +51,8 @@ pub(crate) struct Settings {
     pub(crate) hud_enabled: bool,
     /// Whether Gesto may ask GitHub for new versions.
     pub(crate) checks_for_updates: bool,
+    /// The newest version that the user was told about.
+    pub(crate) announced_update: Option<ReleaseVersion>,
     /// Built-in actions that trigger nothing, in every app.
     pub(crate) disabled_actions: Vec<GestureAction>,
     /// The changes of the global gestures. A gesture occurs once.
@@ -74,6 +76,7 @@ impl Default for Settings {
             trail: TrailLook::default(),
             hud_enabled: true,
             checks_for_updates: false,
+            announced_update: None,
             disabled_actions: Vec::new(),
             changes: Vec::new(),
             user_shortcuts: Vec::new(),
@@ -228,6 +231,7 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
             false,
             &mut problems,
         ),
+        announced_update: version(top.get("announcedUpdate"), "announcedUpdate", &mut problems),
         app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
         trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),
         blocked_apps: blocked_apps(top.get("disabledApps"), &mut problems),
@@ -543,6 +547,21 @@ fn direction_tolerance(value: Option<&Value>, problems: &mut Vec<Problem>) -> u3
             }
         },
     }
+}
+
+/// The version in `field`. `None` without one, and anything else is reported.
+fn version(
+    value: Option<&Value>,
+    field: &'static str,
+    problems: &mut Vec<Problem>,
+) -> Option<ReleaseVersion> {
+    let value = value.filter(|value| !value.is_null())?;
+    let version = value.as_str().and_then(ReleaseVersion::parse);
+    if version.is_none() {
+        let reason = format!("{field} must be a version such as 1.2.3");
+        problems.push(Problem::new(FILE, field, reason));
+    }
+    version
 }
 
 /// The switch `field`: a boolean. Anything else takes `default`.
@@ -1080,5 +1099,29 @@ mod tests {
 
         assert!(settings.blocked_sites.is_empty());
         assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn the_announced_update_is_a_version_or_nothing() {
+        let announced = |text: &str| decoded(text).announced_update;
+
+        assert_eq!(announced("{}"), None);
+        assert_eq!(announced(r#"{"announcedUpdate":null}"#), None);
+        assert_eq!(
+            announced(r#"{"announcedUpdate":"0.3.0"}"#),
+            Some(ReleaseVersion::new(0, 3, 0))
+        );
+        for text in [r#"{"announcedUpdate":3}"#, r#"{"announcedUpdate":"new"}"#] {
+            let (settings, problems) = decode_settings(text).expect("an object");
+            assert_eq!(settings.announced_update, None);
+            assert_eq!(
+                problems,
+                [Problem::new(
+                    FILE,
+                    "announcedUpdate",
+                    "announcedUpdate must be a version such as 1.2.3"
+                )]
+            );
+        }
     }
 }

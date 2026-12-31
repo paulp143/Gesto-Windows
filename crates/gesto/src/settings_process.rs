@@ -12,23 +12,29 @@ use windows::core::{HSTRING, PCWSTR, Result, h};
 
 use crate::foreground::app_of;
 use crate::keyboard;
+use crate::page_request;
 use crate::single_instance::SingleInstance;
+use crate::start_page::StartPage;
 
 /// The program with the settings window. It lies next to `gesto.exe`.
 pub const SETTINGS_PROGRAM: &str = "gesto-settings.exe";
 
-/// Starts the settings program. If its window is already open, that program brings it forward.
-pub fn open() -> io::Result<()> {
+/// Starts the settings program at `page`. If its window is already open, that program brings it
+/// forward.
+pub fn open(page: StartPage) -> io::Result<()> {
     // It goes on by itself, so nobody waits for it.
-    Command::new(program()?).spawn().map(drop)
+    Command::new(program()?)
+        .args(page.argument())
+        .spawn()
+        .map(drop)
 }
 
-/// Like [`open`], for a gesture. Windows lets a program in the background open its window only
-/// behind the others, unless it sent the last input and passes that right on.
-pub fn open_in_front() -> io::Result<()> {
+/// Like [`open`], for a gesture or a notification. Windows lets a program in the background open
+/// its window only behind the others, unless it sent the last input and passes that right on.
+pub fn open_in_front(page: StartPage) -> io::Result<()> {
     // The mask key does nothing by itself.
     keyboard::mask_menu();
-    let child = Command::new(program()?).spawn()?;
+    let child = Command::new(program()?).args(page.argument()).spawn()?;
     // SAFETY: Takes a plain process id. A refusal leaves the window behind the others, which is
     // all that can happen, so the result is not used.
     let _ = unsafe { AllowSetForegroundWindow(child.id()) };
@@ -41,11 +47,12 @@ fn program() -> io::Result<PathBuf> {
 }
 
 /// Claims to be the only settings program. `None` if another one runs. Its window, which has the
-/// title `title`, is then brought forward.
-pub fn claim(title: &str) -> Result<Option<SingleInstance>> {
+/// title `title`, then shows `page` and is brought forward.
+pub fn claim(title: &str, page: StartPage) -> Result<Option<SingleInstance>> {
     // installer/gesto.iss knows this name. After a change it needs the old one as well.
     let instance = SingleInstance::acquire(h!("Local\\Gesto.Settings.SingleInstance"))?;
     if instance.is_none() {
+        page_request::send(page);
         bring_forward(title);
     }
     Ok(instance)

@@ -15,11 +15,15 @@ use gesto::accent_color::accent_color;
 use gesto::autostart::Autostart;
 use gesto::file_dialog::choose_executable;
 use gesto::open_programs::{Program, open_programs, program_at};
+use gesto::page_request;
 use gesto::settings_folder::SettingsFolder;
 use gesto::settings_watch::SettingsWatch;
+use gesto::start_page::StartPage;
 use gesto::tray_menu::{Failure, Language, failure_text};
 use gesto::update_helper::UpdateHelper;
-use gesto_core::{SettingsChange, SettingsView, UpdateFailure, UpdateGoal, UpdateMessage};
+use gesto_core::{
+    ReleaseVersion, SettingsChange, SettingsView, UpdateFailure, UpdateGoal, UpdateMessage,
+};
 
 use crate::panes::appearance::AppearancePane;
 use crate::panes::apps::AppsPane;
@@ -37,8 +41,8 @@ use crate::{glyph, texts};
 /// How long to wait before a file that could not be read is tried again.
 const RETRY: Duration = Duration::from_millis(150);
 
-/// Opens the window and returns when it is closed.
-pub fn run(language: Language) -> eframe::Result {
+/// Opens the window at `page` and returns when it is closed.
+pub fn run(language: Language, page: StartPage) -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(texts::window_title(language))
         .with_inner_size([950.0, 600.0])
@@ -63,7 +67,7 @@ pub fn run(language: Language) -> eframe::Result {
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx)?;
             let store = Store::open(SettingsFolder::locate()?);
-            Ok(Box::new(App::new(language, &cc.egui_ctx, store)))
+            Ok(Box::new(App::new(language, &cc.egui_ctx, store, page)))
         }),
     )
 }
@@ -178,6 +182,8 @@ struct App {
     /// The running update helper and what it reports. Dropped together, so that nothing arrives
     /// from a helper that was cancelled.
     helper: Option<(UpdateHelper, Receiver<UpdateMessage>)>,
+    /// Places that another start of this program asks for.
+    asked: Receiver<StartPage>,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
     /// Shown above the page until the user closes it.
@@ -185,14 +191,21 @@ struct App {
 }
 
 impl App {
-    fn new(language: Language, ctx: &egui::Context, store: Store) -> Self {
+    fn new(language: Language, ctx: &egui::Context, store: Store, page: StartPage) -> Self {
         ctx.set_theme(egui::ThemePreference::System);
         let (light, dark) = palettes(ctx);
         // Set from the start: it closes the gap between reading the files and watching them, and
         // tries a file again that was locked.
         let changed = Arc::new(AtomicBool::new(true));
         let watch = watch_settings(&store, &changed, ctx);
-        Self {
+        let (sender, asked) = mpsc::channel();
+        let repaint = ctx.clone();
+        // Without it a second start only brings the window forward.
+        let _ = page_request::listen(move |page| {
+            let _ = sender.send(page);
+            repaint.request_repaint();
+        });
+        let mut app = Self {
             language,
             light,
             dark,
@@ -216,6 +229,23 @@ impl App {
             requests: Vec::new(),
             outcome: None,
             error: None,
+            asked,
+        };
+        app.open_page(page);
+        app
+    }
+
+    /// Shows the place that the start of the program asked for.
+    fn open_page(&mut self, page: StartPage) {
+        match page {
+            StartPage::Settings => {}
+            StartPage::Update => {
+                if self.tab != Tab::General {
+                    self.leave();
+                    self.tab = Tab::General;
+                }
+                self.general.show_update();
+            }
         }
     }
 
@@ -380,6 +410,10 @@ impl App {
         }
         if !self.update.is_busy() {
             self.helper = None;
+        }
+        if self.update == UpdateStatus::Idle {
+            let announced = self.store.view().announced_update;
+            self.update = UpdateStatus::known(announced, ReleaseVersion::RUNNING);
         }
     }
 
@@ -563,6 +597,9 @@ impl eframe::App for App {
         self.follow_the_files(ctx);
         self.take_choice();
         self.follow_the_helper();
+        if let Some(page) = self.asked.try_iter().last() {
+            self.open_page(page);
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
