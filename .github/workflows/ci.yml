@@ -184,6 +184,17 @@ jobs:
             fi
           done
 
+      # Without it Windows starts gesto-update.exe only as administrator, because of its name. The
+      # runners have these rights, so starting the program does not show this.
+      - name: Check that the programs ask for no administrator rights
+        run: |
+          for program in gesto gesto-settings gesto-update; do
+            if ! grep -aq 'requestedExecutionLevel level="asInvoker"' "target/release/$program.exe"; then
+              echo "::error::$program.exe has no manifest with asInvoker"
+              exit 1
+            fi
+          done
+
       - name: Report release binary sizes
         run: |
           for program in gesto gesto-settings gesto-update; do

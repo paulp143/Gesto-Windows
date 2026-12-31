@@ -1,4 +1,4 @@
-//! Embeds the icons and the version into Windows programs. It writes the compiled resource file
+//! Embeds the icons, the version and the manifest into Windows programs. It writes the compiled resource file
 //! (`.res`) itself, so that the build needs neither a resource compiler nor a dependency.
 
 use std::path::{Path, PathBuf};
@@ -18,12 +18,25 @@ const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 /// Resource type of the version information. Its only entry has the ID 1.
 const RT_VERSION: u16 = 16;
+/// Resource type of the manifest. Windows reads the entry with the ID 1 of a program.
+const RT_MANIFEST: u16 = 24;
+/// Says that the program runs with the rights of the user. Without it Windows guesses from names
+/// such as "update" that a program is an installer, and starts it only as administrator.
+const MANIFEST: &str = concat!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+    r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">"#,
+    r#"<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>"#,
+    r#"<requestedExecutionLevel level="asInvoker" uiAccess="false"/>"#,
+    r#"</requestedPrivileges></security></trustInfo></assembly>"#,
+);
 /// `MOVEABLE | DISCARDABLE`, as resource compilers set it for images.
 const IMAGE_FLAGS: u16 = 0x1010;
 /// `MOVEABLE | PURE | DISCARDABLE`, as resource compilers set it for groups.
 const GROUP_FLAGS: u16 = 0x1030;
 /// `MOVEABLE | PURE`, as resource compilers set it for version information.
 const VERSION_FLAGS: u16 = 0x0030;
+/// `MOVEABLE | PURE`, as resource compilers set it for a manifest.
+const MANIFEST_FLAGS: u16 = 0x0030;
 /// English (United States). Icons and version do not depend on the language.
 const LANGUAGE: u16 = 0x0409;
 /// Length of an entry header whose type and name are numbers.
@@ -61,6 +74,15 @@ fn main() -> Result<(), String> {
         VERSION_FLAGS,
         LANGUAGE,
         &version_information()?,
+    )?;
+
+    push_entry(
+        &mut resources,
+        RT_MANIFEST,
+        1,
+        MANIFEST_FLAGS,
+        LANGUAGE,
+        MANIFEST.as_bytes(),
     )?;
 
     let out = PathBuf::from(target("OUT_DIR")?).join("resources.res");
