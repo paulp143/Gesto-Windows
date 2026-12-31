@@ -149,9 +149,9 @@ texts! {
     tutorial: "Tutorial", "Tutorial";
     tutorial_hint: "Zeigt die Grundgesten und die Einstellungen.", "Shows the basic gestures and the settings.";
     tutorial_start: "Tutorial starten", "Start tutorial";
-    tutorial_gestures: "Grundgesten", "Basic gestures";
+    tutorial_welcome: "Willkommen bei Gesto", "Welcome to Gesto";
     tutorial_gestures_hint: "Halte den Auslöser, zeichne und lass los. Hier wird keine Aktion ausgeführt.", "Hold the trigger, draw and release. No action is carried out here.";
-    tutorial_solved: "Geschafft! Das sind die Grundgesten.", "Well done! Those are the basic gestures.";
+    tutorial_solved: "Geschafft! Klick auf „Weiter“.", "Well done! Click “Next”.";
     tutorial_click_first: "Klick zuerst in dieses Fenster.", "Click this window first.";
     tutorial_settings: "Einstellungen", "Settings";
     tutorial_settings_hint: "Alles lässt sich später ändern. Du öffnest die Einstellungen über das Symbol im Infobereich.", "You can change everything later. Open the settings from the icon in the notification area.";
@@ -539,38 +539,58 @@ pub enum AppQuestion {
     Unblock,
 }
 
-/// Which step of the tutorial this is, counted from 1.
-pub fn step(language: Language, number: usize, count: usize) -> String {
-    match language {
-        Language::German => format!("Schritt {number} von {count}"),
-        Language::English => format!("Step {number} of {count}"),
+/// What to draw in an exercise. Its picture stands next to it, so there are no arrow characters.
+pub fn exercise(language: Language, exercise: &Exercise) -> String {
+    match exercise {
+        Exercise::Direction(direction) => match direction {
+            Direction::Right => language.pick("Zeichne nach rechts", "Draw to the right"),
+            Direction::Left => language.pick("Zeichne nach links", "Draw to the left"),
+            Direction::Up => language.pick("Zeichne nach oben", "Draw up"),
+            Direction::Down => language.pick("Zeichne nach unten", "Draw down"),
+        }
+        .to_owned(),
+        Exercise::Action(action, gesture) => {
+            let name = built_in(language, *action);
+            let what = match language {
+                Language::German => format!("Zeichne „{name}“"),
+                Language::English => format!("Draw “{name}”"),
+            };
+            let words: Vec<&str> = gesture
+                .directions()
+                .iter()
+                .map(|direction| direction_word(language, *direction))
+                .collect();
+            // Said out, because two arrows are easily taken for two strokes.
+            if words.len() < 2 {
+                return what;
+            }
+            let words = words.join(language.pick(", dann ", ", then "));
+            match language {
+                Language::German => format!("{what}: in einem Zug {words}"),
+                Language::English => format!("{what}: {words}, in one stroke"),
+            }
+        }
     }
 }
 
-/// What to draw in an exercise.
-pub fn exercise(language: Language, exercise: &Exercise) -> String {
-    let what = match exercise {
-        Exercise::Direction(Direction::Right) => language
-            .pick("Zeichne nach rechts", "Draw to the right")
-            .to_owned(),
-        Exercise::Direction(Direction::Left) => language
-            .pick("Zeichne nach links", "Draw to the left")
-            .to_owned(),
-        Exercise::Direction(Direction::Up) => {
-            language.pick("Zeichne nach oben", "Draw up").to_owned()
-        }
-        Exercise::Direction(Direction::Down) => {
-            language.pick("Zeichne nach unten", "Draw down").to_owned()
-        }
-        Exercise::Action(action, _) => {
-            let name = built_in(language, *action);
-            match language {
-                Language::German => format!("Zeichne „{name}“"),
-                Language::English => format!("Draw “{name}”"),
-            }
-        }
-    };
-    format!("{what}: {}", arrows(&exercise.gesture()))
+/// The short name of an exercise in the list of all of them.
+pub fn exercise_name(language: Language, exercise: &Exercise) -> &'static str {
+    match exercise {
+        Exercise::Direction(Direction::Right) => language.pick("Nach rechts", "Right"),
+        Exercise::Direction(Direction::Left) => language.pick("Nach links", "Left"),
+        Exercise::Direction(Direction::Up) => language.pick("Nach oben", "Up"),
+        Exercise::Direction(Direction::Down) => language.pick("Nach unten", "Down"),
+        Exercise::Action(action, _) => built_in(language, *action),
+    }
+}
+
+fn direction_word(language: Language, direction: Direction) -> &'static str {
+    match direction {
+        Direction::Up => language.pick("hoch", "up"),
+        Direction::Down => language.pick("runter", "down"),
+        Direction::Left => language.pick("links", "left"),
+        Direction::Right => language.pick("rechts", "right"),
+    }
 }
 
 /// What an attempt at an exercise says. `None` if there is nothing to say.
@@ -771,8 +791,9 @@ mod tests {
     #[test]
     fn an_exercise_says_what_to_draw() {
         let right = Exercise::Direction(Direction::Right);
-        assert_eq!(exercise(Language::German, &right), "Zeichne nach rechts: →");
-        assert_eq!(exercise(Language::English, &right), "Draw to the right: →");
+        assert_eq!(exercise(Language::German, &right), "Zeichne nach rechts");
+        assert_eq!(exercise(Language::English, &right), "Draw to the right");
+        assert_eq!(exercise_name(Language::German, &right), "Nach rechts");
 
         let undo = Exercise::Action(
             GestureAction::Undo,
@@ -780,13 +801,17 @@ mod tests {
         );
         assert_eq!(
             exercise(Language::German, &undo),
-            "Zeichne „Rückgängig“: ↑ ←"
+            "Zeichne „Rückgängig“: in einem Zug hoch, dann links"
         );
-        assert_eq!(exercise(Language::English, &undo), "Draw “Undo”: ↑ ←");
+        assert_eq!(
+            exercise(Language::English, &undo),
+            "Draw “Undo”: up, then left, in one stroke"
+        );
+        assert_eq!(exercise_name(Language::English, &undo), "Undo");
 
         let back = Exercise::Action(GestureAction::Back, Gesture::new([Direction::Left]));
-        assert_eq!(exercise(Language::German, &back), "Zeichne „Zurück“: ←");
-        assert_eq!(exercise(Language::English, &back), "Draw “Back”: ←");
+        assert_eq!(exercise(Language::German, &back), "Zeichne „Zurück“");
+        assert_eq!(exercise(Language::English, &back), "Draw “Back”");
     }
 
     #[test]
@@ -801,11 +826,5 @@ mod tests {
             }
             assert_eq!(attempt(language, Attempt::Ignored), None);
         }
-    }
-
-    #[test]
-    fn steps_are_counted_from_one() {
-        assert_eq!(step(Language::German, 1, 2), "Schritt 1 von 2");
-        assert_eq!(step(Language::English, 2, 2), "Step 2 of 2");
     }
 }

@@ -64,6 +64,11 @@ pub fn icon(glyph: char, size: f32) -> RichText {
         .size(size)
 }
 
+/// The heavier cut, for text that is painted directly.
+pub fn semibold_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}
+
 /// Text in the heavier cut that headings use.
 pub fn semibold(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text)
@@ -110,6 +115,8 @@ pub struct Palette {
     pub control: Color32,
     /// Failures and deleting.
     pub error: Color32,
+    /// Something that worked.
+    pub success: Color32,
 }
 
 impl Palette {
@@ -139,6 +146,7 @@ impl Palette {
                 on_accent,
                 control: gray(62),
                 error: Color32::from_rgb(255, 105, 97),
+                success: Color32::from_rgb(94, 203, 94),
             }
         } else {
             Self {
@@ -154,6 +162,7 @@ impl Palette {
                 on_accent,
                 control: gray(230),
                 error: Color32::from_rgb(196, 43, 28),
+                success: Color32::from_rgb(26, 138, 46),
             }
         }
     }

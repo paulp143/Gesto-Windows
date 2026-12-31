@@ -4,7 +4,7 @@
 //! swallows the trigger before it reaches the window.
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Event, FontId, Modifiers, PointerButton, Pos2, Rect, Sense,
+    Color32, CornerRadius, Event, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape,
     Stroke, Ui, Vec2,
 };
 use gesto_core::{
@@ -12,9 +12,12 @@ use gesto_core::{
     TrailColor, TrailLook, Trigger, TriggerButton, TriggerModifiers,
 };
 
+use crate::motion::{TRAIL_HOLD, trail_opacity};
 use crate::style::Palette;
 
-const HEIGHT: f32 = 230.0;
+/// How far back along the stroke the direction of its tip is taken, so that a shaky last point
+/// does not turn the arrow.
+const TIP_REACH: f32 = 14.0;
 
 /// The field and its last stroke.
 pub struct PracticeField {
@@ -22,6 +25,8 @@ pub struct PracticeField {
     /// The button is down, and the press was in the field.
     drawing: bool,
     points: Vec<Pos2>,
+    /// When the button was released. The trail fades from then on.
+    released_at: Option<f64>,
 }
 
 impl PracticeField {
@@ -37,6 +42,7 @@ impl PracticeField {
             )),
             drawing: false,
             points: Vec::new(),
+            released_at: None,
         }
     }
 
@@ -45,39 +51,57 @@ impl PracticeField {
         self.tracker.handle(PointerEvent::Cancel);
         self.drawing = false;
         self.points.clear();
+        self.released_at = None;
     }
 
-    /// Draws the field, with `hint` in it. Gives a stroke once it ended.
+    /// Draws the field with `content` in it and the stroke on top. Gives a stroke once it ended.
     pub fn show(
         &mut self,
         ui: &mut Ui,
+        height: f32,
         trigger: Trigger,
         look: &TrailLook,
         palette: &Palette,
-        hint: &str,
+        content: impl FnOnce(&Painter, Rect),
     ) -> Option<StrokeOutcome> {
-        let size = Vec2::new(ui.available_width(), HEIGHT);
+        let size = Vec2::new(ui.available_width(), height);
         // It takes the clicks, so that nothing behind it does.
         let (area, _) = ui.allocate_exact_size(size, Sense::drag());
         let events = ui.input(|input| input.events.clone());
         let ended = self.take(&events, area, trigger);
 
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, CornerRadius::same(8), palette.control);
-        // Stays while the user draws, so that the trigger is always named. The stroke goes over it.
-        painter.text(
-            area.center_top() + Vec2::new(0.0, 14.0),
-            Align2::CENTER_TOP,
-            hint,
-            FontId::proportional(13.5),
-            palette.secondary,
-        );
+        painter.rect_filled(area, CornerRadius::same(14), palette.card);
+        content(&painter, area);
+        let now = ui.input(|input| input.time);
+        if ended.is_some() {
+            self.released_at = Some(now);
+        }
+        let mut opacity = 1.0;
+        if let Some(released_at) = self.released_at {
+            let age = now - released_at;
+            opacity = trail_opacity(age);
+            if opacity == 0.0 {
+                self.points.clear();
+                self.released_at = None;
+            } else if age < TRAIL_HOLD {
+                let wait = std::time::Duration::from_secs_f64(TRAIL_HOLD - age);
+                ui.ctx().request_repaint_after(wait);
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
         if !self.points.is_empty() {
             let color = match look.color {
                 TrailColor::Accent => palette.highlight,
                 TrailColor::Custom(Rgb { red, green, blue }) => Color32::from_rgb(red, green, blue),
             };
-            painter.line(self.points.clone(), Stroke::new(look.width as f32, color));
+            let stroke = Stroke::new(look.width as f32, color.gamma_multiply(opacity));
+            if look.arrow {
+                let size = (12.0 + 2.0 * stroke.width) * look.arrow_percent as f32 / 100.0;
+                arrow_tip(&painter, &self.points, size, stroke);
+            }
+            painter.line(self.points.clone(), stroke);
         }
         ended
     }
@@ -98,6 +122,7 @@ impl PracticeField {
                     && are_held(trigger.modifiers(), *modifiers) =>
                 {
                     self.drawing = true;
+                    self.released_at = None;
                     self.points = vec![*pos];
                     // Points of the window already contain the display scale.
                     self.tracker.handle(PointerEvent::Down {
@@ -133,6 +158,23 @@ impl PracticeField {
         }
         ended
     }
+}
+
+/// The arrow at the end of a stroke. A stroke that barely moved has none.
+fn arrow_tip(painter: &Painter, points: &[Pos2], size: f32, stroke: Stroke) {
+    let Some(&tip) = points.last() else {
+        return;
+    };
+    let Some(&before) = points
+        .iter()
+        .rev()
+        .find(|point| point.distance(tip) > TIP_REACH)
+    else {
+        return;
+    };
+    let back = (before - tip).angle();
+    let side = |turn: f32| tip + Vec2::angled(back + turn) * size;
+    painter.add(Shape::line(vec![side(0.6), tip, side(-0.6)], stroke));
 }
 
 fn point(pos: Pos2) -> GesturePoint {
