@@ -9,8 +9,8 @@ use crate::load_report::describe;
 use crate::profile::{decode_gesture, decode_shortcut, trim, wrong_type};
 use crate::trail_look::decode_trail;
 use crate::{
-    ActionChoice, BlockedApp, BoundAction, CustomAction, Gesture, GestureAction, LauncherApp,
-    Problem, ProfileErrorReason, SystemFunction, TrailLook, Trigger, TriggerButton,
+    ActionChoice, BlockedApp, BlockedSite, BoundAction, CustomAction, Gesture, GestureAction,
+    LauncherApp, Problem, ProfileErrorReason, SystemFunction, TrailLook, Trigger, TriggerButton,
     TriggerModifiers, UserShortcut, windows_effect,
 };
 
@@ -57,6 +57,8 @@ pub(crate) struct Settings {
     pub(crate) user_shortcuts: Vec<ShortcutEntry>,
     /// The apps in which gestures are off, also those that are paused. An app occurs once.
     pub(crate) blocked_apps: Vec<BlockedEntry>,
+    /// The websites on which gestures are off. A website occurs once.
+    pub(crate) blocked_sites: Vec<SiteEntry>,
     /// The app-specific changes. A bundle identifier occurs once.
     pub(crate) app_profiles: Vec<AppEntry>,
 }
@@ -73,6 +75,7 @@ impl Default for Settings {
             changes: Vec::new(),
             user_shortcuts: Vec::new(),
             blocked_apps: Vec::new(),
+            blocked_sites: Vec::new(),
             app_profiles: Vec::new(),
         }
     }
@@ -121,6 +124,13 @@ pub(crate) struct ShortcutEntry {
 pub(crate) struct BlockedEntry {
     pub(crate) position: Position,
     pub(crate) app: BlockedApp,
+}
+
+/// One entry of `disabledSites`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SiteEntry {
+    pub(crate) position: Position,
+    pub(crate) site: BlockedSite,
 }
 
 /// One entry of `appProfiles`: the changes of one app.
@@ -207,6 +217,7 @@ pub(crate) fn decode_settings(text: &str) -> Result<(Settings, Vec<Problem>), Pr
         app_profiles: app_profiles(top.get("appProfiles"), &shortcuts, &mut problems),
         trigger: gesture_trigger(top.get("gestureTrigger"), &mut problems),
         blocked_apps: blocked_apps(top.get("disabledApps"), &mut problems),
+        blocked_sites: blocked_sites(top.get("disabledSites"), &mut problems),
         user_shortcuts: shortcuts,
     };
     Ok((settings, problems))
@@ -672,6 +683,71 @@ fn decode_blocked_app(item: &Value) -> Result<BlockedApp, Fault> {
     })
 }
 
+/// The websites of `disabledSites`. Among the entries of a website, the first one counts.
+fn blocked_sites(value: Option<&Value>, problems: &mut Vec<Problem>) -> Vec<SiteEntry> {
+    let mut entries: Vec<SiteEntry> = Vec::new();
+    let Some(items) = array_field(value, "disabledSites", problems) else {
+        return entries;
+    };
+    for (index, item) in items.iter().enumerate() {
+        let place = format!("disabledSites[{index}]");
+        let site = match decode_blocked_site(item) {
+            Ok(site) => site,
+            Err(fault) => {
+                problems.push(Problem::new(FILE, place, fault.text()));
+                continue;
+            }
+        };
+        match entries.iter_mut().find(|entry| entry.site == site) {
+            Some(first) => {
+                first.position.repeats.push(index);
+                problems.push(Problem::new(
+                    FILE,
+                    place,
+                    "website is repeated, the first entry is kept",
+                ));
+            }
+            None => entries.push(SiteEntry {
+                position: Position::at(index),
+                site,
+            }),
+        }
+    }
+    entries
+}
+
+/// An entry of `disabledSites`: a host, or an object with a host. Gesto for macOS also knows links
+/// and paused entries. They are left out here, because blocking the whole website would be more
+/// than the user asked for.
+fn decode_blocked_site(item: &Value) -> Result<BlockedSite, Fault> {
+    let host = match item {
+        Value::String(host) => trim(host),
+        Value::Object(fields) => {
+            if fields
+                .get("path")
+                .is_some_and(|path| !is_whole_website(path))
+            {
+                return Err(Fault::Setting(
+                    "links are not supported on Windows, only whole websites",
+                ));
+            }
+            if fields.get("paused") == Some(&Value::Bool(true)) {
+                return Err(Fault::Setting(
+                    "paused websites are not supported on Windows",
+                ));
+            }
+            text_field(fields, "host")?
+        }
+        _ => return Err(Fault::Setting("entry is neither a text nor an object")),
+    };
+    BlockedSite::from_host(host).ok_or(Fault::Setting("website is not a valid host name"))
+}
+
+/// Whether the `path` of an entry leaves the whole website.
+fn is_whole_website(path: &Value) -> bool {
+    path.is_null() || matches!(path.as_str().map(trim), Some("" | "/"))
+}
+
 /// The entries of `appProfiles`. A repeated bundle identifier, ignoring case, keeps the first
 /// entry. An entry that cannot be used is reported and dropped.
 fn app_profiles(
@@ -887,5 +963,80 @@ mod tests {
 
         assert_eq!(settings.blocked_apps[0].app.name, None);
         assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn websites_know_their_position_and_their_repeats() {
+        let (settings, problems) = decode_settings(
+            r#"{"disabledSites": [5, "www.Figma.com", {"host": "example.org", "path": null}, "figma.com"]}"#,
+        )
+        .expect("an object");
+
+        let sites: Vec<(&str, usize, &[usize])> = settings
+            .blocked_sites
+            .iter()
+            .map(|entry| {
+                let position = &entry.position;
+                (
+                    entry.site.host(),
+                    position.index,
+                    position.repeats.as_slice(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            sites,
+            [("figma.com", 1, &[3][..]), ("example.org", 2, &[][..])]
+        );
+        let places: Vec<&str> = problems
+            .iter()
+            .map(|problem| problem.place.as_str())
+            .collect();
+        assert_eq!(places, ["disabledSites[0]", "disabledSites[3]"]);
+    }
+
+    #[test]
+    fn links_and_paused_websites_are_reported_and_never_widened() {
+        let (settings, problems) = decode_settings(
+            r#"{"disabledSites": [
+                {"host": "a.com", "path": "/docs"},
+                {"host": "b.com", "paused": true},
+                "c.com/docs",
+                "https://d.com",
+                {"path": "/"},
+                {"host": "e.com", "path": "/", "paused": false}
+            ]}"#,
+        )
+        .expect("an object");
+
+        let hosts: Vec<&str> = settings
+            .blocked_sites
+            .iter()
+            .map(|entry| entry.site.host())
+            .collect();
+        assert_eq!(hosts, ["e.com"]);
+        let reasons: Vec<&str> = problems
+            .iter()
+            .map(|problem| problem.reason.as_str())
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                "links are not supported on Windows, only whole websites",
+                "paused websites are not supported on Windows",
+                "website is not a valid host name",
+                "website is not a valid host name",
+                "host is missing",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_website_list_of_the_wrong_type_is_reported() {
+        let (settings, problems) =
+            decode_settings(r#"{"disabledSites": "figma.com"}"#).expect("an object");
+
+        assert!(settings.blocked_sites.is_empty());
+        assert_eq!(problems.len(), 1);
     }
 }

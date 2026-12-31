@@ -9,8 +9,8 @@ use crate::settings::{AppEntry, Change, NO_WINDOWS_SHORTCUT, Settings, decode_se
 use crate::settings_edit::{self, Refusal, SettingsChange};
 use crate::settings_view::{self, SettingsView};
 use crate::{
-    ActionBindings, ActionProfile, BoundAction, DecodedProfile, EngineConfiguration, LoadReport,
-    Problem, ProfileError, ProfileSection, RecognizerConfiguration, TrailLook, Trigger,
+    ActionBindings, ActionProfile, BlockRules, BoundAction, DecodedProfile, EngineConfiguration,
+    LoadReport, Problem, ProfileError, ProfileSection, RecognizerConfiguration, TrailLook, Trigger,
     decode_profile, start_set, windows_effect,
 };
 
@@ -75,6 +75,8 @@ pub struct Configuration {
     pub trail: TrailLook,
     /// The bundle identifiers, in lower case, of the apps in which gestures are off.
     pub excluded_apps: Vec<String>,
+    /// The apps and websites in which gestures are off.
+    pub block_rules: BlockRules,
 }
 
 /// The effective configuration and the report about it.
@@ -395,6 +397,17 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         defaults.boundary_tolerance(),
         defaults.maximum_directions(),
     );
+    let excluded_apps: Vec<String> = settings
+        .blocked_apps
+        .iter()
+        .filter(|entry| !entry.app.paused)
+        .map(|entry| entry.app.app.clone())
+        .collect();
+    let sites = settings
+        .blocked_sites
+        .iter()
+        .map(|entry| entry.site.clone())
+        .collect();
     Configuration {
         engine: EngineConfiguration {
             catalog,
@@ -404,12 +417,8 @@ fn configuration(settings: &Settings, user_profiles: Vec<ActionProfile>) -> Conf
         gestures_enabled: settings.gestures_enabled,
         trigger: settings.trigger,
         trail: settings.trail,
-        excluded_apps: settings
-            .blocked_apps
-            .iter()
-            .filter(|entry| !entry.app.paused)
-            .map(|entry| entry.app.app.clone())
-            .collect(),
+        block_rules: BlockRules::new(excluded_apps.clone(), sites),
+        excluded_apps,
     }
 }
 
@@ -1731,6 +1740,22 @@ mod tests {
 
         assert!(loaded.configuration.excluded_apps.is_empty());
         assert_eq!(loaded.report.problems().len(), 1);
+    }
+
+    #[test]
+    fn blocked_apps_and_websites_become_rules() {
+        let (loader, loaded) = Loader::start(text(
+            r#"{
+                "disabledApps": [{"bundleIdentifier": "Game.EXE"}],
+                "disabledSites": ["figma.com"]
+            }"#,
+        ));
+
+        let rules = &loaded.configuration.block_rules;
+        assert!(rules.blocks_app("game.exe"));
+        assert!(rules.needs_address("chrome.exe").is_some());
+        assert_eq!(loader.view().blocked_sites, ["figma.com"]);
+        assert!(load("{}").configuration.block_rules.is_empty());
     }
 
     #[test]
