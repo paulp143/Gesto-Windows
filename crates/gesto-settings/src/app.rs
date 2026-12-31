@@ -8,7 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align2, CornerRadius, Event, FontId, Frame, Margin, Pos2, Sense, Theme, Ui, Vec2,
+    self, Align2, CornerRadius, Event, FontId, Frame, Margin, OutputCommand, Pos2, Sense, Theme,
+    Ui, Vec2,
 };
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
@@ -549,6 +550,25 @@ impl App {
     }
 }
 
+/// Puts what a text field copied in this frame on the clipboard of Windows. The window library
+/// keeps it only for itself.
+fn pass_on_copied(ctx: &egui::Context) {
+    let copied = ctx.output(|output| {
+        output
+            .commands
+            .iter()
+            .rev()
+            .find_map(|command| match command {
+                OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+    });
+    if let Some(text) = copied {
+        // Nothing to do if another program holds the clipboard; the user can copy again.
+        let _ = gesto::clipboard::set_text(&text);
+    }
+}
+
 /// Whether Windows starts the Gesto in the folder of this program at login.
 fn starts_at_login() -> bool {
     Autostart::for_gesto().is_ok_and(|entry| entry.is_enabled())
@@ -694,6 +714,7 @@ impl eframe::App for App {
         // No picker is open that wanted it.
         self.chosen = None;
         self.carry_out(ui.ctx());
+        pass_on_copied(ui.ctx());
     }
 
     /// Saves what the user changed right before closing the window.

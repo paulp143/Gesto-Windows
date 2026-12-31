@@ -5,7 +5,7 @@ pub use gesto::action_texts::{arrow_of, arrows, bound, built_in};
 use gesto::tray_menu::Language;
 use gesto_core::{
     BoundAction, Gesture, GestureRow, KeyCombination, Refusal, RowState, ShortcutKey,
-    ShortcutProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
+    ShortcutProblem, SiteProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
 };
 
 /// Defines one function per text, so that a text without a translation does not compile.
@@ -133,6 +133,12 @@ texts! {
     delete_profile_text: "Die Gesten dieses Profils gehen verloren. In der App gelten danach wieder die globalen Gesten.", "The gestures of this profile are lost. The global gestures apply in the app again.";
     blocked_hint: "In gesperrten Apps erkennt Gesto keine Gesten. Der Auslöser geht dort direkt an die App. Ausgeschaltete Einträge bleiben in der Liste, sperren aber nichts.", "In blocked apps Gesto recognizes no gestures. The trigger goes straight to the app. Entries that are switched off stay in the list but block nothing.";
     no_blocked: "Keine gesperrten Apps.", "No blocked apps.";
+    sites: "Websites", "Websites";
+    sites_hint: "In Chrome, Edge, Firefox und Brave sind Gesten auf diesen Websites und ihren Subdomains aus. Gesto vergleicht die Adresse nur im Speicher und speichert sie nie.", "In Chrome, Edge, Firefox and Brave, gestures are off on these websites and their subdomains. Gesto compares the address only in memory and never saves it.";
+    no_sites: "Noch keine Website gesperrt.", "No website is blocked yet.";
+    site_example: "figma.com oder eine ganze Adresse", "figma.com or a full address";
+    add_site: "Website sperren", "Block website";
+    remove_site: "Website entfernen", "Remove website";
     unblock_text: "Gesto erkennt in dieser App danach wieder Gesten.", "Gesto recognizes gestures in this app again.";
 }
 
@@ -391,6 +397,18 @@ pub fn refusal(language: Language, refusal: &Refusal) -> String {
             "Dieser Programmname ist nicht gültig.",
             "This program name is not valid.",
         ),
+        Refusal::InvalidSite(SiteProblem::Empty) => language.pick(
+            "Gib eine Website ein, zum Beispiel figma.com.",
+            "Enter a website, for example figma.com.",
+        ),
+        Refusal::InvalidSite(SiteProblem::UnsupportedScheme) => language.pick(
+            "Nur Adressen mit http oder https gehen.",
+            "Only addresses with http or https work.",
+        ),
+        Refusal::InvalidSite(SiteProblem::NotAnAddress) => language.pick(
+            "Das ist keine gültige Adresse. Gib eine Website wie figma.com ein.",
+            "This is not a valid address. Enter a website such as figma.com.",
+        ),
         Refusal::AppSwitchedOff => language.pick(
             "Das Profil dieser App ist ausgeschaltet. Schalte es zuerst ein.",
             "The profile of this app is switched off. Switch it on first.",
@@ -564,5 +582,14 @@ mod tests {
     fn the_switch_says_what_github_sees() {
         assert!(update_check_hint(Language::German).contains("IP-Adresse"));
         assert!(update_check_hint(Language::English).contains("IP address"));
+    }
+
+    #[test]
+    fn a_refused_website_says_what_is_wrong() {
+        let text = |problem| refusal(Language::English, &Refusal::InvalidSite(problem));
+
+        assert!(text(SiteProblem::Empty).starts_with("Enter a website"));
+        assert!(text(SiteProblem::UnsupportedScheme).contains("https"));
+        assert!(text(SiteProblem::NotAnAddress).contains("not a valid address"));
     }
 }

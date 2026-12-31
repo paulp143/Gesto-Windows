@@ -1,9 +1,10 @@
-//! The page for the apps in which gestures are off.
+//! The page for the apps and websites in which gestures are off.
 
 use eframe::egui::{Button, ScrollArea, Ui};
 use gesto_core::SettingsChange;
 
 use crate::app::Shared;
+use crate::panes::sites::SitesSection;
 use crate::program_picker::{Picked, ProgramPicker};
 use crate::request::Request;
 use crate::texts::AppQuestion;
@@ -16,6 +17,7 @@ pub struct BlockedPane {
     picker: Option<ProgramPicker>,
     /// The app that the user is asked about.
     removing: Option<String>,
+    sites: SitesSection,
 }
 
 impl BlockedPane {
@@ -30,6 +32,7 @@ impl BlockedPane {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 self.list(ui, shared);
+                self.sites.show(ui, shared);
             });
         if let Some(picker) = &mut self.picker {
             match picker.show(ui.ctx(), shared) {
