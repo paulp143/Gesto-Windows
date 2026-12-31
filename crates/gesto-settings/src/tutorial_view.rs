@@ -5,11 +5,13 @@ use gesto::practice::Practice;
 use gesto_core::{Attempt, SettingsChange, SettingsView, Tutorial, TutorialStep};
 
 use crate::app::Shared;
+use crate::glyph;
+use crate::panes::update;
 use crate::practice_field::PracticeField;
 use crate::request::Request;
-use crate::style::semibold;
+use crate::style::{icon, semibold};
 use crate::texts;
-use crate::widgets::{card, main_button, note, trailing};
+use crate::widgets::{card, main_button, note, row, separator, trailing};
 
 const STEPS: usize = 2;
 
@@ -199,17 +201,47 @@ fn obstacle(ui: &mut Ui, shared: &mut Shared<'_>, text: &str, label: &str, reque
     }
 }
 
-/// The names of the pages.
-fn settings(ui: &mut Ui, shared: &Shared<'_>) {
-    card(ui, shared.palette, |ui| {
-        for title in [
-            texts::tab_general(shared.language),
-            texts::tab_appearance(shared.language),
-            texts::tab_gestures(shared.language),
-            texts::tab_apps(shared.language),
-            texts::tab_blocked(shared.language),
-        ] {
-            ui.label(title);
+/// What each page is for, and the switch for updates, which is off and hard to find otherwise.
+fn settings(ui: &mut Ui, shared: &mut Shared<'_>) {
+    let language = shared.language;
+    let palette = shared.palette;
+    let pages = [
+        (
+            glyph::GENERAL,
+            texts::tab_general(language),
+            texts::tour_general(language),
+        ),
+        (
+            glyph::APPEARANCE,
+            texts::tab_appearance(language),
+            texts::tour_appearance(language),
+        ),
+        (
+            glyph::GESTURES,
+            texts::tab_gestures(language),
+            texts::tour_gestures(language),
+        ),
+        (
+            glyph::APPS,
+            texts::tab_apps(language),
+            texts::tour_apps(language),
+        ),
+        (
+            glyph::BLOCKED,
+            texts::tab_blocked(language),
+            texts::tour_blocked(language),
+        ),
+    ];
+    card(ui, palette, |ui| {
+        for (place, (symbol, title, text)) in pages.into_iter().enumerate() {
+            if place > 0 {
+                separator(ui, palette);
+            }
+            row(ui, palette, title, Some(text), |ui| {
+                ui.label(icon(symbol, 18.0).color(palette.highlight));
+            });
         }
     });
+    ui.add_space(18.0);
+    update::section(ui, shared);
 }

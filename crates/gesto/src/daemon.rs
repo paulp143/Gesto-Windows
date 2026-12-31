@@ -8,8 +8,8 @@ use std::thread;
 
 use gesto_core::{
     Engine, EngineConfiguration, FileState, Files, GesturePoint, HudUpdate, KeyCombination,
-    LoadReport, Loader, Platform, PlatformError, PointerEvent, Rewrite, SettingsChange,
-    TriggerButton, TriggerModifiers, should_announce,
+    LoadReport, Loader, Platform, PlatformError, PointerEvent, ReleaseVersion, Rewrite,
+    SettingsChange, Startup, TriggerButton, TriggerModifiers, Welcome, should_announce, startup,
 };
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::HiDpi::{
@@ -78,6 +78,8 @@ fn start(language: Language) -> Result<()> {
     let files = read_files(folder.as_ref());
     let unreadable_at_start = files.has_unreadable();
     let (mut loader, loaded) = Loader::start(files);
+    // Asked before the report is written, because the report is what tells.
+    let is_first_start = folder.as_ref().is_some_and(SettingsFolder::is_first_start);
     write_report(folder.as_ref(), &loaded.report);
     let gestures_enabled = loaded.configuration.gestures_enabled;
     let checks_for_updates = loaded.configuration.checks_for_updates;
@@ -124,6 +126,10 @@ fn start(language: Language) -> Result<()> {
     // A settings file that could not be read at start may switch the check on later. It is then
     // checked once, at the first load that works.
     let mut update_check_pending = unreadable_at_start;
+
+    // Only now, so that the window finds a Gesto that runs.
+    let greeting = startup(is_first_start, &loader.view(), ReleaseVersion::RUNNING);
+    greet(folder.as_ref(), &loader, greeting);
 
     // It ends when the user quits, the window is closed or no more messages can be received.
     while let Ok(event) = tray.next_event(
@@ -300,6 +306,25 @@ fn save_note(
         return Err(Error::from_hresult(E_FAIL));
     }
     folder.save(&rewrite).map_err(win32_error)
+}
+
+/// Opens what a new user or an updated Gesto shows. If the version cannot be noted, nothing opens,
+/// because it would open again at every start.
+fn greet(folder: Option<&SettingsFolder>, loader: &Loader, startup: Startup) {
+    let page = match startup.welcome {
+        Welcome::Nothing => None,
+        Welcome::Tutorial => Some(StartPage::Tutorial),
+        Welcome::News => Some(StartPage::News),
+    };
+    if let Some(version) = startup.remember
+        && save_note(folder, loader, &SettingsChange::ReleaseNotesSeen(version)).is_err()
+    {
+        return;
+    }
+    if let Some(page) = page {
+        // Gestures work without the window, so a failure is not worth a message.
+        let _ = settings_process::open_in_front(page);
+    }
 }
 
 /// The settings file as it is now, with `change` applied, and the folder to save it in.
@@ -542,6 +567,9 @@ mod tests {
                 std::fs::read_to_string(&file).expect("the file is there"),
             ));
         }
+        std::fs::remove_file(&file).expect("the file is removed");
+        let (loader, _) = Loader::start(folder.read());
+        let is_created = save_note(Some(&folder), &loader, &change).is_ok() && file.exists();
         let _ = std::fs::remove_dir_all(&path);
 
         assert_eq!(
@@ -551,5 +579,7 @@ mod tests {
                 (false, "{".to_owned())
             ]
         );
+        assert!(is_created);
+        assert!(save_note(None, &loader, &change).is_err());
     }
 }

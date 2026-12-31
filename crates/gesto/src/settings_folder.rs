@@ -139,6 +139,13 @@ impl SettingsFolder {
     pub fn write_report(&self, report: &LoadReport) -> io::Result<()> {
         private_file::write(&self.path.join(REPORT_FILE), report.to_string().as_bytes())
     }
+
+    /// Whether Gesto has never run with this folder. Every version writes the load report at every
+    /// start, so ask before that.
+    pub fn is_first_start(&self) -> bool {
+        // An error other than a missing file does not make a new user.
+        matches!(self.path.join(REPORT_FILE).try_exists(), Ok(false))
+    }
 }
 
 fn read_file(path: &Path) -> FileState {
@@ -415,5 +422,21 @@ mod tests {
         folder.create().expect("the folder is created again");
 
         assert!(folder.path().is_dir());
+    }
+
+    #[test]
+    fn the_load_report_ends_the_first_start() {
+        let scratch = Scratch::new("first-start");
+        let folder = scratch.folder();
+        assert!(folder.is_first_start());
+
+        // Settings alone do not count: they may come from another PC.
+        fs::write(scratch.0.join(SETTINGS_FILE), "{}").expect("the file is written");
+        assert!(folder.is_first_start());
+
+        folder
+            .write_report(&LoadReport::default())
+            .expect("the report is written");
+        assert!(!folder.is_first_start());
     }
 }

@@ -32,6 +32,10 @@ pub struct SettingsView {
     pub checks_for_updates: bool,
     /// The newest version that the user was told about.
     pub announced_update: Option<ReleaseVersion>,
+    /// The last version whose notes the user has seen. `None` before 0.2.0.
+    pub release_notes_seen: Option<ReleaseVersion>,
+    /// Whether the user has finished or skipped the tutorial.
+    pub tutorial_finished: bool,
     /// Built-in actions that trigger nothing, in every app.
     pub disabled_actions: Vec<GestureAction>,
     /// The global gestures, short ones first.
@@ -138,6 +142,8 @@ pub(crate) fn view(
         hud_enabled: settings.hud_enabled,
         checks_for_updates: settings.checks_for_updates,
         announced_update: settings.announced_update,
+        release_notes_seen: settings.release_notes_seen,
+        tutorial_finished: settings.tutorial_finished,
         disabled_actions: disabled.clone(),
         gestures: rows(layered(&start_set(), None, &settings.changes), disabled),
         user_shortcuts: settings
@@ -476,5 +482,15 @@ mod tests {
 
         assert!(loader.view().file_is_usable);
         assert_eq!(loader.view().direction_tolerance, 20);
+    }
+
+    #[test]
+    fn a_faulty_note_of_gesto_counts_as_none() {
+        for value in [r#""0.2""#, "2", "null", r#""v0.2.0""#] {
+            let view = view_of(&format!(r#"{{"releaseNotesSeen": {value}}}"#));
+
+            assert_eq!(view.release_notes_seen, None, "{value}");
+        }
+        assert!(!view_of(r#"{"tutorialFinished": "yes"}"#).tutorial_finished);
     }
 }

@@ -36,6 +36,10 @@ texts! {
     tab_blocked: "Gesperrt", "Blocked";
     unusable_file: "settings.json ist beschädigt oder gesperrt. Du siehst den letzten gültigen Stand oder, wenn es keinen gibt, die Standardwerte. Ist die Datei beschädigt, ersetzt die nächste Änderung sie durch diesen Stand und hebt das Original als settings.json.invalid auf.", "settings.json is damaged or locked. You see the last valid settings or, if there are none, the defaults. If the file is damaged, the next change replaces it with these settings and keeps the original as settings.json.invalid.";
     close: "Schließen", "Close";
+    news: "Neuerungen", "What’s new";
+    notes_new: "Neu", "New";
+    notes_improved: "Verbessert", "Improved";
+    notes_fixed: "Behoben", "Fixed";
     reset: "Auf Standard zurücksetzen", "Reset to default";
     recognize: "Gesten erkennen", "Recognize gestures";
     recognize_hint: "Ausgeschaltet erkennt Gesto keine Gesten, und die Maustasten verhalten sich wie ohne Gesto.", "When off, Gesto recognizes no gestures, and the mouse buttons behave as without Gesto.";
@@ -152,6 +156,11 @@ texts! {
     tutorial_settings: "Einstellungen", "Settings";
     tutorial_settings_hint: "Alles lässt sich später ändern. Du öffnest die Einstellungen über das Symbol im Infobereich.", "You can change everything later. Open the settings from the icon in the notification area.";
     tutorial_skip: "Überspringen", "Skip";
+    tour_general: "Pausieren, Auslöser, Start bei der Anmeldung und Updates.", "Pausing, the trigger, launch at login and updates.";
+    tour_appearance: "Aussehen der Spur, Anzeige beim Zeichnen und Toleranz.", "The look of the trail, the display while drawing and the tolerance.";
+    tour_gestures: "Gesten für alle Apps und eigene Tastenkürzel.", "Gestures for all apps and your own shortcuts.";
+    tour_apps: "Eigene Gesten für einzelne Apps.", "Gestures of their own for single apps.";
+    tour_blocked: "Apps und Websites, in denen Gesto nichts tut.", "Apps and websites in which Gesto does nothing.";
     tutorial_next: "Weiter", "Next";
     tutorial_done: "Fertig", "Done";
     practice_paused: "Gesten sind pausiert. Schalte sie ein, um zu üben.", "Gestures are paused. Switch them on to practice.";

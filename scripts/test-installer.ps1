@@ -20,6 +20,7 @@ $UpdateFolder = Join-Path ([IO.Path]::GetTempPath()) 'Gesto-Update'
 $SettingsProgram = Join-Path $App 'gesto-settings.exe'
 $UpdateProgram = Join-Path $App 'gesto-update.exe'
 $Data = Join-Path $env:APPDATA 'Gesto'
+$settings = Join-Path $Data 'settings.json'
 $Menu = [Environment]::GetFolderPath('Programs')
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D9F3A73-9210-4A69-95AA-DEEAFCEF4F92}_is1'
@@ -30,6 +31,8 @@ $Command = '"{0}"' -f $Gesto
 Add-Type -Namespace Gesto -Name Native -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 public static extern IntPtr FindWindow(string className, string title);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 '@
 
 function Assert([bool] $Condition, [string] $Text) {
@@ -61,6 +64,20 @@ function Test-SettingsWindow { [Gesto.Native]::FindWindow('Window Class', 'Gesto
 function Start-Gesto {
     Start-Process $Gesto
     Wait-Until { Test-GestoWindow } 'Gesto runs'
+}
+function Close-Window([IntPtr] $Window) {
+    # WM_CLOSE
+    $null = [Gesto.Native]::PostMessage($Window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+function Stop-Gesto {
+    Close-Window ([Gesto.Native]::FindWindow('GestoTray', [NullString]::Value))
+    Wait-Until { -not (Get-Process gesto -ErrorAction Ignore) } 'Gesto has ended'
+}
+# Empty as long as the file or the field is missing, or the file is just being replaced.
+function Get-Setting([string] $Name) {
+    try { $file = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json } catch { return }
+    $field = $file.PSObject.Properties[$Name]
+    if ($field) { $field.Value }
 }
 
 # Runs setup the way gesto-update.exe does, only without any window.
@@ -97,6 +114,8 @@ try {
     Write-Host '--- first installation'
     # Setup pads its version texts with spaces.
     $version = (Get-Item $Setup).VersionInfo.ProductVersion.Trim()
+    # Settings hold the version with three numbers, Windows may show four.
+    $release = ([Version] $version).ToString(3)
     Assert ((Invoke-Program $Setup) -eq 0) 'the installation succeeds'
     $machine = @{ x64 = 0x8664; arm64 = 0xAA64 }[$Architecture]
     foreach ($program in $Gesto, $SettingsProgram, $UpdateProgram) {
@@ -114,10 +133,25 @@ try {
         # CreateShortcut would also accept a missing file.
         Assert ((Test-Path $link) -and $shell.CreateShortcut($link).TargetPath -eq $links[$name]) "the start menu has $name"
     }
+    Write-Host '--- the first start shows the tutorial once'
+    Start-Gesto
+    Wait-Until { Test-SettingsWindow } 'the tutorial opens'
+    Wait-Until { (Get-Setting 'releaseNotesSeen') -eq $release } 'the notes of this version count as seen'
+    Assert (-not (Get-Setting 'tutorialFinished')) 'the tutorial is not finished'
+    # Closing the window skips the tutorial.
+    Close-Window ([Gesto.Native]::FindWindow('Window Class', 'Gesto Settings'))
+    Wait-Until { -not (Get-Process gesto-settings -ErrorAction Ignore) } 'the settings window is closed'
+    Assert (Get-Setting 'tutorialFinished') 'the tutorial is finished'
+    Stop-Gesto
+    Start-Gesto
+    Start-Sleep -Seconds 3
+    Assert (-not (Test-SettingsWindow)) 'nothing opens at the second start'
+    Stop-Gesto
+
     Write-Host '--- update while both programs run, autostart off'
     $null = New-Item -ItemType Directory -Force $Data
-    $settings = Join-Path $Data 'settings.json'
-    Set-Content -LiteralPath $settings -Value '{"gesturesEnabled": true}' -NoNewline
+    $text = '{"gesturesEnabled": true, "releaseNotesSeen": "' + $release + '"}'
+    Set-Content -LiteralPath $settings -Value $text -NoNewline
     $old = [DateTime]::new(2001, 1, 1)
     foreach ($program in $Gesto, $SettingsProgram, $UpdateProgram) { (Get-Item $program).LastWriteTime = $old }
     Start-Gesto
@@ -133,7 +167,7 @@ try {
         Assert ((Get-Item $program).LastWriteTime -ne $old) "$program was replaced"
     }
     Assert ($null -eq (Get-Autostart)) 'autostart is still off'
-    Assert ((Get-Content -Raw $settings) -eq '{"gesturesEnabled": true}') 'the settings are unchanged'
+    Assert ((Get-Content -Raw $settings) -eq $text) 'the settings are unchanged'
 
     Assert ((Get-ItemProperty $UninstallKey).InstallLocation.TrimEnd('\') -eq $App) 'Windows knows the folder'
     Assert (-not (Get-Process gesto-update -ErrorAction Ignore)) 'an update by hand does not start the helper'
@@ -145,7 +179,7 @@ try {
     Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
     Wait-Until { -not (Test-Path $UpdateFolder) } 'the setup file is gone'
     Wait-Until { -not (Get-Process gesto-update -ErrorAction Ignore) } 'the helper has ended'
-    Assert ((Get-Content -Raw $settings) -eq '{"gesturesEnabled": true}') 'the settings are unchanged'
+    Assert ((Get-Content -Raw $settings) -eq $text) 'the settings are unchanged'
     Assert ($null -eq (Get-Autostart)) 'autostart is still off'
 
     Write-Host '--- the same without a running Gesto'

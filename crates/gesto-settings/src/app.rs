@@ -27,9 +27,10 @@ use gesto::update_helper::UpdateHelper;
 use gesto::web_page;
 use gesto_core::{
     LATEST_RELEASE_PAGE, ReleaseVersion, SettingsChange, SettingsView, UpdateFailure, UpdateGoal,
-    UpdateMessage,
+    UpdateMessage, seen_version,
 };
 
+use crate::news_view::NewsView;
 use crate::panes::appearance::AppearancePane;
 use crate::panes::apps::AppsPane;
 use crate::panes::blocked::BlockedPane;
@@ -203,6 +204,8 @@ struct App {
     gesto_awaited: Option<Instant>,
     /// Takes the place of the pages while it is open.
     tutorial: Option<TutorialView>,
+    /// What is new, after an update.
+    news: Option<NewsView>,
     /// Where an update stands.
     update: UpdateStatus,
     /// The update program while it runs. Dropping it cancels what it does.
@@ -254,6 +257,7 @@ impl App {
             gesto_runs: gesto_process::is_running(),
             gesto_awaited: None,
             tutorial: None,
+            news: None,
             requests: Vec::new(),
             outcome: None,
             error: None,
@@ -265,8 +269,16 @@ impl App {
 
     /// Shows the place that the start of the program asked for.
     fn open_page(&mut self, page: StartPage) {
+        // The tutorial may not come back once the update page is opened from its notice.
+        if page == StartPage::Update && self.tutorial.take().is_some() {
+            self.store.note(&SettingsChange::TutorialFinished);
+        }
         match page {
             StartPage::Settings => {}
+            StartPage::Tutorial => self.requests.push(Request::StartTutorial),
+            // The tutorial goes first. The news then wait for the next start.
+            StartPage::News if self.tutorial.is_none() => self.show_news(),
+            StartPage::News => {}
             StartPage::Update => {
                 if self.tab != Tab::General {
                     self.leave();
@@ -275,6 +287,22 @@ impl App {
                 self.general.show_update();
             }
         }
+    }
+
+    /// Shows what is new since the last version the user has seen, and remembers that. With a file
+    /// that cannot be used nothing is shown, because it could not be remembered.
+    fn show_news(&mut self) {
+        let view = self.store.view();
+        if !view.file_is_usable {
+            return;
+        }
+        let running = ReleaseVersion::RUNNING;
+        let seen = seen_version(view);
+        if seen >= running {
+            return;
+        }
+        self.news = NewsView::new(seen, running, self.language);
+        self.store.note(&SettingsChange::ReleaseNotesSeen(running));
     }
 
     fn sidebar(&mut self, ui: &mut Ui, palette: &Palette) {
@@ -334,6 +362,7 @@ impl App {
         update::question(&ui.ctx().clone(), &mut shared);
         if is_over {
             self.tutorial = None;
+            self.store.note(&SettingsChange::TutorialFinished);
             ui.ctx().request_repaint();
         }
     }
@@ -387,6 +416,7 @@ impl App {
                 Request::OpenReleasePage(version) => self.open_release_page(version),
                 Request::StartTutorial => {
                     self.leave();
+                    self.news = None;
                     self.tutorial = Some(TutorialView::new(self.store.view()));
                 }
                 Request::StartGesto => match gesto_process::start() {
@@ -769,6 +799,11 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(page)
             .show(ui, |ui| self.page(ui, &palette));
+        if let Some(news) = &self.news
+            && !news.show(ui.ctx(), &palette, self.language)
+        {
+            self.news = None;
+        }
         // No picker is open that wanted it.
         self.chosen = None;
         self.carry_out(ui.ctx());
@@ -783,6 +818,10 @@ impl eframe::App for App {
                 // The window is gone, so there is nowhere left to show a failure.
                 let _ = self.store.change(&change);
             }
+        }
+        // Closing the window skips the tutorial.
+        if self.tutorial.take().is_some() {
+            self.store.note(&SettingsChange::TutorialFinished);
         }
     }
 }
