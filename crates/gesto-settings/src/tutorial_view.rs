@@ -253,7 +253,8 @@ impl Content<'_> {
         let palette = self.palette;
         let side = (area.height() * 0.28).clamp(80.0, 120.0);
         let picture = Rect::from_center_size(
-            Pos2::new(area.center().x, area.top() + 18.0 + side / 2.0),
+            // Far enough down for the arrow of a gesture that ends at the top of its square.
+            Pos2::new(area.center().x, area.top() + 36.0 + side / 2.0),
             Vec2::splat(side),
         );
         let title = match self.tutorial.exercise() {
@@ -280,21 +281,24 @@ impl Content<'_> {
             painter.text(at, Align2::CENTER_TOP, text, font, color);
         };
         line(12.0, &title, semibold_font(17.0), palette.text);
-        line(
-            38.0,
-            self.hint,
-            FontId::proportional(13.0),
-            palette.secondary,
-        );
-        if let Some(last) = self.last
-            && let Some(text) = texts::attempt(self.language, last)
-        {
-            let color = if last == Attempt::Solved {
-                palette.success
-            } else {
-                palette.error
-            };
-            line(62.0, text, semibold_font(14.0), color);
+        // Once all is solved there is nothing left to draw or to judge.
+        if self.tutorial.exercise().is_some() {
+            line(
+                38.0,
+                self.hint,
+                FontId::proportional(13.0),
+                palette.secondary,
+            );
+            if let Some(last) = self.last
+                && let Some(text) = texts::attempt(self.language, last)
+            {
+                let color = if last == Attempt::Solved {
+                    palette.success
+                } else {
+                    palette.error
+                };
+                line(62.0, text, semibold_font(14.0), color);
+            }
         }
         self.paint_list(painter, area);
     }
