@@ -1,6 +1,9 @@
 //! Tells the input queue whether the app in front has gestures switched off.
 
 use std::cell::RefCell;
+use std::sync::Arc;
+
+use gesto_core::BlockRules;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -10,11 +13,19 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::daemon::INPUT;
 use crate::foreground;
+use crate::site_gate::SiteGate;
+use crate::site_watch::SiteWatch;
+
+/// Every change of the block goes through it, so that a late reading of an address cannot undo a
+/// newer decision.
+pub(crate) static GATE: SiteGate = SiteGate::new();
 
 thread_local! {
-    /// The apps in which gestures are off, by key. Thread-local, because the callback receives no
-    /// user data. The callback runs on the thread that installed the hook.
-    static EXCLUDED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Where gestures are off. Thread-local, because the callback receives no user data. The
+    /// callback runs on the thread that installed the hook.
+    static RULES: RefCell<Arc<BlockRules>> = RefCell::default();
+    /// Reads addresses while a browser is in front and websites are listed.
+    static SITES: RefCell<SiteWatch> = RefCell::default();
 }
 
 /// Watches the app in front while some apps are excluded. Only then is a hook installed.
@@ -29,15 +40,20 @@ impl ForegroundWatch {
         Self::default()
     }
 
-    /// Sets the excluded apps, by key, and checks the app in front at once. An empty list removes
-    /// the hook and lifts the block. If the hook cannot be installed, gestures stay on, which is the
+    /// Sets where gestures are off, and checks the app in front at once. Empty rules remove the
+    /// hook and lift the block. If the hook cannot be installed, gestures stay on, which is the
     /// same as an app that is not excluded.
-    pub fn set_excluded(&mut self, excluded: Vec<String>) {
-        let empty = excluded.is_empty();
-        EXCLUDED.with(|list| *list.borrow_mut() = excluded);
+    pub fn set_rules(&mut self, rules: BlockRules) {
+        let empty = rules.is_empty();
+        if !rules.has_sites() {
+            // Ends the reading thread as well.
+            SITES.set(SiteWatch::new());
+        }
+        RULES.set(Arc::new(rules));
         if empty {
             self.remove();
-            INPUT.set_blocked(false);
+            SITES.set(SiteWatch::new());
+            GATE.enter(&INPUT, false);
             return;
         }
         if self.hook.is_none() {
@@ -45,7 +61,8 @@ impl ForegroundWatch {
         }
         if self.hook.is_none() {
             // Without the hook no later change would lift a block, so there is none.
-            INPUT.set_blocked(false);
+            SITES.set(SiteWatch::new());
+            GATE.enter(&INPUT, false);
             return;
         }
         // SAFETY: Has no preconditions.
@@ -73,7 +90,8 @@ impl ForegroundWatch {
 impl Drop for ForegroundWatch {
     fn drop(&mut self) {
         self.remove();
-        INPUT.set_blocked(false);
+        SITES.set(SiteWatch::new());
+        GATE.enter(&INPUT, false);
     }
 }
 
@@ -108,43 +126,54 @@ unsafe extern "system" fn on_foreground(
     check(window);
 }
 
-/// Blocks the input queue if the app of `window` is excluded. An app that cannot be found is not.
+/// Decides about the window that is now in front. An app that cannot be found is not blocked. If a
+/// website may be, gestures are on until its address is read.
 fn check(window: HWND) {
-    let excluded = foreground::app_of(window)
-        .is_some_and(|app| EXCLUDED.with(|list| list.borrow().contains(&app)));
-    INPUT.set_blocked(excluded);
+    let rules = RULES.with_borrow(Arc::clone);
+    let app = foreground::app_of(window);
+    let blocked = app.as_deref().is_some_and(|app| rules.blocks_app(app));
+    let ticket = GATE.enter(&INPUT, blocked);
+    let browser = app.as_deref().and_then(|app| rules.needs_address(app));
+    SITES.with_borrow_mut(|sites| match (app, browser) {
+        (Some(app), Some(browser)) => sites.follow(window, app, browser, rules, ticket),
+        _ => sites.stop(),
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn game() -> BlockRules {
+        BlockRules::new(vec!["game.exe".to_owned()], Vec::new())
+    }
+
     #[test]
-    fn an_empty_list_installs_no_hook() {
+    fn empty_rules_install_no_hook() {
         let mut watch = ForegroundWatch::new();
 
-        watch.set_excluded(Vec::new());
+        watch.set_rules(BlockRules::default());
 
         assert!(!watch.is_installed());
     }
 
     #[test]
-    fn an_excluded_app_installs_the_hook_and_clearing_the_list_removes_it() {
+    fn an_excluded_app_installs_the_hook_and_clearing_the_rules_removes_it() {
         let mut watch = ForegroundWatch::new();
 
-        watch.set_excluded(vec!["game.exe".to_owned()]);
+        watch.set_rules(game());
         assert!(watch.is_installed());
 
-        watch.set_excluded(Vec::new());
+        watch.set_rules(BlockRules::default());
         assert!(!watch.is_installed());
     }
 
     #[test]
-    fn an_empty_list_lifts_a_block_and_does_not_block() {
+    fn empty_rules_lift_a_block_and_do_not_block() {
         let mut watch = ForegroundWatch::new();
         INPUT.set_blocked(true);
 
-        watch.set_excluded(Vec::new());
+        watch.set_rules(BlockRules::default());
 
         assert!(!INPUT.is_blocked());
     }
@@ -152,10 +181,19 @@ mod tests {
     #[test]
     fn removing_the_hook_reports_it_once() {
         let mut watch = ForegroundWatch::new();
-        watch.set_excluded(vec!["game.exe".to_owned()]);
+        watch.set_rules(game());
 
         assert!(watch.remove());
         assert!(!watch.remove());
         assert!(!watch.is_installed());
+    }
+
+    #[test]
+    fn rules_for_apps_alone_never_read_an_address() {
+        let mut watch = ForegroundWatch::new();
+
+        watch.set_rules(game());
+
+        assert!(!SITES.with_borrow(SiteWatch::is_installed));
     }
 }

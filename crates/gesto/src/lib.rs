@@ -4,6 +4,8 @@
 pub mod accent_color;
 pub mod action_texts;
 #[cfg(windows)]
+pub mod address_bar;
+#[cfg(windows)]
 pub mod autostart;
 #[cfg(windows)]
 pub mod daemon;
@@ -57,6 +59,9 @@ pub mod settings_process;
 pub mod settings_watch;
 #[cfg(windows)]
 pub mod single_instance;
+pub mod site_gate;
+#[cfg(windows)]
+pub mod site_watch;
 pub mod start_check;
 pub mod start_page;
 #[cfg(windows)]

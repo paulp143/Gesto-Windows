@@ -17,8 +17,17 @@ fn edit(text: &str, change: SettingsChange) -> Result<String, Refusal> {
         .map(|rewrite| rewrite.text)
 }
 
+/// The listed apps in which the configuration switches gestures off.
 fn blocked(text: &str) -> Vec<String> {
-    start(text).1.configuration.excluded_apps
+    let (loader, loaded) = start(text);
+    let rules = loaded.configuration.block_rules;
+    loader
+        .view()
+        .blocked_apps
+        .into_iter()
+        .map(|blocked| blocked.app)
+        .filter(|app| rules.blocks_app(app))
+        .collect()
 }
 
 fn block(app: &str, name: Option<&str>) -> SettingsChange {

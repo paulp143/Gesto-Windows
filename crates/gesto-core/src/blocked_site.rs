@@ -51,6 +51,25 @@ impl BlockedSite {
         Self::from_host(without_port(authority)).ok_or(SiteProblem::NotAnAddress)
     }
 
+    /// The website of an address that a browser shows. Browsers show blanks in the path as blanks,
+    /// so the path is cut away before the host is read. Text that a user enters goes through `parse`.
+    pub(crate) fn of_address(text: &str) -> Option<Self> {
+        let start = strip_web_scheme(text).map_or(0, |rest| text.len() - rest.len());
+        // Another scheme, such as `ftp://`, is no website. A "://" behind the host, in a path or a
+        // query, is only text.
+        if start == 0
+            && let Some((before, _)) = text.split_once("://")
+            && !before.contains(HOST_END)
+        {
+            return None;
+        }
+        let end = text[start..]
+            .find(HOST_END)
+            .map_or(text.len(), |offset| start + offset);
+        // The scheme stays, so that parse also drops a user name in front of the host.
+        Self::parse(&text[..end]).ok()
+    }
+
     /// The website with this host name or IP address, which must stand alone.
     pub(crate) fn from_host(host: &str) -> Option<Self> {
         if host.contains(':') {
@@ -98,6 +117,16 @@ impl BlockedSite {
             .strip_suffix(&self.0)
             .is_some_and(|before| before.is_empty() || before.ends_with('.'))
     }
+}
+
+/// `text` without `http://` or `https://`, whatever the case. `None` for any other text.
+fn strip_web_scheme(text: &str) -> Option<&str> {
+    ["https://", "http://"].into_iter().find_map(|scheme| {
+        let prefix = text.get(..scheme.len())?;
+        prefix
+            .eq_ignore_ascii_case(scheme)
+            .then(|| &text[scheme.len()..])
+    })
 }
 
 /// `text` up to the first of `ends`.
@@ -341,5 +370,16 @@ mod tests {
     fn a_label_of_more_than_63_characters_is_refused() {
         let long = format!("{}.de", "ü".repeat(64));
         assert_eq!(host(&long), Err(SiteProblem::NotAnAddress));
+    }
+
+    #[test]
+    fn user_input_with_blanks_in_its_path_is_refused() {
+        assert_eq!(host("figma.com/a b"), Err(SiteProblem::NotAnAddress));
+        assert_eq!(
+            BlockedSite::of_address("figma.com/a b")
+                .map(|site| site.host().to_owned())
+                .as_deref(),
+            Some("figma.com")
+        );
     }
 }
