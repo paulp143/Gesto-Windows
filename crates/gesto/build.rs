@@ -1,5 +1,6 @@
-//! Embeds the icons, the version and the manifest into Windows programs. It writes the compiled resource file
-//! (`.res`) itself, so that the build needs neither a resource compiler nor a dependency.
+//! Embeds the icons, the version and the manifest into Windows programs. It writes the compiled
+//! resource file (`.res`) itself, so that the build needs neither a resource compiler nor a
+//! dependency.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -37,7 +38,7 @@ const GROUP_FLAGS: u16 = 0x1030;
 const VERSION_FLAGS: u16 = 0x0030;
 /// `MOVEABLE | PURE`, as resource compilers set it for a manifest.
 const MANIFEST_FLAGS: u16 = 0x0030;
-/// English (United States). Icons and version do not depend on the language.
+/// English (United States). Icons, version and manifest do not depend on the language.
 const LANGUAGE: u16 = 0x0409;
 /// Length of an entry header whose type and name are numbers.
 const HEADER_SIZE: u32 = 32;
