@@ -28,6 +28,17 @@ pub fn create_folder(path: &Path) -> io::Result<()> {
     if path.is_dir() {
         return Ok(());
     }
+    create_owned_folder(path)
+}
+
+/// Makes the folder at `path`, which must not exist yet, with the same rights as `create_folder`.
+/// What is there already, a folder or a file, is an error, so that nothing is taken over.
+pub fn create_new_folder(path: &Path) -> io::Result<()> {
+    create_owned_folder(path)
+}
+
+/// Makes the folder at `path` for the user of this process only, without looking at what is there.
+fn create_owned_folder(path: &Path) -> io::Result<()> {
     let owner_only = OwnerOnly::new("OICI")?;
     let attributes = owner_only.attributes();
     let name = wide(path);
@@ -311,6 +322,15 @@ mod tests {
         create_folder(&folder).expect("an existing folder is accepted");
 
         assert_eq!(sddl_of(&folder), before);
+    }
+
+    #[test]
+    fn a_new_folder_refuses_an_existing_one() {
+        let scratch = Scratch::new("new-folder");
+        let folder = scratch.file("plain");
+        create_new_folder(&folder).expect("the folder is made");
+
+        assert!(create_new_folder(&folder).is_err());
     }
 
     #[test]

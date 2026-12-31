@@ -10,6 +10,8 @@ pub mod daemon;
 #[cfg(windows)]
 pub mod display;
 #[cfg(windows)]
+pub mod elevation;
+#[cfg(windows)]
 pub mod file_dialog;
 #[cfg(windows)]
 pub mod folder_watch;
@@ -26,6 +28,8 @@ pub mod hud_layout;
 pub mod hud_overlay;
 pub mod hud_text;
 pub mod input_queue;
+#[cfg(windows)]
+pub mod installation;
 #[cfg(windows)]
 pub mod keyboard;
 #[cfg(windows)]
@@ -71,3 +75,5 @@ pub mod tray_menu;
 #[cfg(windows)]
 pub mod ui_language;
 pub mod update_helper;
+#[cfg(windows)]
+pub mod web_page;

@@ -14,6 +14,7 @@ use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
 use gesto::autostart::Autostart;
 use gesto::file_dialog::choose_executable;
+use gesto::installation::is_installed;
 use gesto::open_programs::{Program, open_programs, program_at};
 use gesto::page_request;
 use gesto::settings_folder::SettingsFolder;
@@ -21,8 +22,10 @@ use gesto::settings_watch::SettingsWatch;
 use gesto::start_page::StartPage;
 use gesto::tray_menu::{Failure, Language, failure_text};
 use gesto::update_helper::UpdateHelper;
+use gesto::web_page;
 use gesto_core::{
-    ReleaseVersion, SettingsChange, SettingsView, UpdateFailure, UpdateGoal, UpdateMessage,
+    LATEST_RELEASE_PAGE, ReleaseVersion, SettingsChange, SettingsView, UpdateFailure, UpdateGoal,
+    UpdateMessage,
 };
 
 use crate::panes::appearance::AppearancePane;
@@ -30,6 +33,7 @@ use crate::panes::apps::AppsPane;
 use crate::panes::blocked::BlockedPane;
 use crate::panes::general::GeneralPane;
 use crate::panes::gestures::GesturesPane;
+use crate::panes::update;
 use crate::recorder;
 use crate::request::Request;
 use crate::store::{SaveError, Store};
@@ -100,8 +104,6 @@ pub struct Shared<'a> {
     pub view: &'a SettingsView,
     /// Whether Gesto starts at login.
     pub autostart: bool,
-    /// Where the update check stands.
-    pub update: &'a UpdateStatus,
     /// The programs with an open window, to choose an app from.
     pub programs: &'a [Program],
     /// The program from the file dialog, for one frame. An open picker takes it.
@@ -111,6 +113,10 @@ pub struct Shared<'a> {
     /// Outcome of the last change, for one frame. An open dialog takes it: `Ok` closes it, `Err`
     /// is its message. What nobody takes is shown above the page.
     pub outcome: &'a mut Option<Result<(), String>>,
+    /// Where an update stands.
+    pub update: &'a UpdateStatus,
+    /// Whether the setup installed this Gesto. Only then can an update replace it.
+    pub is_installed: bool,
 }
 
 /// The pages.
@@ -177,17 +183,20 @@ struct App {
     retry_at: Option<Instant>,
     /// Whether Gesto starts at login, as last read from Windows.
     autostart: bool,
-    /// Where the update check stands.
-    update: UpdateStatus,
-    /// The running update helper and what it reports. Dropped together, so that nothing arrives
-    /// from a helper that was cancelled.
-    helper: Option<(UpdateHelper, Receiver<UpdateMessage>)>,
     /// Places that another start of this program asks for.
     asked: Receiver<StartPage>,
     requests: Vec<Request>,
     outcome: Option<Result<(), String>>,
     /// Shown above the page until the user closes it.
     error: Option<String>,
+    /// Where an update stands.
+    update: UpdateStatus,
+    /// The update program while it runs. Dropping it cancels what it does.
+    helper: Option<UpdateHelper>,
+    /// What the update program said.
+    messages: Option<Receiver<UpdateMessage>>,
+    /// Whether the setup installed this Gesto.
+    is_installed: bool,
 }
 
 impl App {
@@ -226,6 +235,8 @@ impl App {
             autostart: false,
             update: UpdateStatus::Idle,
             helper: None,
+            messages: None,
+            is_installed: is_installed(),
             requests: Vec::new(),
             outcome: None,
             error: None,
@@ -283,6 +294,7 @@ impl App {
             view: self.store.view(),
             autostart: self.autostart,
             update: &self.update,
+            is_installed: self.is_installed,
             programs: &self.programs,
             chosen: &mut self.chosen,
             requests: &mut self.requests,
@@ -295,6 +307,7 @@ impl App {
             Tab::Apps => self.apps.show(ui, &mut shared),
             Tab::Blocked => self.blocked.show(ui, &mut shared),
         }
+        update::question(&ui.ctx().clone(), &mut shared);
     }
 
     /// Ends what the open page is in the middle of.
@@ -337,7 +350,13 @@ impl App {
                 }
                 Request::Autostart(enabled) => self.set_autostart(enabled),
                 Request::ChooseExecutable => self.choose_executable(ctx),
-                Request::CheckForUpdate => self.check_for_update(ctx),
+                Request::CheckForUpdate => {
+                    self.start_helper(UpdateGoal::Check, UpdateStatus::Checking, ctx);
+                }
+                Request::InstallUpdate(version) => self.install_update(version, ctx),
+                Request::ConfirmUpdate => self.confirm_update(),
+                Request::CancelUpdate => self.cancel_update(),
+                Request::OpenReleasePage(version) => self.open_release_page(version),
             }
             ctx.request_repaint();
         }
@@ -378,40 +397,90 @@ impl App {
         }
     }
 
-    /// Starts the update helper, unless it runs already or the user has switched it off.
-    fn check_for_update(&mut self, ctx: &egui::Context) {
-        if !self.store.view().checks_for_updates || self.update.is_busy() {
+    /// Starts the update program, unless the check is off.
+    fn start_helper(&mut self, goal: UpdateGoal, status: UpdateStatus, ctx: &egui::Context) {
+        self.cancel_update();
+        if !self.store.view().checks_for_updates {
             return;
         }
-        let ctx = ctx.clone();
         let (sender, messages) = mpsc::channel();
-        let started = UpdateHelper::start(UpdateGoal::Check, move |message| {
-            // Nobody receives it if the check was cancelled.
+        let ctx = ctx.clone();
+        let started = UpdateHelper::start(goal, move |message| {
+            // Nobody receives it once the user has cancelled.
             let _ = sender.send(message);
             ctx.request_repaint();
         });
-        (self.update, self.helper) = match started {
-            Ok(helper) => (UpdateStatus::Checking, Some((helper, messages))),
-            Err(_) => (UpdateStatus::Failed(UpdateFailure::Unexpected), None),
-        };
+        match started {
+            Ok(helper) => {
+                self.helper = Some(helper);
+                self.messages = Some(messages);
+                self.update = status;
+            }
+            Err(_) => self.update = UpdateStatus::Failed(UpdateFailure::CannotStart),
+        }
     }
 
-    /// Takes what the update helper reported. Switching update checks off ends it.
-    fn follow_the_helper(&mut self) {
-        if !self.store.view().checks_for_updates {
-            self.helper = None;
-            self.update = UpdateStatus::Idle;
-            return;
+    /// Installs `version`. The setup can only replace a Gesto that it installed itself.
+    fn install_update(&mut self, version: ReleaseVersion, ctx: &egui::Context) {
+        if self.is_installed {
+            let status = UpdateStatus::Downloading(version, 0);
+            self.start_helper(UpdateGoal::Install(version), status, ctx);
+        } else {
+            self.open_release_page(Some(version));
         }
-        if let Some((_, messages)) = &self.helper {
-            for message in messages.try_iter() {
-                self.update = self.update.after(message);
+    }
+
+    /// The user agreed. The setup soon closes this window.
+    fn confirm_update(&mut self) {
+        let confirmed = self
+            .helper
+            .as_mut()
+            .is_some_and(|helper| helper.confirm().is_ok());
+        if confirmed {
+            self.update = UpdateStatus::Installing;
+        } else {
+            self.cancel_update();
+            self.update = UpdateStatus::Failed(UpdateFailure::CannotStart);
+        }
+    }
+
+    /// Ends the update program and forgets what it still says.
+    fn cancel_update(&mut self) {
+        self.helper = None;
+        self.messages = None;
+        self.update = self.update.cancelled(self.store.view().checks_for_updates);
+    }
+
+    fn open_release_page(&mut self, version: Option<ReleaseVersion>) {
+        let page = version.map_or_else(|| LATEST_RELEASE_PAGE.to_owned(), ReleaseVersion::page);
+        if web_page::open(&page).is_err() {
+            self.error = Some(texts::update_page_failed(self.language).to_owned());
+        }
+    }
+
+    /// Takes what the update program said, and stops it if the check was switched off.
+    fn follow_the_update(&mut self) {
+        let is_starting = self.update == UpdateStatus::Installing;
+        if !self.store.view().checks_for_updates
+            && self.update != UpdateStatus::Idle
+            && !is_starting
+        {
+            self.cancel_update();
+        }
+        let messages: Vec<UpdateMessage> = self
+            .messages
+            .as_ref()
+            .map(|messages| messages.try_iter().collect())
+            .unwrap_or_default();
+        for message in messages {
+            self.update = self.update.after(message);
+            // It ends by itself after its result.
+            if let UpdateMessage::Result(_) = message {
+                self.helper = None;
+                self.messages = None;
             }
         }
-        if !self.update.is_busy() {
-            self.helper = None;
-        }
-        if self.update == UpdateStatus::Idle {
+        if self.update == UpdateStatus::Idle && self.store.view().checks_for_updates {
             let announced = self.store.view().announced_update;
             self.update = UpdateStatus::known(announced, ReleaseVersion::RUNNING);
         }
@@ -596,7 +665,7 @@ impl eframe::App for App {
         }
         self.follow_the_files(ctx);
         self.take_choice();
-        self.follow_the_helper();
+        self.follow_the_update();
         if let Some(page) = self.asked.try_iter().last() {
             self.open_page(page);
         }

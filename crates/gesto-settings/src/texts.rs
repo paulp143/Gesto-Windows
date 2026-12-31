@@ -4,8 +4,8 @@ use crate::update_status::UpdateStatus;
 pub use gesto::action_texts::{arrow_of, arrows, bound, built_in};
 use gesto::tray_menu::Language;
 use gesto_core::{
-    BoundAction, Gesture, GestureRow, KeyCombination, Refusal, ReleaseVersion, RowState,
-    ShortcutKey, ShortcutProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
+    BoundAction, Gesture, GestureRow, KeyCombination, Refusal, RowState, ShortcutKey,
+    ShortcutProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
 };
 
 /// Defines one function per text, so that a text without a translation does not compile.
@@ -44,10 +44,18 @@ texts! {
     trigger_alt_hint: "Manche Apps zeigen bei Alt die Tastenhinweise ihres Menüs. Strg oder Umschalt ist die sicherere Wahl.", "Some apps show the key hints of their menu on Alt. Ctrl or Shift is the safer choice.";
     login: "Anmeldung", "Login";
     launch_at_login: "Bei Anmeldung starten", "Launch at login";
-    updates: "Updates", "Updates";
-    check_for_updates: "Nach Updates suchen", "Check for updates";
-    check_for_updates_hint: "Beim Start und auf Knopfdruck fragt Gesto bei GitHub nach der neuesten Version. GitHub sieht dabei deine IP-Adresse und deine Gesto-Version. Sonst wird nichts gesendet.", "On launch and when you press the button, Gesto asks GitHub for the latest version. GitHub sees your IP address and your version of Gesto. Nothing else is sent.";
-    check_now: "Jetzt prüfen", "Check now";
+    update: "Updates", "Updates";
+    update_check: "Nach Updates suchen", "Check for updates";
+    update_check_hint: "Beim Start von Gesto und auf Knopfdruck fragt Gesto bei GitHub nach der neuesten Version. GitHub sieht dabei deine IP-Adresse und deine Gesto-Version. Geladen und installiert wird nur auf Klick.", "When Gesto starts and at the press of a button, Gesto asks GitHub for the latest version. GitHub sees your IP address and your version of Gesto. Downloads and installations need a click.";
+    update_check_now: "Jetzt prüfen", "Check now";
+    update_install: "Jetzt installieren", "Install now";
+    update_page: "Release-Seite öffnen", "Open release page";
+    update_page_failed: "Die Release-Seite konnte nicht geöffnet werden.", "The release page could not be opened.";
+    update_not_installed: "Dieses Gesto wurde nicht mit dem Setup installiert. Lade die neue Version von der Release-Seite.", "This Gesto was not installed with the setup. Download the new version from the release page.";
+    update_cancel: "Abbrechen", "Cancel";
+    update_restart_title: "Gesto jetzt aktualisieren?", "Update Gesto now?";
+    update_restart_text: "Gesto wird kurz beendet und startet in der neuen Version wieder. Dieses Fenster schließt sich. Deine Einstellungen bleiben.", "Gesto closes for a moment and starts again in the new version. This window closes. Your settings stay.";
+    update_restart: "Aktualisieren", "Update";
     key_control: "Strg", "Ctrl";
     key_shift: "Umschalt", "Shift";
     key_alt: "Alt", "Alt";
@@ -169,43 +177,72 @@ pub fn version() -> String {
     format!("Version {} · {page}/releases", env!("CARGO_PKG_VERSION"))
 }
 
-/// The line about the update check. `None` while there is nothing to say.
-pub fn update_status(language: Language, status: UpdateStatus) -> Option<String> {
-    let running = ReleaseVersion::RUNNING;
-    Some(match (status, language) {
-        (UpdateStatus::Idle, _) => return None,
-        (UpdateStatus::Checking, Language::German) => "Suche nach Updates …".to_owned(),
-        (UpdateStatus::Checking, Language::English) => "Checking for updates …".to_owned(),
-        (UpdateStatus::UpToDate, Language::German) => format!("Gesto ist aktuell ({running})."),
-        (UpdateStatus::UpToDate, Language::English) => format!("Gesto is up to date ({running})."),
-        (UpdateStatus::Available(version), Language::German) => {
-            format!("Gesto {version} ist verfügbar.")
-        }
-        (UpdateStatus::Available(version), Language::English) => {
-            format!("Gesto {version} is available.")
-        }
-        (UpdateStatus::Failed(failure), _) => update_failure(language, failure).to_owned(),
-    })
+/// Where an update stands.
+pub fn update_state(language: Language, status: UpdateStatus) -> String {
+    let german = language == Language::German;
+    match status {
+        UpdateStatus::Idle => language
+            .pick("Noch nicht geprüft", "Not checked yet")
+            .to_owned(),
+        UpdateStatus::Checking => language.pick("Prüft …", "Checking…").to_owned(),
+        UpdateStatus::UpToDate => language
+            .pick("Gesto ist aktuell", "Gesto is up to date")
+            .to_owned(),
+        UpdateStatus::Available(version) if german => format!("Version {version} ist verfügbar"),
+        UpdateStatus::Available(version) => format!("Version {version} is available"),
+        UpdateStatus::Downloading(version, _) if german => format!("Lädt Version {version} …"),
+        UpdateStatus::Downloading(version, _) => format!("Downloading version {version}…"),
+        UpdateStatus::Verifying(_) | UpdateStatus::Confirm(_) => language
+            .pick("Download wird geprüft …", "Checking the download…")
+            .to_owned(),
+        UpdateStatus::Installing => language
+            .pick("Update wird gestartet …", "Starting the update…")
+            .to_owned(),
+        UpdateStatus::Failed(failure) => update_failure(language, failure).to_owned(),
+    }
 }
 
-/// Why an update check failed.
-fn update_failure(language: Language, failure: UpdateFailure) -> &'static str {
+/// Why an update did not work.
+pub fn update_failure(language: Language, failure: UpdateFailure) -> &'static str {
     match failure {
-        UpdateFailure::Unreachable => language.pick(
-            "Keine Verbindung zu GitHub. Bitte später noch einmal versuchen.",
-            "No connection to GitHub. Please try again later.",
-        ),
+        UpdateFailure::Unreachable => {
+            language.pick("GitHub ist nicht erreichbar.", "GitHub cannot be reached.")
+        }
         UpdateFailure::RateLimited => language.pick(
-            "GitHub begrenzt gerade die Anfragen. Bitte später noch einmal versuchen.",
-            "GitHub is limiting requests right now. Please try again later.",
+            "GitHub nimmt gerade keine Anfragen mehr an. Versuch es später noch einmal.",
+            "GitHub takes no more requests right now. Try again later.",
         ),
         UpdateFailure::Unexpected => language.pick(
-            "Das hat nicht geklappt. Bitte später noch einmal versuchen.",
-            "That did not work. Please try again later.",
+            "GitHub hat unerwartet geantwortet.",
+            "GitHub gave an unexpected answer.",
         ),
         UpdateFailure::NoRelease => language.pick(
-            "Keine veröffentlichte Version gefunden.",
-            "No published version found.",
+            "Es gibt keine veröffentlichte Version.",
+            "There is no published version.",
+        ),
+        UpdateFailure::NoSetup => language.pick(
+            "Dieser Version fehlt die Signatur. Nichts wurde installiert. Versuch es später noch einmal.",
+            "This version has no signature. Nothing was installed. Try again later.",
+        ),
+        UpdateFailure::OtherVersion => language.pick(
+            "Inzwischen gibt es eine andere Version. Prüfe noch einmal.",
+            "There is a different version by now. Check again.",
+        ),
+        UpdateFailure::TooLarge => language.pick(
+            "Der Download ist größer als angekündigt. Nichts wurde installiert.",
+            "The download is larger than announced. Nothing was installed.",
+        ),
+        UpdateFailure::NotGenuine => language.pick(
+            "Die Signatur stimmt nicht. Nichts wurde installiert. Lade diese Version auch nicht von Hand.",
+            "The signature is wrong. Nothing was installed. Do not download this version by hand either.",
+        ),
+        UpdateFailure::Elevated => language.pick(
+            "Gesto läuft als Administrator. Starte es normal, um es zu aktualisieren.",
+            "Gesto runs as administrator. Start it normally to update it.",
+        ),
+        UpdateFailure::CannotStart => language.pick(
+            "Das Update konnte nicht gestartet werden.",
+            "The update could not be started.",
         ),
     }
 }
@@ -510,28 +547,22 @@ mod tests {
     }
 
     #[test]
-    fn the_update_status_names_versions_and_stays_silent_at_first() {
-        let version = ReleaseVersion::new(0, 3, 0);
+    fn the_state_of_an_update_names_the_version() {
+        let status = UpdateStatus::Available(gesto_core::ReleaseVersion::new(0, 3, 0));
 
-        assert_eq!(update_status(Language::German, UpdateStatus::Idle), None);
         assert_eq!(
-            update_status(Language::German, UpdateStatus::Available(version)).as_deref(),
-            Some("Gesto 0.3.0 ist verfügbar.")
+            update_state(Language::German, status),
+            "Version 0.3.0 ist verfügbar"
         );
         assert_eq!(
-            update_status(Language::English, UpdateStatus::UpToDate),
-            Some(format!(
-                "Gesto is up to date ({}).",
-                ReleaseVersion::RUNNING
-            ))
+            update_state(Language::English, status),
+            "Version 0.3.0 is available"
         );
-        for failure in [
-            UpdateFailure::Unreachable,
-            UpdateFailure::RateLimited,
-            UpdateFailure::Unexpected,
-            UpdateFailure::NoRelease,
-        ] {
-            assert!(update_status(Language::German, UpdateStatus::Failed(failure)).is_some());
-        }
+    }
+
+    #[test]
+    fn the_switch_says_what_github_sees() {
+        assert!(update_check_hint(Language::German).contains("IP-Adresse"));
+        assert!(update_check_hint(Language::English).contains("IP address"));
     }
 }

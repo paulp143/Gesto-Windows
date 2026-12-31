@@ -15,6 +15,8 @@ $ErrorActionPreference = 'Stop'
 $Setup = (Resolve-Path $Setup).Path
 $App = Join-Path $env:LOCALAPPDATA 'Programs\Gesto'
 $Gesto = Join-Path $App 'gesto.exe'
+# Where gesto-update.exe puts the setup file, see crates/gesto-update/src/setup.rs.
+$UpdateFolder = Join-Path ([IO.Path]::GetTempPath()) 'Gesto-Update'
 $SettingsProgram = Join-Path $App 'gesto-settings.exe'
 $UpdateProgram = Join-Path $App 'gesto-update.exe'
 $Data = Join-Path $env:APPDATA 'Gesto'
@@ -60,6 +62,15 @@ function Start-Gesto {
     Start-Process $Gesto
     Wait-Until { Test-GestoWindow } 'Gesto runs'
 }
+
+# Runs setup the way gesto-update.exe does, only without any window.
+function Invoke-Update {
+    $null = New-Item -ItemType Directory -Force $UpdateFolder
+    $copy = Join-Path $UpdateFolder (Split-Path $Setup -Leaf)
+    Copy-Item $Setup $copy
+    Invoke-Program $copy '/SP-', '/NOCANCEL', '/GestoUpdate=1'
+}
+
 function Get-Autostart {
     if (Test-Path $RunKey) { (Get-Item $RunKey).GetValue('Gesto') }
 }
@@ -124,6 +135,26 @@ try {
     Assert ($null -eq (Get-Autostart)) 'autostart is still off'
     Assert ((Get-Content -Raw $settings) -eq '{"gesturesEnabled": true}') 'the settings are unchanged'
 
+    Assert ((Get-ItemProperty $UninstallKey).InstallLocation.TrimEnd('\') -eq $App) 'Windows knows the folder'
+    Assert (-not (Get-Process gesto-update -ErrorAction Ignore)) 'an update by hand does not start the helper'
+
+    Write-Host '--- update as gesto-update.exe starts it'
+    $before = (Get-Process gesto).Id
+    Assert ((Invoke-Update) -eq 0) 'the update succeeds'
+    Wait-Until { Test-GestoWindow } 'Gesto runs again'
+    Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
+    Wait-Until { -not (Test-Path $UpdateFolder) } 'the setup file is gone'
+    Wait-Until { -not (Get-Process gesto-update -ErrorAction Ignore) } 'the helper has ended'
+    Assert ((Get-Content -Raw $settings) -eq '{"gesturesEnabled": true}') 'the settings are unchanged'
+    Assert ($null -eq (Get-Autostart)) 'autostart is still off'
+
+    Write-Host '--- the same without a running Gesto'
+    Stop-Process -Name gesto
+    Wait-Until { -not (Get-Process gesto -ErrorAction Ignore) } 'Gesto has ended'
+    Assert ((Invoke-Update) -eq 0) 'the update succeeds'
+    Wait-Until { Test-GestoWindow } 'Gesto runs'
+    Wait-Until { -not (Test-Path $UpdateFolder) } 'the setup file is gone'
+
     Write-Host '--- removal while Gesto runs, with an entry of somebody else'
     if (-not (Test-Path $RunKey)) { $null = New-Item $RunKey }
     $foreign = '"C:\Other\other.exe"'
@@ -156,6 +187,13 @@ try {
     Assert ((Invoke-Program $Setup) -eq 7) 'the update stops'
     Wait-Until { Test-GestoWindow } 'Gesto runs again after the failed update'
     Assert ((Get-Process gesto).Id -ne $before) 'it is a new process'
+    Assert ((Invoke-Update) -eq 7) 'the update of the helper stops as well'
+    Wait-Until { Test-GestoWindow } 'Gesto runs again after the failed update of the helper'
+    Wait-Until { -not (Test-Path $UpdateFolder) } 'the setup file is gone after the failure'
+    Wait-Until { [Gesto.Native]::FindWindow('#32770', 'Gesto') -ne [IntPtr]::Zero } 'the user is told'
+    # Nobody can answer the question here.
+    Stop-Process -Name gesto-update
+    Wait-Until { -not (Get-Process gesto-update -ErrorAction Ignore) } 'the helper has ended'
     $before = (Get-Process gesto).Id
     Assert ((Invoke-Program (Join-Path $App 'unins000.exe')) -ne 0) 'the removal stops'
     Wait-Until { Test-GestoWindow } 'Gesto runs again after the failed removal'

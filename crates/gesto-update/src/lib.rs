@@ -7,3 +7,7 @@ pub mod http;
 /// One run of the helper, from its command line to its one line of output.
 #[cfg(windows)]
 pub mod run;
+#[cfg(windows)]
+pub mod setup;
+#[cfg(windows)]
+pub mod signature;

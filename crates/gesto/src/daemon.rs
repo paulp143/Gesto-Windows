@@ -119,6 +119,9 @@ fn start(language: Language) -> Result<()> {
     // Last, so that it does not delay anything. It runs in a program of its own.
     let waker = tray.waker();
     let mut update = StartCheck::start(checks_for_updates, move || waker.wake());
+    // A settings file that could not be read at start may switch the check on later. It is then
+    // checked once, at the first load that works.
+    let mut update_check_pending = unreadable_at_start;
 
     // It ends when the user quits, the window is closed or no more messages can be received.
     while let Ok(event) = tray.next_event(
@@ -202,6 +205,11 @@ fn start(language: Language) -> Result<()> {
                 let unreadable = files.has_unreadable();
                 if let Some(loaded) = loader.load(files) {
                     write_report(folder.as_ref(), &loaded.report);
+                    if std::mem::take(&mut update_check_pending)
+                        && loaded.configuration.checks_for_updates
+                    {
+                        update = StartCheck::start(true, move || waker.wake());
+                    }
                     if !loaded.configuration.checks_for_updates {
                         update.stop();
                     }

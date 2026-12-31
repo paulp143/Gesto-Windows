@@ -1,67 +1,85 @@
-//! What the update helper tells the program that started it: one line of text per message.
+//! What the update program tells the program that started it: one line of text for each message.
 
 use std::fmt;
 
-use crate::{ReleaseVersion, UpdateFailure, UpdateResult};
+use crate::release_version::ReleaseVersion;
+use crate::update::{UpdateFailure, UpdateResult};
+
+/// The only line that the update program reads: the user agreed to close Gesto.
+pub const CONFIRM: &str = "confirm";
 
 /// One message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateMessage {
-    /// The helper is done, and this came of it.
+    /// So many percent of the setup file are here.
+    Progress(u8),
+    /// The signature is being checked.
+    Verifying,
+    /// Waits for [`CONFIRM`].
+    Confirm,
+    /// The last message.
     Result(UpdateResult),
 }
 
-impl UpdateMessage {
-    /// Reads a line. `None` for anything that is no message.
-    pub fn parse(line: &str) -> Option<Self> {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let result = match words.as_slice() {
-            ["result", "off"] => UpdateResult::Off,
-            ["result", "up-to-date"] => UpdateResult::UpToDate,
-            ["result", "available", version] => {
-                UpdateResult::Available(ReleaseVersion::parse(version)?)
-            }
-            ["result", "failed", name] => UpdateResult::Failed(failure(name)?),
-            _ => return None,
-        };
-        Some(Self::Result(result))
-    }
-}
+/// The failures with their names.
+const FAILURES: [(UpdateFailure, &str); 10] = [
+    (UpdateFailure::Unreachable, "unreachable"),
+    (UpdateFailure::RateLimited, "rate-limited"),
+    (UpdateFailure::Unexpected, "unexpected"),
+    (UpdateFailure::NoRelease, "no-release"),
+    (UpdateFailure::NoSetup, "no-setup"),
+    (UpdateFailure::OtherVersion, "other-version"),
+    (UpdateFailure::TooLarge, "too-large"),
+    (UpdateFailure::NotGenuine, "not-genuine"),
+    (UpdateFailure::Elevated, "elevated"),
+    (UpdateFailure::CannotStart, "cannot-start"),
+];
 
-/// One line, without the line break.
 impl fmt::Display for UpdateMessage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self::Result(result) = self;
-        match result {
-            UpdateResult::Off => write!(formatter, "result off"),
-            UpdateResult::UpToDate => write!(formatter, "result up-to-date"),
-            UpdateResult::Available(version) => write!(formatter, "result available {version}"),
-            UpdateResult::Failed(failure) => {
-                write!(formatter, "result failed {}", failure_name(*failure))
+        match self {
+            Self::Progress(percent) => write!(formatter, "progress {percent}"),
+            Self::Verifying => formatter.write_str("verifying"),
+            Self::Confirm => formatter.write_str("confirm"),
+            Self::Result(UpdateResult::Off) => formatter.write_str("result off"),
+            Self::Result(UpdateResult::UpToDate) => formatter.write_str("result up-to-date"),
+            Self::Result(UpdateResult::Available(version)) => {
+                write!(formatter, "result available {version}")
+            }
+            Self::Result(UpdateResult::Installing) => formatter.write_str("result installing"),
+            Self::Result(UpdateResult::Failed(failure)) => {
+                let name = FAILURES
+                    .iter()
+                    .find(|(known, _)| known == failure)
+                    .map_or("unexpected", |(_, name)| name);
+                write!(formatter, "result failed {name}")
             }
         }
     }
 }
 
-const FAILURES: [UpdateFailure; 4] = [
-    UpdateFailure::Unreachable,
-    UpdateFailure::RateLimited,
-    UpdateFailure::Unexpected,
-    UpdateFailure::NoRelease,
-];
-
-fn failure(name: &str) -> Option<UpdateFailure> {
-    FAILURES
-        .into_iter()
-        .find(|failure| failure_name(*failure) == name)
-}
-
-fn failure_name(failure: UpdateFailure) -> &'static str {
-    match failure {
-        UpdateFailure::Unreachable => "unreachable",
-        UpdateFailure::RateLimited => "rate-limited",
-        UpdateFailure::Unexpected => "unexpected",
-        UpdateFailure::NoRelease => "no-release",
+impl UpdateMessage {
+    /// Reads one line. `None` if it is not a message.
+    pub fn parse(line: &str) -> Option<Self> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        Some(match words.as_slice() {
+            ["progress", percent] => {
+                Self::Progress(percent.parse().ok().filter(|percent| *percent <= 100)?)
+            }
+            ["verifying"] => Self::Verifying,
+            ["confirm"] => Self::Confirm,
+            ["result", "off"] => Self::Result(UpdateResult::Off),
+            ["result", "up-to-date"] => Self::Result(UpdateResult::UpToDate),
+            ["result", "available", version] => {
+                Self::Result(UpdateResult::Available(ReleaseVersion::parse(version)?))
+            }
+            ["result", "installing"] => Self::Result(UpdateResult::Installing),
+            ["result", "failed", name] => {
+                let (failure, _) = FAILURES.iter().find(|(_, known)| known == name)?;
+                Self::Result(UpdateResult::Failed(*failure))
+            }
+            _ => return None,
+        })
     }
 }
 
@@ -70,41 +88,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_message_is_read_as_it_was_written() {
-        let results = [
-            UpdateResult::Off,
-            UpdateResult::UpToDate,
-            UpdateResult::Available(ReleaseVersion::new(0, 3, 0)),
-        ]
-        .into_iter()
-        .chain(FAILURES.map(UpdateResult::Failed));
-
-        for message in results.map(UpdateMessage::Result) {
+    fn every_message_survives_the_way_as_one_line() {
+        let mut messages = vec![
+            UpdateMessage::Progress(0),
+            UpdateMessage::Progress(100),
+            UpdateMessage::Verifying,
+            UpdateMessage::Confirm,
+            UpdateMessage::Result(UpdateResult::Off),
+            UpdateMessage::Result(UpdateResult::UpToDate),
+            UpdateMessage::Result(UpdateResult::Available(ReleaseVersion::new(0, 3, 0))),
+            UpdateMessage::Result(UpdateResult::Installing),
+        ];
+        messages.extend(
+            FAILURES.map(|(failure, _)| UpdateMessage::Result(UpdateResult::Failed(failure))),
+        );
+        for message in messages {
             let line = message.to_string();
             assert!(!line.contains('\n'));
             assert_eq!(UpdateMessage::parse(&line), Some(message), "{line}");
+            assert_eq!(UpdateMessage::parse(&format!("{line}\r\n")), Some(message));
         }
     }
 
     #[test]
-    fn a_windows_line_break_does_not_matter() {
-        assert_eq!(
-            UpdateMessage::parse("result up-to-date\r"),
-            Some(UpdateMessage::Result(UpdateResult::UpToDate))
-        );
+    fn failures_have_names_of_their_own() {
+        for (index, (failure, name)) in FAILURES.iter().enumerate() {
+            for (other, other_name) in &FAILURES[index + 1..] {
+                assert_ne!(failure, other);
+                assert_ne!(name, other_name);
+            }
+        }
     }
 
     #[test]
-    fn other_lines_are_no_message() {
+    fn anything_else_is_no_message() {
         for line in [
             "",
+            " ",
+            "progress",
+            "progress 101",
+            "progress -1",
+            "progress x",
+            "verifying now",
+            "off",
             "result",
             "result available",
-            "result available v0.3.0",
+            "result available 0.3",
             "result failed",
             "result failed badly",
-            "result off now",
-            "running 1 test",
+            "Confirm",
         ] {
             assert_eq!(UpdateMessage::parse(line), None, "{line}");
         }
