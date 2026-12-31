@@ -11,11 +11,13 @@ No administrator rights needed. More in the [installation guide](docs/installati
 
 ## Use
 
-Hold the right mouse button, draw, release. For example, left goes back and right goes forward. While you draw, Gesto shows the action and possible next gestures. The icon in the notification area opens the settings and pauses Gesto. Your settings are stored in [files](docs/settings.md) that you can also edit yourself.
+Hold the right mouse button, draw, release. For example, left goes back and right goes forward. While you draw, Gesto shows the action and possible next gestures. A short tutorial shows you how when you start Gesto for the first time. The icon in the notification area opens the settings and pauses Gesto. Your settings are stored in [files](docs/settings.md) that you can also edit yourself.
 
 ## Privacy
 
-Gesto collects no data and has no network access. What you draw and type is never stored, logged or transmitted. Only gestures and shortcuts that you set up yourself are saved, on your PC.
+Gesto collects no data. What you draw and type is never stored, logged or transmitted. Only gestures, shortcuts and settings that you set up yourself are saved, on your PC. If you block websites, Gesto reads the address bar of your browser and compares it in memory only.
+
+Gesto uses the network only if you turn on the update check, which is off by default. It then asks GitHub for the latest version at every start and when you press **Check now**. It downloads a new version only when you press **Install now**. GitHub sees your IP address; nothing else about you or your PC is sent, only the version of Gesto.
 
 ## More
 

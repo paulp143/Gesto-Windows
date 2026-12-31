@@ -25,6 +25,11 @@ Installierte Versionen können sich nicht mehr selbst aktualisieren, denn sie ke
 2. Prüfen, ob ein fremdes Release oder eine ausgetauschte Datei auf der Release-Seite liegt. Der Schlüssel allein genügt für einen Angriff nicht, die Datei muss auch dort erscheinen.
 3. Neuen Schlüssel erzeugen und eine Version damit veröffentlichen. Signiert man genau diese Version noch einmal mit dem alten Schlüssel, aktualisieren sich installierte Versionen selbst und kennen danach nur noch den neuen. Ob das vertretbar ist, hängt vom Vorfall ab.
 
+## Grenzen
+
+- Der Helfer folgt bei der Abfrage keiner Weiterleitung. Wird das Repo umbenannt oder verschoben, finden installierte Versionen keine Updates mehr.
+- Wer Zugriff auf die Releases hat, kann eine ältere, aber echte Zwischenversion als neueste ausgeben. Die Signatur zeigt, dass das Setup von uns stammt, nicht, dass es die neueste Version ist.
+
 ## Von Hand prüfen
 
 Im Ordner des Repos, mit Setup und `.sig` im selben Ordner:

@@ -1,5 +1,16 @@
 # Neuerungen in Gesto für Windows
 
+## 0.2.0
+
+### Neu
+- Gesten auf einzelnen Websites sperren, in Chrome, Edge, Firefox und Brave
+- Auf Wunsch meldet Gesto neue Versionen und installiert sie auf Klick. Die Prüfung ist standardmäßig aus
+- Ein kurzes Tutorial zeigt beim ersten Start die Grundgesten und die Einstellungen
+- Nach einem Update zeigt Gesto einmal, was neu ist
+
+### Verbessert
+- Im Einstellungsfenster lässt sich Text aus anderen Programmen einfügen
+
 ## 0.1.0
 
 ### Neu
