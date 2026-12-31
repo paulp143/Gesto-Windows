@@ -15,6 +15,7 @@ use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use gesto::accent_color::accent_color;
 use gesto::autostart::Autostart;
 use gesto::file_dialog::choose_executable;
+use gesto::gesto_process;
 use gesto::installation::is_installed;
 use gesto::open_programs::{Program, open_programs, program_at};
 use gesto::page_request;
@@ -39,12 +40,16 @@ use crate::recorder;
 use crate::request::Request;
 use crate::store::{SaveError, Store};
 use crate::style::{self, Palette, icon_font, install_fonts, program_icon};
+use crate::tutorial_view::TutorialView;
 use crate::update_status::UpdateStatus;
 use crate::widgets::{icon_button, note};
 use crate::{glyph, texts};
 
 /// How long to wait before a file that could not be read is tried again.
 const RETRY: Duration = Duration::from_millis(150);
+/// How long a Gesto that was just started is waited for, and how often it is looked for.
+const GESTO_START: Duration = Duration::from_secs(5);
+const GESTO_LOOK: Duration = Duration::from_millis(200);
 
 /// Opens the window at `page` and returns when it is closed.
 pub fn run(language: Language, page: StartPage) -> eframe::Result {
@@ -105,6 +110,8 @@ pub struct Shared<'a> {
     pub view: &'a SettingsView,
     /// Whether Gesto starts at login.
     pub autostart: bool,
+    /// Whether the background process runs.
+    pub gesto_runs: bool,
     /// The programs with an open window, to choose an app from.
     pub programs: &'a [Program],
     /// The program from the file dialog, for one frame. An open picker takes it.
@@ -190,6 +197,12 @@ struct App {
     outcome: Option<Result<(), String>>,
     /// Shown above the page until the user closes it.
     error: Option<String>,
+    /// Whether the background process runs, as last looked up.
+    gesto_runs: bool,
+    /// Until when a Gesto that was just started is waited for.
+    gesto_awaited: Option<Instant>,
+    /// Takes the place of the pages while it is open.
+    tutorial: Option<TutorialView>,
     /// Where an update stands.
     update: UpdateStatus,
     /// The update program while it runs. Dropping it cancels what it does.
@@ -238,6 +251,9 @@ impl App {
             helper: None,
             messages: None,
             is_installed: is_installed(),
+            gesto_runs: gesto_process::is_running(),
+            gesto_awaited: None,
+            tutorial: None,
             requests: Vec::new(),
             outcome: None,
             error: None,
@@ -296,19 +312,30 @@ impl App {
             autostart: self.autostart,
             update: &self.update,
             is_installed: self.is_installed,
+            gesto_runs: self.gesto_runs,
             programs: &self.programs,
             chosen: &mut self.chosen,
             requests: &mut self.requests,
             outcome: &mut self.outcome,
         };
-        match self.tab {
-            Tab::General => self.general.show(ui, &mut shared),
-            Tab::Appearance => self.appearance.show(ui, &mut shared),
-            Tab::Gestures => self.gestures.show(ui, &mut shared),
-            Tab::Apps => self.apps.show(ui, &mut shared),
-            Tab::Blocked => self.blocked.show(ui, &mut shared),
-        }
+        let is_over = if let Some(tutorial) = &mut self.tutorial {
+            !tutorial.show(ui, &mut shared)
+        } else {
+            match self.tab {
+                Tab::General => self.general.show(ui, &mut shared),
+                Tab::Appearance => self.appearance.show(ui, &mut shared),
+                Tab::Gestures => self.gestures.show(ui, &mut shared),
+                Tab::Apps => self.apps.show(ui, &mut shared),
+                Tab::Blocked => self.blocked.show(ui, &mut shared),
+            }
+            false
+        };
+        // Before the settings are written below, because `shared` borrows them.
         update::question(&ui.ctx().clone(), &mut shared);
+        if is_over {
+            self.tutorial = None;
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Ends what the open page is in the middle of.
@@ -358,6 +385,16 @@ impl App {
                 Request::ConfirmUpdate => self.confirm_update(),
                 Request::CancelUpdate => self.cancel_update(),
                 Request::OpenReleasePage(version) => self.open_release_page(version),
+                Request::StartTutorial => {
+                    self.leave();
+                    self.tutorial = Some(TutorialView::new(self.store.view()));
+                }
+                Request::StartGesto => match gesto_process::start() {
+                    Ok(()) => self.gesto_awaited = Some(Instant::now() + GESTO_START),
+                    Err(_) => {
+                        self.error = Some(texts::gesto_not_started(self.language).to_owned());
+                    }
+                },
             }
             ctx.request_repaint();
         }
@@ -487,6 +524,22 @@ impl App {
         }
     }
 
+    /// Looks for a Gesto that was just started, for a few seconds.
+    fn await_gesto(&mut self, ctx: &egui::Context) {
+        let Some(until) = self.gesto_awaited else {
+            return;
+        };
+        self.gesto_runs = gesto_process::is_running();
+        if self.gesto_runs {
+            self.gesto_awaited = None;
+        } else if Instant::now() >= until {
+            self.gesto_awaited = None;
+            self.error = Some(texts::gesto_not_started(self.language).to_owned());
+        } else {
+            ctx.request_repaint_after(GESTO_LOOK);
+        }
+    }
+
     /// Saves a change. The error is the message for the user.
     fn change(&mut self, change: &SettingsChange, ctx: &egui::Context) -> Result<(), String> {
         // A folder that was deleted is created again, and the old watch does not see it.
@@ -517,6 +570,7 @@ impl App {
             }
             self.keep_watching(ctx);
             self.autostart = starts_at_login();
+            self.gesto_runs = gesto_process::is_running();
         }
         if let Some(at) = self.retry_at {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
@@ -678,6 +732,7 @@ impl eframe::App for App {
         });
         if focused {
             (self.light, self.dark) = palettes(ctx);
+            self.gesto_runs = gesto_process::is_running();
             // The user may have opened the program that was missing from the list.
             self.read_programs();
             // In case the folder could not be watched in the meantime.
@@ -685,6 +740,7 @@ impl eframe::App for App {
         }
         self.follow_the_files(ctx);
         self.take_choice();
+        self.await_gesto(ctx);
         self.follow_the_update();
         if let Some(page) = self.asked.try_iter().last() {
             self.open_page(page);
@@ -696,15 +752,17 @@ impl eframe::App for App {
             Theme::Dark => self.dark,
             Theme::Light => self.light,
         };
-        let side = Frame::new()
-            .fill(palette.sidebar)
-            .inner_margin(Margin::same(10));
-        egui::Panel::left("pages")
-            .exact_size(200.0)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(side)
-            .show(ui, |ui| self.sidebar(ui, &palette));
+        if self.tutorial.is_none() {
+            let side = Frame::new()
+                .fill(palette.sidebar)
+                .inner_margin(Margin::same(10));
+            egui::Panel::left("pages")
+                .exact_size(200.0)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(side)
+                .show(ui, |ui| self.sidebar(ui, &palette));
+        }
         let page = Frame::new()
             .fill(palette.window)
             .inner_margin(Margin::symmetric(26, 20));

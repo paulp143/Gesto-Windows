@@ -3,9 +3,11 @@
 use crate::update_status::UpdateStatus;
 pub use gesto::action_texts::{arrow_of, arrows, bound, built_in};
 use gesto::tray_menu::Language;
+use gesto_core::{Attempt, Direction, Exercise};
 use gesto_core::{
     BoundAction, Gesture, GestureRow, KeyCombination, Refusal, RowState, ShortcutKey,
-    ShortcutProblem, SiteProblem, SpecialKey, TriggerButton, UpdateFailure, windows_shortcut,
+    ShortcutProblem, SiteProblem, SpecialKey, Trigger, TriggerButton, UpdateFailure,
+    windows_shortcut,
 };
 
 /// Defines one function per text, so that a text without a translation does not compile.
@@ -140,6 +142,23 @@ texts! {
     add_site: "Website sperren", "Block website";
     remove_site: "Website entfernen", "Remove website";
     unblock_text: "Gesto erkennt in dieser App danach wieder Gesten.", "Gesto recognizes gestures in this app again.";
+    tutorial: "Tutorial", "Tutorial";
+    tutorial_hint: "Zeigt die Grundgesten und die Einstellungen.", "Shows the basic gestures and the settings.";
+    tutorial_start: "Tutorial starten", "Start tutorial";
+    tutorial_gestures: "Grundgesten", "Basic gestures";
+    tutorial_gestures_hint: "Halte den Auslöser, zeichne und lass los. Hier wird keine Aktion ausgeführt.", "Hold the trigger, draw and release. No action is carried out here.";
+    tutorial_solved: "Geschafft! Das sind die Grundgesten.", "Well done! Those are the basic gestures.";
+    tutorial_click_first: "Klick zuerst in dieses Fenster.", "Click this window first.";
+    tutorial_settings: "Einstellungen", "Settings";
+    tutorial_settings_hint: "Alles lässt sich später ändern. Du öffnest die Einstellungen über das Symbol im Infobereich.", "You can change everything later. Open the settings from the icon in the notification area.";
+    tutorial_skip: "Überspringen", "Skip";
+    tutorial_next: "Weiter", "Next";
+    tutorial_done: "Fertig", "Done";
+    practice_paused: "Gesten sind pausiert. Schalte sie ein, um zu üben.", "Gestures are paused. Switch them on to practice.";
+    practice_resume: "Gesten einschalten", "Switch gestures on";
+    practice_not_running: "Gesto läuft nicht. Starte es, um zu üben.", "Gesto is not running. Start it to practice.";
+    practice_start: "Gesto starten", "Start Gesto";
+    gesto_not_started: "Gesto konnte nicht gestartet werden.", "Gesto could not be started.";
 }
 
 /// Shown when the window cannot open. `reason` comes from the system or the graphics library.
@@ -169,6 +188,35 @@ pub fn button(language: Language, button: TriggerButton) -> &'static str {
         TriggerButton::Middle => language.pick("Mausrad drücken", "Middle button"),
         TriggerButton::X1 => language.pick("Seitentaste zurück", "Back side button"),
         TriggerButton::X2 => language.pick("Seitentaste vor", "Forward side button"),
+    }
+}
+
+/// Says how to draw in the practice field.
+pub fn draw_with(language: Language, trigger: Trigger) -> String {
+    let held = trigger.modifiers();
+    let mut parts = Vec::new();
+    for (is_held, name) in [
+        (held.control, key_control(language)),
+        (held.alt, key_alt(language)),
+        (held.shift, key_shift(language)),
+    ] {
+        if is_held {
+            parts.push(name);
+        }
+    }
+    parts.push(field_button(language, trigger.button()));
+    let trigger = parts.join("+");
+    match language {
+        Language::German => format!("Hier zeichnen: {trigger} halten und ziehen"),
+        Language::English => format!("Draw here: hold {trigger} and drag"),
+    }
+}
+
+/// The name of a button in the sentence of the field. The wheel is not pressed, it is held.
+fn field_button(language: Language, which: TriggerButton) -> &'static str {
+    match which {
+        TriggerButton::Middle => language.pick("Mausrad", "Mouse wheel"),
+        other => button(language, other),
     }
 }
 
@@ -482,10 +530,64 @@ pub enum AppQuestion {
     Unblock,
 }
 
+/// Which step of the tutorial this is, counted from 1.
+pub fn step(language: Language, number: usize, count: usize) -> String {
+    match language {
+        Language::German => format!("Schritt {number} von {count}"),
+        Language::English => format!("Step {number} of {count}"),
+    }
+}
+
+/// What to draw in an exercise.
+pub fn exercise(language: Language, exercise: &Exercise) -> String {
+    let what = match exercise {
+        Exercise::Direction(Direction::Right) => language
+            .pick("Zeichne nach rechts", "Draw to the right")
+            .to_owned(),
+        Exercise::Direction(Direction::Left) => language
+            .pick("Zeichne nach links", "Draw to the left")
+            .to_owned(),
+        Exercise::Direction(Direction::Up) => {
+            language.pick("Zeichne nach oben", "Draw up").to_owned()
+        }
+        Exercise::Direction(Direction::Down) => {
+            language.pick("Zeichne nach unten", "Draw down").to_owned()
+        }
+        Exercise::Action(action, _) => {
+            let name = built_in(language, *action);
+            match language {
+                Language::German => format!("Zeichne „{name}“"),
+                Language::English => format!("Draw “{name}”"),
+            }
+        }
+    };
+    format!("{what}: {}", arrows(&exercise.gesture()))
+}
+
+/// What an attempt at an exercise says. `None` if there is nothing to say.
+pub fn attempt(language: Language, attempt: Attempt) -> Option<&'static str> {
+    match attempt {
+        Attempt::Solved => Some(language.pick("Richtig!", "Correct!")),
+        Attempt::Wrong => Some(language.pick(
+            "Das war eine andere Geste. Versuch es noch einmal.",
+            "That was another gesture. Try again.",
+        )),
+        Attempt::NoGesture => Some(language.pick(
+            "Das war nur ein Klick. Halte die Taste und zieh weiter.",
+            "That was only a click. Hold the button and drag further.",
+        )),
+        Attempt::TooManyDirections => Some(language.pick(
+            "Das waren zu viele Richtungen. Zeichne in einem kurzen Zug.",
+            "Those were too many directions. Draw one short stroke.",
+        )),
+        Attempt::Ignored => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gesto_core::GestureAction;
+    use gesto_core::{GestureAction, TriggerModifiers};
 
     #[test]
     fn no_text_is_blank_or_padded() {
@@ -591,5 +693,110 @@ mod tests {
         assert!(text(SiteProblem::Empty).starts_with("Enter a website"));
         assert!(text(SiteProblem::UnsupportedScheme).contains("https"));
         assert!(text(SiteProblem::NotAnAddress).contains("not a valid address"));
+    }
+
+    #[test]
+    fn the_field_names_the_trigger_with_its_keys() {
+        assert_eq!(
+            draw_with(Language::German, Trigger::default()),
+            "Hier zeichnen: Rechte Maustaste halten und ziehen"
+        );
+        let keys = TriggerModifiers {
+            control: true,
+            alt: true,
+            ..TriggerModifiers::default()
+        };
+        let trigger = Trigger::new(TriggerButton::Left, keys).expect("a valid trigger");
+        assert_eq!(
+            draw_with(Language::English, trigger),
+            "Draw here: hold Ctrl+Alt+Left button and drag"
+        );
+    }
+
+    #[test]
+    fn the_field_names_every_button_in_both_languages() {
+        // The left button needs a key, as in every trigger.
+        let control = TriggerModifiers {
+            control: true,
+            ..TriggerModifiers::default()
+        };
+        for (button, keys, german, english) in [
+            (
+                TriggerButton::Left,
+                control,
+                "Hier zeichnen: Strg+Linke Maustaste halten und ziehen",
+                "Draw here: hold Ctrl+Left button and drag",
+            ),
+            (
+                TriggerButton::Right,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Rechte Maustaste halten und ziehen",
+                "Draw here: hold Right button and drag",
+            ),
+            (
+                TriggerButton::Middle,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Mausrad halten und ziehen",
+                "Draw here: hold Mouse wheel and drag",
+            ),
+            (
+                TriggerButton::X1,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Seitentaste zurück halten und ziehen",
+                "Draw here: hold Back side button and drag",
+            ),
+            (
+                TriggerButton::X2,
+                TriggerModifiers::default(),
+                "Hier zeichnen: Seitentaste vor halten und ziehen",
+                "Draw here: hold Forward side button and drag",
+            ),
+        ] {
+            let trigger = Trigger::new(button, keys).expect("a valid trigger");
+
+            assert_eq!(draw_with(Language::German, trigger), german, "{button:?}");
+            assert_eq!(draw_with(Language::English, trigger), english, "{button:?}");
+        }
+    }
+
+    #[test]
+    fn an_exercise_says_what_to_draw() {
+        let right = Exercise::Direction(Direction::Right);
+        assert_eq!(exercise(Language::German, &right), "Zeichne nach rechts: →");
+        assert_eq!(exercise(Language::English, &right), "Draw to the right: →");
+
+        let undo = Exercise::Action(
+            GestureAction::Undo,
+            Gesture::new([Direction::Up, Direction::Left]),
+        );
+        assert_eq!(
+            exercise(Language::German, &undo),
+            "Zeichne „Rückgängig“: ↑ ←"
+        );
+        assert_eq!(exercise(Language::English, &undo), "Draw “Undo”: ↑ ←");
+
+        let back = Exercise::Action(GestureAction::Back, Gesture::new([Direction::Left]));
+        assert_eq!(exercise(Language::German, &back), "Zeichne „Zurück“: ←");
+        assert_eq!(exercise(Language::English, &back), "Draw “Back”: ←");
+    }
+
+    #[test]
+    fn every_failed_attempt_has_a_hint() {
+        for language in [Language::German, Language::English] {
+            for failed in [
+                Attempt::Wrong,
+                Attempt::NoGesture,
+                Attempt::TooManyDirections,
+            ] {
+                assert!(attempt(language, failed).is_some());
+            }
+            assert_eq!(attempt(language, Attempt::Ignored), None);
+        }
+    }
+
+    #[test]
+    fn steps_are_counted_from_one() {
+        assert_eq!(step(Language::German, 1, 2), "Schritt 1 von 2");
+        assert_eq!(step(Language::English, 2, 2), "Step 2 of 2");
     }
 }

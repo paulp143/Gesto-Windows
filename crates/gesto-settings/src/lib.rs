@@ -15,6 +15,8 @@ pub mod icon_file;
 #[cfg(windows)]
 pub mod panes;
 #[cfg(windows)]
+pub mod practice_field;
+#[cfg(windows)]
 pub mod program_picker;
 #[cfg(windows)]
 pub mod recorder;
@@ -27,6 +29,8 @@ pub mod store;
 pub mod style;
 pub mod texts;
 pub mod trigger_choice;
+#[cfg(windows)]
+pub mod tutorial_view;
 pub mod update_status;
 #[cfg(windows)]
 pub mod widgets;

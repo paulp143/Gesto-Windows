@@ -24,6 +24,8 @@ pub mod foreground;
 #[cfg(windows)]
 pub mod foreground_watch;
 #[cfg(windows)]
+pub mod gesto_process;
+#[cfg(windows)]
 pub mod hook;
 #[cfg(windows)]
 pub mod hud_canvas;
@@ -48,6 +50,8 @@ pub mod open_programs;
 #[cfg(windows)]
 pub mod page_request;
 pub mod pause;
+#[cfg(windows)]
+pub mod practice;
 #[cfg(windows)]
 pub mod private_file;
 pub mod retry;

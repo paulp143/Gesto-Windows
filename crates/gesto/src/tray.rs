@@ -35,11 +35,13 @@ use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 
 use gesto_core::ReleaseVersion;
 
+use crate::practice::practice_message;
 use crate::retry::Retry;
 use crate::tray_menu::{Command, Language, MenuState, menu, tooltip, update_notification};
 
 /// Name of the window class. `installer/gesto.iss` closes Gesto by it, also older versions.
-const CLASS_NAME: PCWSTR = w!("GestoTray");
+pub(crate) const CLASS_NAME: PCWSTR = w!("GestoTray");
+
 /// The shell tells an icon apart by its window and this number.
 const ICON_ID: u16 = 1;
 /// The message with which the shell reports events on the icon.
@@ -67,6 +69,10 @@ struct Signals {
     retry: Cell<bool>,
     /// Where the menu was asked for.
     menu: Cell<Option<(i32, i32)>>,
+    /// The message with which the settings window reports that the user practices there.
+    practice_message: u32,
+    /// The window from that message, 0 for none.
+    practice: Cell<Option<isize>>,
     /// The notification was clicked.
     notification: Cell<bool>,
     /// Another thread has something for the loop.
@@ -82,6 +88,8 @@ impl Signals {
             self.taskbar_created.set(true);
         } else if message == WM_TIMER && wparam.0 == RETRY_TIMER {
             self.retry.set(true);
+        } else if message == self.practice_message {
+            self.practice.set(Some(wparam.0 as isize));
         } else if message == WAKE {
             self.woken.set(true);
         } else if message == CALLBACK && lparam.0 as u32 & 0xFFFF == NIN_BALLOONUSERCLICK {
@@ -181,6 +189,9 @@ pub enum TrayEvent {
     FilesChanged,
     /// [`SETTLE`] has passed since the first change that asked for [`Tray::settle`].
     FilesSettled,
+    /// The user started or stopped practicing in this window, 0 for stopped. The number comes from
+    /// another process, so the caller checks it with [`crate::practice::reported`].
+    Practice(isize),
     /// The window was asked to close, so the loop ends.
     Closed,
     /// [`TrayWaker::wake`] was called from another thread.
@@ -197,6 +208,10 @@ impl Tray {
         let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
         // 0 is also the message that wakes the loop.
         if taskbar_created == 0 {
+            return Err(Error::from_thread());
+        }
+        let practice = practice_message();
+        if practice == 0 {
             return Err(Error::from_thread());
         }
         // SAFETY: Without a name it returns the handle of the running program.
@@ -228,6 +243,8 @@ impl Tray {
             menu: Cell::new(None),
             notification: Cell::new(false),
             woken: Cell::new(false),
+            practice_message: practice,
+            practice: Cell::new(None),
         });
         // SAFETY: The window is alive. The pointer stays valid as long as the window, because
         // the tray destroys the window before it releases the signals.
@@ -235,6 +252,9 @@ impl Tray {
         // Explorer does not run elevated, so its message would not reach Gesto if Gesto did.
         // SAFETY: The window is alive.
         let _ = unsafe { ChangeWindowMessageFilterEx(window, taskbar_created, MSGFLT_ALLOW, None) };
+        // The settings window does not run elevated either.
+        // SAFETY: The window is alive.
+        let _ = unsafe { ChangeWindowMessageFilterEx(window, practice, MSGFLT_ALLOW, None) };
         let mut tray = Self {
             window,
             language,
@@ -277,6 +297,9 @@ impl Tray {
             }
             if self.signals.retry.take() && self.retry.claim() {
                 self.try_icon();
+            }
+            if let Some(window) = self.signals.practice.take() {
+                return Ok(TrayEvent::Practice(window));
             }
             if self.signals.notification.take() {
                 return Ok(TrayEvent::Command(Command::ShowUpdate));
@@ -337,7 +360,10 @@ impl Tray {
             match self.next_event(&state, None)? {
                 TrayEvent::Command(command) => return Ok(Some(command)),
                 TrayEvent::Closed => return Ok(None),
-                TrayEvent::FilesChanged | TrayEvent::FilesSettled | TrayEvent::Woken => {}
+                TrayEvent::FilesChanged
+                | TrayEvent::FilesSettled
+                | TrayEvent::Woken
+                | TrayEvent::Practice(_) => {}
             }
         }
     }
@@ -815,5 +841,18 @@ mod tests {
         write_text(&mut target, "abcdef");
 
         assert_eq!(target, [0x61, 0x62, 0x63, 0]);
+    }
+
+    #[test]
+    fn a_window_that_practices_is_reported() {
+        let mut tray = tray();
+
+        send(&tray, practice_message(), 42, 0);
+        let event = tray.next_event(state, None).expect("an event");
+        assert_eq!(event, TrayEvent::Practice(42));
+
+        send(&tray, practice_message(), 0, 0);
+        let event = tray.next_event(state, None).expect("an event");
+        assert_eq!(event, TrayEvent::Practice(0));
     }
 }

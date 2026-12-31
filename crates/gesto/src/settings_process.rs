@@ -77,7 +77,7 @@ pub fn bring_forward(title: &str) -> bool {
 
 /// The window with this title that belongs to the settings program. Other programs, such as a
 /// browser or Explorer, may have a window with the same title.
-fn window(title: &str) -> Option<HWND> {
+pub(crate) fn window(title: &str) -> Option<HWND> {
     let title = HSTRING::from(title);
     let mut previous = None;
     loop {
