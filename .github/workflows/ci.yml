@@ -225,7 +225,7 @@ jobs:
             echo "$program.exe (${{ matrix.target }}): $(wc -c < "target/release/$program.exe") bytes" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # The settings window has a limit of its own (docs/einstellungsfenster.md).
+      # The settings window has a limit of its own (dev/einstellungsfenster.md).
       - name: Check the size of the settings program
         run: |
           size=$(wc -c < target/release/gesto-settings.exe)
