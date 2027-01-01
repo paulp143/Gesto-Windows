@@ -21,7 +21,7 @@ crates/gesto/build.rs, icons/  Bettet die Icons beim Windows-Build in gesto.exe 
 crates/gesto-settings/  Einstellungsfenster mit egui, ergibt gesto-settings.exe (läuft nur, solange es offen ist)
 crates/gesto-update/  Update-Helfer, ergibt gesto-update.exe (einziges Programm mit Netzwerkcode, läuft nur beim Prüfen und Installieren)
 installer/          Inno-Setup-Skript, ergibt Gesto-Setup-X.Y.Z.exe für x64 und ARM64
-scripts/            Messung, Installationstest, Lizenztexte und Release-Entwurf
+scripts/            Messung, Installationstest, Lizenztexte, Release-Entwurf, Website-Prüfung
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
 dev/                Interne Doku (deutsch)
@@ -130,6 +130,7 @@ Entwicklungsaufgaben laufen über die Skills `/plan` → `/build auto` → `/rev
 - **Review:** Vor jedem Merge.
 - **Ship:** GO/NO-GO mit Rollback-Plan. Bei Änderungen an UI, UX, Styling oder Abläufen zuerst eine Zusammenfassung vorlegen und auf Freigabe warten.
 - **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor. Ein Tag `vX.Y.Z` auf `main` startet `release.yml` und legt einen Entwurf an. Version in `Cargo.toml` und Abschnitt in beiden ReleaseNotes-Dateien müssen vorher stimmen. Veröffentlicht wird von Hand. Der Job `sign` läuft in der GitHub-Umgebung `release`, die der Nutzer freigibt. Schlüssel und Ablauf stehen in `dev/update-signatur.md`.
+- **Website:** Sie liegt in `docs/` und geht mit jedem Merge nach `main` online: https://paulp143.github.io/Gesto-Windows/. Vor jedem Release prüfen und anpassen, in der Regel durch einen Agenten: Funktionen, Gesten, Installation, Datenschutz. Nur Funktionen nennen, die im Release sind. `scripts/site/check.py` prüft Gesten, Links und dass nichts von fremden Servern geladen wird.
 
 ## Git
 
