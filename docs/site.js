@@ -75,15 +75,25 @@
   let frame = 0;
   let highlightTimer = 0;
   let isUsed = false;
+  let width = 0;
+  let height = 0;
+  let shownDirections = null;
 
   function arrows(keys) {
     return [...keys].map((key) => ARROWS[key]).join(' ');
   }
 
+  // Up, down, left, right, like the suggestions of the app.
+  function order(keys) {
+    return Number([...keys].map((key) => 'UDLR'.indexOf(key)).join(''));
+  }
+
   function resize() {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    pad.width = pad.clientWidth * ratio;
-    pad.height = pad.clientHeight * ratio;
+    width = pad.clientWidth;
+    height = pad.clientHeight;
+    pad.width = width * ratio;
+    pad.height = height * ratio;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (isUsed) paint(points, 1);
     else paint(example(), 0.75);
@@ -91,14 +101,14 @@
 
   // Up, then left: shown until the visitor draws.
   function example() {
-    const x = pad.clientWidth / 2;
-    const y = pad.clientHeight / 2;
+    const x = width / 2;
+    const y = height / 2;
     const size = Math.min(y * 0.42, 90);
     return [[x + size, y + size * 0.45], [x + size, y - size * 0.5], [x - size, y - size * 0.5]];
   }
 
   function paint(line, opacity) {
-    context.clearRect(0, 0, pad.clientWidth, pad.clientHeight);
+    context.clearRect(0, 0, width, height);
     if (line.length < 2) return;
     context.globalAlpha = opacity;
     context.strokeStyle = '#5f96ff';
@@ -161,13 +171,16 @@
   // Like the app: the action so far and up to three gestures that go on from here.
   function showProgress() {
     const keys = recognizer.directions();
+    const state = recognizer.isOverflowed() ? 'overflow' : keys;
+    if (state === shownDirections) return;
+    shownDirections = state;
     if (recognizer.isOverflowed()) {
       show('', 'Too many turns');
     } else if (keys) {
       const match = gestures.find((gesture) => gesture.keys === keys);
       const next = gestures
         .filter((gesture) => gesture.keys !== keys && gesture.keys.startsWith(keys))
-        .sort((a, b) => a.keys.length - b.keys.length)
+        .sort((a, b) => a.keys.length - b.keys.length || order(a.keys) - order(b.keys))
         .slice(0, 3);
       show(keys, match ? match.name : '', next.map((gesture) => `${arrows(gesture.keys)}  ${gesture.name}`));
     }
@@ -186,7 +199,7 @@
     } else {
       show(keys, 'No global action', ['Give it a shortcut of your own']);
     }
-    announcement.textContent = hud.textContent;
+    announcement.textContent = [...hud.children].map((row) => row.textContent).join('. ');
   }
 
   function highlight(keys) {
@@ -218,6 +231,7 @@
     pointer = event.pointerId;
     isUsed = true;
     points = [];
+    shownDirections = null;
     recognizer = createRecognizer();
     hint.hidden = true;
     highlight('');

@@ -67,6 +67,7 @@ jobs:
         run: |
           python3 -I scripts/site/test_check.py
           python3 -I scripts/site/check.py docs crates/gesto-core/src/start_set.rs
+          node --check docs/site.js
           node --test scripts/site/recognizer.test.mjs
 
       # The release workflow runs this script last, so a mistake in it would show up late.

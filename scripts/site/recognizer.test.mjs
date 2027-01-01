@@ -32,6 +32,15 @@ test('a click is no gesture', () => {
   assert.equal(recognize([[10, 10], [14, 12]]), '');
 });
 
+test('eight directions are kept', () => {
+  const points = [[0, 0]];
+  for (let i = 0; i < 8; i += 1) {
+    const [x, y] = points.at(-1);
+    points.push(i % 2 === 0 ? [x + 40, y] : [x, y + 40]);
+  }
+  assert.equal(recognize(points), 'RDRDRDRD');
+});
+
 test('a ninth direction discards the stroke', () => {
   const points = [[0, 0]];
   for (let i = 0; i < 9; i += 1) {

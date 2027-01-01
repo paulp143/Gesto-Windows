@@ -12,3 +12,7 @@ CLAUDE.local.md
 
 # Local agent configuration (not part of the public repository)
 docs/agents/
+
+# Finder and Python leave these behind.
+.DS_Store
+__pycache__/

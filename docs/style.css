@@ -100,7 +100,7 @@ button:focus-visible {
   min-height: 52px;
   padding: 0 26px;
   border-radius: 99px;
-  background: linear-gradient(135deg, #3f7dfb, #2358ff);
+  background: linear-gradient(135deg, #2f68ff, #2358ff);
   color: #fff;
   font-weight: 620;
   text-decoration: none;
@@ -108,7 +108,7 @@ button:focus-visible {
 }
 
 .btn:hover {
-  background: linear-gradient(135deg, #5b92ff, #2f68ff);
+  background: linear-gradient(135deg, #2358ff, #1a45d6);
 }
 
 .ghost {
