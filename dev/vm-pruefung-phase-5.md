@@ -2,7 +2,7 @@
 
 Manuelle Prüfung in der Windows-11-ARM-VM. Die VM ist in [vm-windows-arm.md](vm-windows-arm.md) beschrieben. Striche und Klicks macht ein Mensch mit der Maus, weil Gesto injizierte Ereignisse ignoriert. Geprüft wird der Release-Build aus der CI (Artefakt `gesto-aarch64-pc-windows-msvc`).
 
-Die Punkte stammen aus [docs/settings.md](settings.md) und dem Plan in `tasks/plan-phase-5.md`. Ein Häkchen setzt nur, wer den Punkt selbst gesehen hat. Offene Punkte bleiben offen und bekommen den Grund dazu.
+Die Punkte stammen aus [docs/settings.md](../docs/settings.md) und dem Plan in `tasks/plan-phase-5.md`. Ein Häkchen setzt nur, wer den Punkt selbst gesehen hat. Offene Punkte bleiben offen und bekommen den Grund dazu.
 
 ## Stand
 

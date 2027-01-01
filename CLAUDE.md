@@ -2,7 +2,7 @@
 
 Rust-Rewrite von Gesto für Windows 11 (x86_64 und aarch64). Eine Geste mit der Maus zeichnen, in jeder App eine Aktion auslösen, ohne Tastatur. Die Referenz für Gesten, Profile und Formate ist das Swift-Projekt Gesto (macOS und Linux).
 
-**Status:** Phase 8 und 9 (v0.2.0), VM-Prüfung siehe `docs/vm-pruefung-phase-8.md`. Der Umfang steht in den Issues #70 und #81 mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
+**Status:** Phase 8 und 9 (v0.2.0), VM-Prüfung siehe `dev/vm-pruefung-phase-8.md`. Der Umfang steht in den Issues #70 und #81 mit Sub-Issues. Die Spec liegt lokal im Ordner `tasks/` und ist nicht im Repo.
 
 ## Priorität
 
@@ -21,10 +21,11 @@ crates/gesto/build.rs, icons/  Bettet die Icons beim Windows-Build in gesto.exe 
 crates/gesto-settings/  Einstellungsfenster mit egui, ergibt gesto-settings.exe (läuft nur, solange es offen ist)
 crates/gesto-update/  Update-Helfer, ergibt gesto-update.exe (einziges Programm mit Netzwerkcode, läuft nur beim Prüfen und Installieren)
 installer/          Inno-Setup-Skript, ergibt Gesto-Setup-X.Y.Z.exe für x64 und ARM64
-scripts/            Messung, Installationstest, Lizenztexte und Release-Entwurf
+scripts/            Messung, Installationstest, Lizenztexte, Release-Entwurf, Website-Prüfung
 rust-toolchain.toml Fest gepinnte Toolchain
 .github/workflows/  CI
-docs/               Interne Doku (deutsch), Doku für Nutzer (englisch)
+dev/                Interne Doku (deutsch)
+docs/               Website (GitHub Pages) und Doku für Nutzer (englisch), alles darin ist öffentlich abrufbar
 ```
 
 ## Architekturregeln
@@ -128,7 +129,8 @@ Entwicklungsaufgaben laufen über die Skills `/plan` → `/build auto` → `/rev
 - **Build:** Im Red-Green-Refactor-Takt. Nach jedem Schritt die CI prüfen. Saubere, atomare Commits.
 - **Review:** Vor jedem Merge.
 - **Ship:** GO/NO-GO mit Rollback-Plan. Bei Änderungen an UI, UX, Styling oder Abläufen zuerst eine Zusammenfassung vorlegen und auf Freigabe warten.
-- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor. Ein Tag `vX.Y.Z` auf `main` startet `release.yml` und legt einen Entwurf an. Version in `Cargo.toml` und Abschnitt in beiden ReleaseNotes-Dateien müssen vorher stimmen. Veröffentlicht wird von Hand. Der Job `sign` läuft in der GitHub-Umgebung `release`, die der Nutzer freigibt. Schlüssel und Ablauf stehen in `docs/update-signatur.md`.
+- **Release:** Versionen folgen SemVer mit `0.x`-Regeln. Neues Verhalten für Nutzer erhöht `MINOR`, reine Fehlerbehebungen `PATCH`. Release-Notizen liegen auf Deutsch und Englisch gleich aufgebaut vor. Ein Tag `vX.Y.Z` auf `main` startet `release.yml` und legt einen Entwurf an. Version in `Cargo.toml` und Abschnitt in beiden ReleaseNotes-Dateien müssen vorher stimmen. Veröffentlicht wird von Hand. Der Job `sign` läuft in der GitHub-Umgebung `release`, die der Nutzer freigibt. Schlüssel und Ablauf stehen in `dev/update-signatur.md`.
+- **Website:** Sie liegt in `docs/` und geht mit jedem Merge nach `main` online: https://paulp143.github.io/Gesto-Windows/. Vor jedem Release prüfen und anpassen, in der Regel durch einen Agenten: Funktionen, Gesten, Installation, Datenschutz. Nur Funktionen nennen, die im Release sind. `scripts/site/check.py` prüft Gesten, Links und dass nichts von fremden Servern geladen wird.
 
 ## Git
 

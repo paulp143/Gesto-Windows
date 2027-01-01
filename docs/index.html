@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<title>Gesto for Windows – mouse gestures for Windows 11</title>
+<meta name="description" content="Hold the right mouse button, draw a short line, and Gesto triggers an action in any app on Windows 11. Free, open source, no data collection.">
+<link rel="icon" href="images/gesto-logo-128.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<header class="top">
+ <a class="brand" href="#top"><img src="images/gesto-logo-128.png" width="34" height="34" alt="">Gesto for Windows</a>
+ <nav aria-label="Sections"><a href="#features">Features</a><a href="#try">Try it</a><a href="#gestures">Gestures</a><a href="#download">Install</a><a href="#privacy">Privacy</a></nav>
+ <a class="btn" href="https://github.com/paulp143/Gesto-Windows/releases/latest">Download</a>
+</header>
+
+<main id="top">
+<section class="hero">
+ <div>
+  <h1><b>Right-click.</b> Drag. <span>Done.</span></h1>
+  <p>Hold the right mouse button, draw a short line, let go. Gesto goes back, closes the tab or runs your own shortcut, in the app you are using.</p>
+  <div class="row"><a class="btn" href="https://github.com/paulp143/Gesto-Windows/releases/latest">Download for Windows 11</a><a class="btn ghost" href="#try">Try it here</a></div>
+  <p class="small">Free and open source. x64 and ARM64.</p>
+ </div>
+ <svg class="scene" viewBox="0 0 760 540" role="img" aria-label="Drawing of a Windows desktop. A blue line goes left and back right across a browser window, and Gesto shows: Close tab.">
+  <defs>
+   <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fc0ff"/><stop offset="1" stop-color="#2a5ce6"/></linearGradient>
+   <linearGradient id="p1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5f9dff"/><stop offset="1" stop-color="#0d2fb0"/></linearGradient>
+   <linearGradient id="p2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b78ff"/><stop offset="1" stop-color="#081f7d"/></linearGradient>
+   <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb27a"/><stop offset="1" stop-color="#ffe3c4"/></linearGradient>
+  </defs>
+  <rect width="760" height="540" fill="url(#sky)"/>
+  <g transform="translate(600 470)"><path d="M0 0C-130-170-90-390 40-500C150-360 130-150 0 0Z" fill="url(#p1)"/><path d="M0 0C40-200 180-330 330-340C320-170 200-20 0 0Z" fill="url(#p2)"/><path d="M0 0C-200 30-380-40-460-190C-280-250-90-170 0 0Z" fill="url(#p1)"/></g>
+  <rect x="78" y="70" width="570" height="376" rx="16" fill="#061348" opacity=".3"/>
+  <rect x="70" y="52" width="570" height="376" rx="12" fill="#f5f8ff"/>
+  <path d="M70 92V64a12 12 0 0 1 12-12h546a12 12 0 0 1 12 12v28z" fill="#cbd9f5"/>
+  <path d="M84 92V72a10 10 0 0 1 10-10h142a10 10 0 0 1 10 10v20z" fill="#dfe8fa"/>
+  <path d="M252 92V72a10 10 0 0 1 10-10h152a10 10 0 0 1 10 10v20z" fill="#f5f8ff"/>
+  <g font-family="Segoe UI,system-ui,sans-serif" font-size="14" fill="#1a2747"><text x="100" y="82">Weather</text><text x="268" y="82">Mountain walks</text></g>
+  <path d="M402 72l9 9m0-9l-9 9M574 68h12M604 66l10 10m0-10l-10 10" stroke="#1a2747" stroke-width="1.6"/>
+  <path d="M94 112l-7 7 7 7M114 112l7 7-7 7" fill="none" stroke="#5b6b92" stroke-width="2"/>
+  <rect x="140" y="106" width="470" height="26" rx="13" fill="#e3eaf8"/>
+  <path d="M70 146h570v150H70z" fill="url(#hill)"/><circle cx="520" cy="196" r="26" fill="#fff6e4"/>
+  <path d="M70 296v-52l80-54 62 46 84-78 96 84 70-46 178 78v22z" fill="#e9c9c6"/><path d="M70 296v-22l130-44 120 42 120-50 200 60v14z" fill="#c9b6cf"/>
+  <g fill="#c6d1ea"><rect x="98" y="322" width="250" height="16" rx="8" fill="#26345c"/><rect x="98" y="352" width="500" height="9" rx="4"/><rect x="98" y="372" width="470" height="9" rx="4"/><rect x="98" y="392" width="390" height="9" rx="4"/></g>
+  <path class="draw" pathLength="1" d="M470 218C400 210 320 214 250 220C232 222 232 246 252 247C330 249 400 246 462 244" fill="none" stroke="#1f5cff" stroke-width="10" stroke-linecap="round"/>
+  <path class="late" d="M492 243l-34-17 3 35z" fill="#1f5cff"/>
+  <path class="late" d="M494 246v30l8-7 6 13 6-3-6-12h11z" fill="#fff" stroke="#111" stroke-width="1.5"/>
+  <rect y="492" width="760" height="48" fill="#eaf1ff" opacity=".93"/>
+  <g transform="translate(286 502)"><path d="M0 2h12v12H0zM15 2h12v12H15zM0 17h12v12H0zM15 17h12v12H15z" fill="#1a62ea"/><circle cx="58" cy="15" r="10" fill="none" stroke="#26345c" stroke-width="3"/><path d="M65 22l7 7" stroke="#26345c" stroke-width="3"/><path d="M92 6h12l4 4h18v18H92z" fill="#f5b93c"/><circle cx="160" cy="16" r="14" fill="#1a8f8a"/><path d="M150 20a11 11 0 0 1 20-8" fill="none" stroke="#bff5e1" stroke-width="5"/></g>
+  <image href="images/gesto-logo-128.png" x="668" y="503" width="27" height="27"/><text x="706" y="522" font-family="Segoe UI,system-ui,sans-serif" font-size="14" fill="#1a2747">09:41</text>
+  <g class="late" font-family="Segoe UI,system-ui,sans-serif" fill="#fff"><rect x="228" y="396" width="304" height="76" rx="14" fill="#0b1020" opacity=".95"/><text x="380" y="446" text-anchor="middle" font-size="31" font-weight="600">← →  Close tab</text></g>
+ </svg>
+</section>
+
+<section class="band" id="features">
+ <h2>Small moves, in every app</h2>
+ <ul class="features">
+  <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg><h3>See it before you let go</h3><p>While you draw, Gesto shows your line, the action, and up to three gestures you could continue with.</p></li>
+  <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5"/></svg><h3>Your gestures, your shortcuts</h3><p>Change any gesture or add your own, for all apps or just for one.</p></li>
+  <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-4 0-6 3-6 6.5v6c0 3.5 2 6.5 6 6.500s6-3 6-6.500V9c0-3.5-2-6.5-6-6.500zM12 2.500V11M6 11h12"/></svg><h3>The button you like</h3><p>Start with the right, middle or a side button, with Ctrl, Shift or Alt if you want.</p></li>
+  <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l13 9-6 1.500L9.5 20z"/></svg><h3>Right-click still works</h3><p>A click without a line opens the context menu as always.</p></li>
+  <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.7 5.700l12.6 12.6"/></svg><h3>Off where you don’t want it</h3><p>Block single apps, and single websites in Chrome, Edge, Firefox and Brave.</p></li>
+  <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L5 13.500h6L10 22l9-12h-6.500z"/></svg><h3>Light by design</h3><p>A small program in the notification area, built for low memory and processor use. The settings window only runs while it is open.</p></li>
+ </ul>
+</section>
+
+<section class="band" id="try">
+ <h2>Try a gesture</h2>
+ <p class="soft try-note">This works right here in your browser. Nothing you draw is stored or sent.</p>
+ <noscript><p class="soft">Drawing here needs JavaScript. The gestures are listed below.</p></noscript>
+ <div class="try" id="field" hidden>
+  <canvas id="pad" role="img" aria-label="Field for drawing gestures with a mouse or a finger. All gestures are listed on this page."></canvas>
+  <p class="hint" id="hint">Hold the right mouse button and draw. The left button or a finger works here too.</p>
+  <div class="hud" id="hud"><strong><i>↑ ←</i>Undo</strong><div>For example: up, then left</div></div>
+  <p class="visually-hidden" id="announcement" aria-live="polite"></p>
+ </div>
+</section>
+
+<section class="band" id="gestures">
+ <h2>Nine gestures to start with</h2>
+ <ul class="gestures">
+  <li data-gesture="L" data-action="Back"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M60 40L20 40"/><polygon class="tip" points="11,40 25,49 25,31"/></svg><div><b>Back</b><span class="visually-hidden">Draw left. </span><span>Alt + ←</span></div></li>
+  <li data-gesture="R" data-action="Forward"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M20 40L60 40"/><polygon class="tip" points="69,40 55,31 55,49"/></svg><div><b>Forward</b><span class="visually-hidden">Draw right. </span><span>Alt + →</span></div></li>
+  <li data-gesture="UL" data-action="Undo"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M60 60L60 20L20 20"/><polygon class="tip" points="11,20 25,29 25,11"/></svg><div><b>Undo</b><span class="visually-hidden">Draw up, left. </span><span>Ctrl + Z</span></div></li>
+  <li data-gesture="UR" data-action="Redo"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M20 60L20 20L60 20"/><polygon class="tip" points="69,20 55,11 55,29"/></svg><div><b>Redo</b><span class="visually-hidden">Draw up, right. </span><span>Ctrl + Y</span></div></li>
+  <li data-gesture="LR" data-action="CloseTab"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M60 32.5L20 32.5L20 47.5L60 47.5"/><polygon class="tip" points="69,47.5 55,38.5 55,56.5"/></svg><div><b>Close tab</b><span class="visually-hidden">Draw left, right. </span><span>Ctrl + W</span></div></li>
+  <li data-gesture="RL" data-action="ReopenTab"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M20 32.5L60 32.5L60 47.5L20 47.5"/><polygon class="tip" points="11,47.5 25,56.5 25,38.5"/></svg><div><b>Reopen tab</b><span class="visually-hidden">Draw right, left. </span><span>Ctrl + Shift + T</span></div></li>
+  <li data-gesture="DR" data-action="CloseWindow"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M20 20L20 60L60 60"/><polygon class="tip" points="69,60 55,51 55,69"/></svg><div><b>Close window</b><span class="visually-hidden">Draw down, right. </span><span>Like the × button</span></div></li>
+  <li data-gesture="UD" data-action="OpenSettings"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M32.5 60L32.5 20L47.5 20L47.5 60"/><polygon class="tip" points="47.5,69 38.5,55 56.5,55"/></svg><div><b>Open the app’s settings</b><span class="visually-hidden">Draw up, down. </span><span>Ctrl + ,</span></div></li>
+  <li data-gesture="RDLU" data-action="OpenGestoSettings"><svg class="g" viewBox="0 0 80 80" aria-hidden="true"><path pathLength="1" d="M20 20L60 20L60 60L20 60L20 38"/><polygon class="tip" points="20,29 29,43 11,43"/></svg><div><b>Open Gesto’s settings</b><span class="visually-hidden">Draw right, down, left, up. </span><span>Opens the window</span></div></li>
+ </ul>
+ <dl class="apps">
+  <div><dt>Chrome, Edge, Brave, Firefox</dt><dd>↑ ← and ↑ → switch tabs instead of undo and redo. Also reload and new tab</dd></div>
+  <div><dt>VS Code</dt><dd>New file, Command Palette</dd></div>
+  <div><dt>File Explorer</dt><dd>Copy, paste</dd></div>
+ </dl>
+</section>
+
+<section class="band" id="download">
+ <h2>Install it in a minute</h2>
+ <ol class="steps">
+  <li><h3>Download the setup</h3><p>One file for x64 and ARM64. You need Windows 11, but no administrator rights.</p></li>
+  <li><h3>Expect a warning</h3><p>Gesto is not signed yet, so Windows may say “Windows protected your PC”. If the file comes from our release page, choose <b>More info</b>, then <b>Run anyway</b>. You can <a href="https://github.com/paulp143/Gesto-Windows/blob/main/docs/installation.md#check-the-file">check the file</a> first. Stop if Windows reports a virus.</p></li>
+  <li><h3>Draw your first gesture</h3><p>A short tutorial opens on first start. Everything else is in the icon in the notification area.</p></li>
+ </ol>
+ <div class="row"><a class="btn" href="https://github.com/paulp143/Gesto-Windows/releases/latest">Get the latest release</a><a class="btn ghost" href="https://github.com/paulp143/Gesto-Windows/blob/main/docs/installation.md">Full installation guide</a></div>
+ <p class="soft small good-to-know">Good to know: while the right button starts gestures, you can’t drag files with it. Programs that run as administrator don’t react to Gesto.</p>
+</section>
+
+<section class="band" id="other"><div class="in">
+ <div><h2>Do you want Gesto for other platforms?</h2><p>The original runs on macOS and Linux.</p></div>
+ <a class="btn" href="https://paulp143.github.io/Gesto/">Gesto for macOS and Linux</a>
+</div></section>
+
+<section class="band" id="privacy">
+ <h2>Your gestures stay on your PC</h2>
+ <div class="two">
+  <div><h3>The app</h3><p class="soft">Gesto collects no data. What you draw and type is never stored, logged or sent. If you block websites, it reads the address bar of your browser and compares it in memory only. It goes online only if you turn on the update check, which is off by default. Then it asks GitHub for the latest version at every start and when you press Check now, and downloads a new version only when you press Install now. GitHub sees your IP address and the version of Gesto.</p></div>
+  <div><h3>This website</h3><p class="soft">No cookies, no analytics, nothing loaded from other sites. It is hosted on GitHub Pages, and GitHub logs the IP addresses of visitors for security. More in the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">privacy statement of GitHub</a>.</p></div>
+ </div>
+</section>
+</main>
+
+<footer><span>Open source, Apache License 2.0</span><a href="https://github.com/paulp143/Gesto-Windows">Source code</a><a href="https://github.com/paulp143/Gesto-Windows/issues">Report a problem</a></footer>
+</body>
+</html>

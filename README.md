@@ -21,6 +21,7 @@ Gesto uses the network only if you turn on the update check, which is off by def
 
 ## More
 
+- [Website](https://paulp143.github.io/Gesto-Windows/), where you can try the gestures
 - [Building from source](docs/building.md)
 - [Gesto for macOS and Linux](https://github.com/paulp143/Gesto), the original of this Rust port
 
